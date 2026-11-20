@@ -10,11 +10,11 @@
     }
   ],
   "params": {
-    "operationType": "Create",
-    "region": "Region A",
+    "operationType": "create",
+    "region": "Songshanhu Administration Committee",
     "energySavingGoal": "Maximize energy saving under the condition that the task context is met.",
     "guaranteedThroughputTarget": null,
-    "siteList": "NRES_XCS_6102937,LTE_26441_LNR_OCL",
+    "siteList": "Station 1,Station 2",
     "backgroundEvent": "power outage from 00:00 to 18:00"
   }
 }
