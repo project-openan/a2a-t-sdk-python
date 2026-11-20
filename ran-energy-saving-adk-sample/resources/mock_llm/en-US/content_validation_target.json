@@ -10,8 +10,8 @@
     }
   ],
   "params": {
-    "operationType": "Create",
-    "region": "Region A",
+    "operationType": "create",
+    "region": "Songshanhu Administration Committee",
     "energySavingGoal": "Maximize energy saving under the condition that the task context is met.",
     "guaranteedThroughputTarget": null
   }
