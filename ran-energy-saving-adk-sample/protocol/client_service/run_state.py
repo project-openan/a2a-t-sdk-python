@@ -118,7 +118,7 @@ class RunState:
         run_id: Identifier returned by ``POST /api/runs``.
         scenario: scenario name.
         mode: decision mode (``auto`` / ``manual``).
-        protocol: interaction protocol (``a2a-t`` / ``plain``).
+        protocol: interaction protocol (``a2a-t`` / ``pure``).
         transport: event transport.
         user_request: optional natural-language request supplied by the UI; ``None`` uses the
             scenario default.

@@ -946,7 +946,7 @@ class RunManager:
             transport: event transport.
             discovery: discovery mode.
             user_request: optional natural-language request.
-            protocol: interaction protocol (``a2a-t`` / ``plain``); keyword-only.
+            protocol: interaction protocol (``a2a-t`` / ``pure``); keyword-only.
             conversation_id: client conversation; generated when omitted.
             external_conversation_id: caller-side conversation id (Gemini Enterprise, console).
             trace_id: stable vendor-facing trace id; defaults to the new run id.

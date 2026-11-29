@@ -53,7 +53,6 @@ from shared.models import DecisionBasis, NegotiationDecision, NegotiationPropose
 from shared.run_constants import (
     FINAL_STATE_INTENT_NOT_CONFIRMED,
     PROTOCOL_A2A_T,
-    PROTOCOL_PLAIN,
     PROTOCOL_PURE,
     PURE_CLIENT_MAX_ROUNDS,
     RUN_MODE_CREATE,
@@ -105,7 +104,6 @@ from protocol.nms_client import (
     NmsSseTransport,
     NmsWebhookTransport,
 )
-from protocol.plain_client_flow import run_plain_client_flow
 from protocol.pure_client_flow import pure_proposal_view, run_pure_client_flow
 from protocol.run_spec import RunCatalog, RunSpec
 from protocol.shared_webhook import SharedWebhook, WebhookSubscription, get_shared_webhook
@@ -430,7 +428,7 @@ class ClientRuntime:
         config: resolved sample configuration.
         run_spec: the named run being executed (catalog entry).
         mode: decision mode (``auto`` / ``manual`` / ``confirm``).
-        protocol: interaction protocol (``a2a-t`` / ``plain`` / ``pure``).
+        protocol: interaction protocol (``a2a-t`` / ``pure``).
         transport_name: event transport (``sse`` / ``webhook``).
         prompt_client: A2A-T SDK prompt facade; ``None`` in pure mode.
         a2a_client: a2a-sdk client used by the transports; ``None`` in NMS mode.
@@ -771,24 +769,6 @@ class ClientRuntime:
                         name=f"intent-{run_id or 'run'}",
                     )
                 request_text = raw_text
-                if self.protocol == PROTOCOL_PLAIN:
-                    # Plain A2A has no Task-T, no intent gate and no negotiation: one message in,
-                    # task events out. The intent row still describes the request, so wait for it.
-                    if intent_task is not None:
-                        intent = await intent_task
-                        _emit_intent_span(
-                            trace_sink=sink,
-                            intent=intent,
-                            mode=self.config.intent_mode,
-                            scenario=self.run_spec.name,
-                        )
-                    return await run_plain_client_flow(
-                        transport=self.transport,
-                        user_request=request_text,
-                        call_timeout_seconds=self.config.http_timeout_seconds,
-                        event_sink=event_sink,
-                        trace_sink=sink,
-                    )
                 set_context = getattr(self.provider, "set_conversation_context", None)
                 if callable(set_context):
                     set_context(conversation_context)
@@ -943,7 +923,7 @@ async def build_client_runtime(
         scenario: run name resolved through ``catalog``.
         mode: decision mode (``auto`` / ``manual`` / ``confirm``).
         transport: event transport (``sse`` / ``webhook``).
-        protocol: interaction protocol (``a2a-t`` / ``plain`` / ``pure``).
+        protocol: interaction protocol (``a2a-t`` / ``pure``).
         catalog: run catalog supplied by the composition root.
         run_id: client run id; webhook runs use it as the scope of their private callback queue.
         env_path: source ``.env`` used for discovery and for the per-run SDK ``.env``.

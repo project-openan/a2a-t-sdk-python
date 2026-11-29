@@ -1,8 +1,8 @@
 """The sample's one grammar for a time-segmented guaranteed-throughput target.
 
 Before this module the sample carried seven copies of the same regex in three dialects
-(``client_flow``, ``client_policy``, ``grounding``, ``plain_a2a``, ``pre_task_negotiation``,
-``pure_a2a`` and the Task-T pre-check). A live run then sent ``{08:00-18:00: 10Mbps}`` — the form
+(``client_flow``, ``client_policy``, ``grounding``, ``pre_task_negotiation``, ``pure_a2a``
+and the Task-T pre-check). A live run then sent ``{08:00-18:00: 10Mbps}`` — the form
 the English slot overlay asks the model to write — while the accept path accepted only
 ``{08:00~18:00,10Mbps}`` and dropped the negotiated value without a trace.
 

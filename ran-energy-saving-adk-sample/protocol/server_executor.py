@@ -73,7 +73,8 @@ class TaskRequestHandler(Protocol):
 
 #: Decides whether one request uses the standard A2A lifecycle instead of the A2A-T extension.
 #: A single-agent server serves both request forms, so the decision is per request (see
-#: :func:`protocol.plain_a2a.is_plain_request`); a single-protocol deployment keeps a boolean.
+#: :func:`protocol.pure_a2a.is_standard_a2a_request`); a single-protocol deployment keeps a
+#: boolean.
 PureResolver = Callable[[RequestContext], bool]
 
 #: Artifact names.

@@ -80,9 +80,13 @@ from starlette.applications import Starlette
 from starlette.middleware import Middleware
 
 from protocol.negotiation_policy import NegotiationState, PolicyDecision
-from protocol.plain_a2a import PlainTaskHandler, ProtocolDispatchHandler, is_plain_request
 from protocol.pre_task_negotiation import PreTaskNegotiationHandler, TaskTPrecheck
-from protocol.pure_a2a import PureTargetPolicy, PureTaskHandler
+from protocol.pure_a2a import (
+    PureTargetPolicy,
+    PureTaskHandler,
+    TaskRequestDispatcher,
+    is_standard_a2a_request,
+)
 from protocol.server_agent_spec import ServerAgentFactory
 from protocol.server_executor import (
     NegotiationAgentExecutor,
@@ -388,11 +392,13 @@ def build_server_runtime(
         # A2A-T is an optional extension of A2A. One agent serves both forms: a request that
         # declares or carries Task-T goes through the pre-task gate; everything else gets the
         # standard A2A Task lifecycle, exactly like a vendor NMS that exposes both surfaces.
-        pre_task_handler = ProtocolDispatchHandler(negotiation_handler, pure_handler)
+        pre_task_handler = TaskRequestDispatcher(negotiation_handler, pure_handler)
     else:
-        pre_task_handler = ProtocolDispatchHandler(negotiation_handler, PlainTaskHandler(logger=resolved_logger))
+        # A2A-T-only deployment: a request without the extension is handled (and rejected) by
+        # the A2A-T gate, which is the protocol error a Task-T client expects.
+        pre_task_handler = negotiation_handler
     pure_for_executor: bool | PureResolver = (
-        is_plain_request if protocol_mode == PROTOCOL_MODE_BOTH else protocol_mode == PROTOCOL_PURE
+        is_standard_a2a_request if protocol_mode == PROTOCOL_MODE_BOTH else protocol_mode == PROTOCOL_PURE
     )
     executor = build_negotiation_executor(
         handler=pre_task_handler,

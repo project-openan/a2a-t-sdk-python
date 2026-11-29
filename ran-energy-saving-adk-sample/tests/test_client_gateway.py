@@ -281,7 +281,7 @@ async def test_gateway_cancel_cancels_the_client_run(
     await asyncio.gather(task, return_exceptions=True)
 
 
-async def test_gateway_app_advertises_a_plain_a2a_agent(
+async def test_gateway_app_advertises_an_a2a_agent(
     tmp_path: Path,
     offline_config: SampleConfig,
 ) -> None:
