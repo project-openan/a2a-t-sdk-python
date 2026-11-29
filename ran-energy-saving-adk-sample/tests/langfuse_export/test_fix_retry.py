@@ -1,18 +1,17 @@
-"""Regression tests for P1-2: retry exhaustion on 429/5xx must be a network failure.
+"""Retry exhaustion on 429/5xx must be a network failure.
 
-Covers (task-4 item 5): ``NetworkError`` (exit code 4) with the final HTTP status in
-the message, both at the client level and end-to-end through ``cli.main``, plus the
-guarantee that non-retryable 4xx still map to exit code 1 (no regression).
+Covers ``NetworkError`` with the final HTTP status in the message, both at the
+client level and through ``export_metrics``, plus the guarantee that non-retryable
+4xx still map to ``ApiError``.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from langfuse_export import cli
 from langfuse_export.client import NetworkError
 
-from fix_support import TRACE, FakeResponse, make_client, set_env, workdir
+from fix_support import TRACE, FakeResponse, export_config, make_client, set_env
 
 RETRYABLE = [429, 500, 502, 503, 504]
 
@@ -49,29 +48,31 @@ def test_retry_exhausted_does_not_raise_api_error(monkeypatch):
 
 
 @pytest.mark.parametrize("status", [429, 500])
-def test_cli_main_returns_4_when_retries_exhausted(monkeypatch, capsys, status):
+def test_export_metrics_propagates_retry_exhaustion(monkeypatch, status):
+    from langfuse_export import export
+
     set_env(monkeypatch)
     client = make_client(monkeypatch)
     monkeypatch.setattr(client.session, "get", lambda url, params=None, timeout=None: FakeResponse(status))
-    monkeypatch.setattr(cli, "_client_from", lambda config, args: client)
+    monkeypatch.setattr(export, "_client_from", lambda config: client)
 
-    with workdir(f"retry_main_{status}") as tmp:
-        code = cli.main([TRACE, "--out", str(tmp / "out")])
+    with pytest.raises(NetworkError) as info:
+        export.export_metrics(export_config(), TRACE)
 
-    captured = capsys.readouterr()
-    assert code == 4
-    assert str(status) in captured.err
-    assert code != 1
+    assert str(status) in str(info.value)
+    assert "retry exhausted" in str(info.value)
 
 
-def test_cli_main_returns_1_for_non_retryable_400(monkeypatch, capsys):
+def test_export_metrics_raises_api_error_for_non_retryable_400(monkeypatch):
+    from langfuse_export import export
+    from langfuse_export.client import ApiError
+
     set_env(monkeypatch)
     client = make_client(monkeypatch)
     monkeypatch.setattr(client.session, "get", lambda url, params=None, timeout=None: FakeResponse(400))
-    monkeypatch.setattr(cli, "_client_from", lambda config, args: client)
+    monkeypatch.setattr(export, "_client_from", lambda config: client)
 
-    with workdir("api_400") as tmp:
-        code = cli.main([TRACE, "--out", str(tmp / "out")])
+    with pytest.raises(ApiError) as info:
+        export.export_metrics(export_config(), TRACE)
 
-    assert code == 1
-    assert "400" in capsys.readouterr().err
+    assert "400" in str(info.value)

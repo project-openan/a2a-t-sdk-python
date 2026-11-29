@@ -45,11 +45,11 @@ def _metrics() -> dict[str, Any]:
 def test_the_columns_map_the_metrics_document(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[dict[str, Any]] = []
 
-    def fake_export(config: Config, trace_id: str, out_root: Path, **kwargs: Any) -> dict[str, Any]:
-        calls.append({"config": config, "trace_id": trace_id, "out_root": out_root, **kwargs})
+    def fake_export(config: Config, trace_id: str, **kwargs: Any) -> dict[str, Any]:
+        calls.append({"config": config, "trace_id": trace_id, **kwargs})
         return {"metrics": _metrics()}
 
-    monkeypatch.setattr(langfuse_columns, "export_full", fake_export)
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
 
     values, note = build_trace_columns(
         _config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path / "export"
@@ -61,8 +61,6 @@ def test_the_columns_map_the_metrics_document(monkeypatch: pytest.MonkeyPatch, t
         {
             "config": _config(),
             "trace_id": TRACE_ID,
-            "out_root": tmp_path / "export",
-            "zip_file": False,
             "run_id": RUN_ID,
             "expand_metadata": ["detail"],
         }
@@ -72,7 +70,7 @@ def test_the_columns_map_the_metrics_document(monkeypatch: pytest.MonkeyPatch, t
 def test_missing_numbers_are_blank_not_zero(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         langfuse_columns,
-        "export_full",
+        "export_metrics",
         lambda *args, **kwargs: {
             "metrics": {
                 "tokens": {},
@@ -95,7 +93,7 @@ def test_an_english_catalog_renders_yes_no_and_failure_notes(
 ) -> None:
     monkeypatch.setattr(
         langfuse_columns,
-        "export_full",
+        "export_metrics",
         lambda *args, **kwargs: {"metrics": {"negotiation": {"rounds": 0}}},
     )
     messages = TesterMessages(LANGUAGE_EN)
@@ -112,7 +110,7 @@ def test_an_english_catalog_renders_yes_no_and_failure_notes(
 def test_an_untouched_run_reports_no_negotiation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         langfuse_columns,
-        "export_full",
+        "export_metrics",
         lambda *args, **kwargs: {"metrics": {"negotiation": {"rounds": 0}}},
     )
     values, __ = build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path)
@@ -124,7 +122,7 @@ def test_no_config_skips_the_fetch(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     def fail(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("must not fetch without credentials")
 
-    monkeypatch.setattr(langfuse_columns, "export_full", fail)
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fail)
     values, note = build_trace_columns(None, run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path)
     assert values == [""] * len(TRACE_COLUMN_HEADERS)
     assert note == "Langfuse 指标未取到：未配置 Langfuse 凭据"
@@ -136,7 +134,7 @@ def test_a_missing_or_malformed_trace_id_is_reported(
     def fail(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("must not fetch an invalid trace id")
 
-    monkeypatch.setattr(langfuse_columns, "export_full", fail)
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fail)
     _values, missing = build_trace_columns(
         _config(), run_id=RUN_ID, trace_id="", out_root=tmp_path
     )
@@ -151,7 +149,7 @@ def test_an_export_exception_leaves_blank_cells(monkeypatch: pytest.MonkeyPatch,
     def fail(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(langfuse_columns, "export_full", fail)
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fail)
     values, note = build_trace_columns(
         _config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path
     )
@@ -164,7 +162,7 @@ def test_an_empty_export_reports_its_warnings(
 ) -> None:
     monkeypatch.setattr(
         langfuse_columns,
-        "export_full",
+        "export_metrics",
         lambda *args, **kwargs: {"metrics": None, "warnings": ["trace not found"]},
     )
     values, note = build_trace_columns(
@@ -222,7 +220,7 @@ def test_a_settled_cache_serves_the_cells_without_a_request(
         calls.append((args, kwargs))
         return {"metrics": _metrics()}
 
-    monkeypatch.setattr(langfuse_columns, "export_full", fake_export)
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
     out_root = tmp_path / "run-1" / "langfuse-export"
 
     first = build_trace_columns(
@@ -247,7 +245,7 @@ def test_an_unsettled_cache_is_refetched_and_upgraded(
         metrics["tokens"] = {"input": len(calls), "output": 1, "total": len(calls) + 1}
         return {"metrics": metrics}
 
-    monkeypatch.setattr(langfuse_columns, "export_full", fake_export)
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
     out_root = tmp_path / "run-1" / "langfuse-export"
 
     early, _ = build_trace_columns(
@@ -276,7 +274,7 @@ def test_a_429_starts_a_shared_cooldown(
         calls.append((args, kwargs))
         raise RuntimeError("HTTP 429 Too Many Requests")
 
-    monkeypatch.setattr(langfuse_columns, "export_full", rate_limited)
+    monkeypatch.setattr(langfuse_columns, "export_metrics", rate_limited)
 
     _values, note = build_trace_columns(
         _config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path / "a"

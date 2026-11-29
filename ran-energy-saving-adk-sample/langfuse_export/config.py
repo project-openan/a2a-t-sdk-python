@@ -1,8 +1,7 @@
-"""Configuration resolution: CLI flags > environment > .env (cwd only) > default.
+"""Configuration resolution: explicit arguments > environment > .env (cwd only) > default.
 
 Besides the Langfuse endpoint and credentials, the same matrix resolves the
-network settings (proxy / no-proxy / custom CA bundle / insecure TLS). Nothing is
-configured by default, so a plain run behaves exactly like 0.1.0.
+network settings (proxy / no-proxy / custom CA bundle / insecure TLS).
 """
 
 from __future__ import annotations
@@ -30,7 +29,6 @@ class Config:
     public_key: str
     secret_key: str
     host_source: str  # flag | env | dotenv | default
-    api_version: str = "auto"
     proxy: str | None = None  # normalised: scheme://[user:pass@]host:port
     no_proxy: bool = False  # True = never use a proxy (ignores env/.env proxy settings)
     cacert: str | None = None  # PEM bundle that replaces the default trust store
@@ -184,39 +182,10 @@ def _validate_cacert(value: str) -> str:
     return str(path)
 
 
-def network_notices(insecure: bool, cacert: str | None) -> list[str]:
-    """ASCII notices for a weakened TLS setup.
-
-    Notices are informational: they never feed ``--strict`` and never change the
-    exit code (they only live in ``manifest.json``/``transcript.md``/``--json``).
-    """
-    notices: list[str] = []
-    if insecure:
-        notices.append("TLS verification disabled (--insecure); exported data may be tampered with")
-        if cacert:
-            notices.append("insecure overrides cacert")
-    elif cacert:
-        notices.append(f"custom CA bundle in use: {Path(cacert).name}")
-    return notices
-
-
-def network_summary(config: Config) -> str:
-    """One credential-free line describing the effective network settings."""
-    proxy = proxy_label(config.proxy) or "direct"
-    tls = "off" if config.insecure else "on"
-    ca = Path(config.cacert).name if config.cacert else "none"
-    env = "ignore" if config.no_proxy else "inherit"
-    return (
-        f"network: proxy={proxy} noProxy={str(config.no_proxy).lower()} "
-        f"tlsVerify={tls} caBundle={ca} envProxy={env}"
-    )
-
-
 def load_config(
     host: str | None = None,
     public_key: str | None = None,
     secret_key: str | None = None,
-    api_version: str = "auto",
     proxy: str | None = None,
     no_proxy: bool | None = None,
     cacert: str | None = None,
@@ -260,22 +229,8 @@ def load_config(
         public_key=str(pk),
         secret_key=str(sk),
         host_source=host_source,
-        api_version=api_version,
         proxy=normalize_proxy(proxy_value) if proxy_value else None,
         no_proxy=no_proxy_value,
         cacert=_validate_cacert(cacert_value) if cacert_value else None,
         insecure=insecure_value,
     )
-
-
-def region_of(host: str) -> str:
-    h = host.lower()
-    if "us.cloud.langfuse.com" in h:
-        return "US"
-    if "jp.cloud.langfuse.com" in h:
-        return "JP"
-    if "hipaa.cloud.langfuse.com" in h:
-        return "HIPAA"
-    if "cloud.langfuse.com" in h:
-        return "EU"
-    return "self-hosted"

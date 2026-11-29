@@ -18,7 +18,7 @@ explicit rejection. Automatic mode has no operator to hand the question to.
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 from protocol.client_policy import ClientPolicy
@@ -31,8 +31,6 @@ from shared.models import DecisionBasis, NegotiationDecision
 
 from demo.pure_concession import plan_pure_answer
 from demo.pure_policy import render_pure_answer
-
-PureAnswer = Callable[[Mapping[str, object]], str | Awaitable[str]]
 
 #: Questions the client may answer with "please provide the value" before it rejects.
 MAX_SERVER_ASKS: Final[int] = 3

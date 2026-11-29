@@ -28,15 +28,11 @@ from protocol.client_flow import (
 
 _LOGGER = logging.getLogger("ran_energy_saving.plain_client_flow")
 
-#: Short text part of the plain request (the task itself is in the same part).
-DEFAULT_PLAIN_LABEL: str = "RAN energy saving task"
-
 
 async def run_plain_client_flow(
     *,
     transport: ClientTransport,
     user_request: str,
-    label: str = DEFAULT_PLAIN_LABEL,
     call_timeout_seconds: float = DEFAULT_HTTP_TIMEOUT_SECONDS,
     event_sink: Callable[[dict[str, object]], None] | None = None,
     trace_sink: Callable[[dict[str, object]], None] | None = None,
@@ -46,7 +42,6 @@ async def run_plain_client_flow(
     Args:
         transport: SSE or webhook transport (the demo uses SSE).
         user_request: Natural-language request; it is both the message text and the task.
-        label: Unused short label kept for signature parity with the A2A-T flow.
         call_timeout_seconds: HTTP budget of the send.
         event_sink: Optional live observer of the normalized events (Web UI timeline).
         trace_sink: Optional observer of the synthetic ``message_sent`` span.
@@ -54,7 +49,6 @@ async def run_plain_client_flow(
     Returns:
         The collected events, task id and report (no decisions: plain A2A has none).
     """
-    del label
     transport_emits_events = False
     if event_sink is not None:
         set_event_sink = getattr(transport, "set_event_sink", None)
@@ -130,4 +124,4 @@ def _context_id_of(events: list[dict[str, object]]) -> str | None:
     return None
 
 
-__all__ = ["DEFAULT_PLAIN_LABEL", "run_plain_client_flow"]
+__all__ = ["run_plain_client_flow"]

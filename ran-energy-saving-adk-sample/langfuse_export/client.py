@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import base64
-import os
 import random
 import time
 import warnings
-from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 import requests
@@ -50,10 +48,6 @@ class ApiError(ExportError):
         self.status = status
 
 
-class MediaTooLarge(ApiError):
-    """The media file is bigger than --max-media-bytes; skip it, never retry."""
-
-
 class LangfuseClient:
     def __init__(
         self,
@@ -62,7 +56,6 @@ class LangfuseClient:
         secret_key: str,
         connect_timeout: float = 5.0,
         read_timeout: float = 30.0,
-        media_timeout: float = 120.0,
         max_attempts: int = 3,
         verbose: bool = False,
         log: Callable[[str], None] | None = None,
@@ -102,7 +95,6 @@ class LangfuseClient:
         )
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
-        self.media_timeout = media_timeout
         self.max_attempts = max_attempts
         self.verbose = verbose
         self.log = log
@@ -207,130 +199,6 @@ class LangfuseClient:
         label = proxy_label(self.proxy)
         via = f" (proxy={label})" if label else ""
         return NetworkError(f"network error for {self.host}{path}: {type(exc).__name__}{via}")
-
-    @contextmanager
-    def _open_media_stream(
-        self,
-        url: str,
-        proxies: dict[str, str] | None,
-        verify: bool | str,
-    ) -> Iterator[Any]:
-        """Open the stream for a presigned media URL, never the authenticated session.
-
-        Only a User-Agent is sent. The same proxies/verify as the API client are
-        applied explicitly here, because this request is deliberately not made
-        through ``self.session``:
-
-        * default: the plain module-level ``requests.get`` (0.1.0 call shape), so
-          env proxies/CA behave exactly as before;
-        * ``--no-proxy``: a fresh ``requests.Session`` with ``trust_env=False`` is
-          required to make the media host ignore env proxies too (same CA rule as
-          the API: only ``--cacert`` counts).
-        """
-        timeout = (self.connect_timeout, self.media_timeout)
-        proxy_map = dict(proxies) if proxies else None
-        if not self.no_proxy:
-            with requests.get(
-                url,
-                stream=True,
-                timeout=timeout,
-                headers={"User-Agent": USER_AGENT},
-                proxies=proxy_map,
-                verify=verify,
-            ) as resp:
-                yield resp
-            return
-        session = requests.Session()
-        session.trust_env = False  # requests.Session() takes no trust_env argument
-        session.headers.clear()  # credentials-free: User-Agent only
-        session.headers["User-Agent"] = USER_AGENT
-        try:
-            with session.get(
-                url,
-                stream=True,
-                timeout=timeout,
-                proxies=proxy_map,
-                verify=verify,
-            ) as resp:
-                yield resp
-        finally:
-            session.close()
-
-    def download(
-        self,
-        url: str,
-        dest,
-        max_bytes: int,
-        label: str = "media-download",
-        proxies: dict[str, str] | None = None,
-        verify: bool | str | None = None,
-    ) -> int:
-        """Stream a presigned `url` to `dest`; returns bytes written.
-
-        The request is deliberately made without the session that carries the
-        Langfuse Basic Auth header: presigned storage URLs must never receive our
-        credentials. Only a User-Agent is sent. Any failure removes `dest` so a
-        half-written file can never reach the manifest.
-
-        `proxies`/`verify` default to the client settings and are always applied
-        to the media request explicitly (a proxy/TLS setting applies to the media
-        host too; ``--no-proxy`` also applies here).
-
-        Raises:
-            MediaTooLarge: declared or streamed size exceeds `max_bytes`.
-            ApiError: HTTP 401/403/4xx/5xx (status is preserved).
-            NetworkError: transport failure (ProxyError included).
-        """
-        if proxies is None:
-            proxies = self.proxies
-        if verify is None:
-            verify = self.verify
-        started = time.monotonic()
-        written = 0
-        status: int | None = None
-        error_name: str | None = None
-        ok = False
-        try:
-            with self._open_media_stream(url, proxies, verify) as resp:
-                status = resp.status_code
-                if status >= 400:
-                    raise ApiError(f"media download failed: HTTP {status}", status=status)
-                declared = resp.headers.get("Content-Length")
-                if declared and str(declared).isdigit() and int(declared) > max_bytes:
-                    raise MediaTooLarge(f"media exceeds {max_bytes} bytes (declared {declared})")
-                with open(dest, "wb") as fh:
-                    for chunk in resp.iter_content(chunk_size=64 * 1024):
-                        if not chunk:
-                            continue
-                        written += len(chunk)
-                        if written > max_bytes:
-                            raise MediaTooLarge(f"media exceeds {max_bytes} bytes")
-                        fh.write(chunk)
-            ok = True
-            return written
-        except requests.RequestException as exc:
-            error_name = type(exc).__name__
-            raise NetworkError(f"media download network error ({type(exc).__name__})") from exc
-        except ExportError as exc:
-            error_name = type(exc).__name__
-            raise
-        except BaseException:
-            error_name = "Error"
-            raise
-        finally:
-            if not ok:
-                try:
-                    os.unlink(dest)
-                except OSError:
-                    pass
-            self.records.append(
-                RequestRecord(
-                    endpoint=label,
-                    status=status,
-                    duration_ms=int((time.monotonic() - started) * 1000),
-                    error=error_name,
-                )
-            )
 
     # -- pagination --------------------------------------------------------
     def iter_cursor_pages(

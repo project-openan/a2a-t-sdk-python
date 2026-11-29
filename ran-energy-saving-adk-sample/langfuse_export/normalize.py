@@ -338,33 +338,6 @@ def derive_summary(
     return summary, warnings
 
 
-def apply_legacy_trace(summary: TraceSummary, legacy_trace: dict[str, Any] | None) -> None:
-    """Fold the v3 legacy `/traces/{id}` object into a derived summary.
-
-    v3 has a real trace entity, so it is authoritative for trace-level attributes:
-    non-empty legacy values override values derived from observation rows, while
-    fields missing from the legacy object keep the derived value. Aggregated values
-    (times, tokens, cost, counts) stay derived from the observations so they keep
-    covering every exported row. The summary source becomes ``"legacy"``.
-    """
-    if not isinstance(legacy_trace, dict) or not legacy_trace:
-        return
-    summary.source = "legacy"
-    for attribute, key in (
-        ("name", "name"),
-        ("user_id", "userId"),
-        ("session_id", "sessionId"),
-        ("release", "release"),
-        ("environment", "environment"),
-    ):
-        value = legacy_trace.get(key)
-        if isinstance(value, str) and value.strip():
-            setattr(summary, attribute, value)
-    tags = legacy_trace.get("tags")
-    if isinstance(tags, list) and tags:
-        summary.tags = [str(tag) for tag in tags]
-
-
 def normalize_scores(rows: list[dict[str, Any]]) -> list[Score]:
     scores: list[Score] = []
     for row in rows:

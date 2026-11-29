@@ -1,11 +1,9 @@
 import pytest
 
-from langfuse_export import cli
 from langfuse_export.config import ConfigError, load_config, proxy_label
-from net_support import clean_net_env, workdir
+from net_support import workdir
 
 CREDS = {"LANGFUSE_PUBLIC_KEY": "pk-lf-test", "LANGFUSE_SECRET_KEY": "sk-lf-test"}
-TRACE = "9f2c1a7de4b34c0e8a5f2d1c6b9e3a70"
 
 
 @pytest.fixture
@@ -64,16 +62,6 @@ def test_invalid_boolean_raises(cwd, value):
         load_config(environ=_environ(LANGFUSE_INSECURE=value), cwd=cwd)
 
 
-def test_invalid_boolean_exits_1_via_cli(monkeypatch, capsys):
-    clean_net_env(monkeypatch)
-    monkeypatch.setenv("LANGFUSE_HOST", "https://example.test")
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
-    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
-    monkeypatch.setenv("LANGFUSE_INSECURE", "maybe")
-    assert cli.main([TRACE]) == 1
-    assert "invalid value" in capsys.readouterr().err
-
-
 @pytest.mark.parametrize("bad", ["socks5://proxy:1080", "socks://proxy:1080"])
 def test_socks_is_rejected(cwd, bad):
     with pytest.raises(ConfigError) as info:
@@ -106,13 +94,9 @@ def test_cacert_must_exist_and_be_a_file(cwd):
     assert load_config(environ=_environ(LANGFUSE_CACERT=str(pem)), cwd=cwd).cacert == str(pem)
 
 
-def test_proxy_and_no_proxy_flags_conflict(monkeypatch, capsys):
-    clean_net_env(monkeypatch)
-    monkeypatch.setenv("LANGFUSE_HOST", "https://example.test")
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
-    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-test")
-    assert cli.main([TRACE, "--proxy", "http://p:8080", "--no-proxy"]) == 1
-    assert "cannot be used together" in capsys.readouterr().err
+def test_proxy_and_no_proxy_explicit_args_conflict(cwd):
+    with pytest.raises(ConfigError):
+        load_config(proxy="http://p:8080", no_proxy=True, environ=_environ(), cwd=cwd)
 
 
 def test_proxy_and_no_proxy_env_conflict(cwd):

@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from fix_support import FakeBackend, make_row, set_env, wire_cli_backend, workdir
-from langfuse_export import cli
+from fix_support import FakeBackend, export_config, make_row, set_env, wire_export_backend, workdir
+from langfuse_export.export import export_metrics
 from langfuse_export.metrics import build_metrics
 
 TRACE = "0123456789abcdef0123456789abcdef"
@@ -202,35 +202,23 @@ def test_metrics_falls_back_to_summary_latency():
     assert metrics["latency"]["endToEndMs"] == 1234
 
 
-def test_metrics_cli_writes_metrics_json_and_manifest(monkeypatch, capsys):
+def test_export_metrics_returns_metrics_without_writing(monkeypatch):
     backend = FakeBackend(rows=_a2a_rows())
-    wire_cli_backend(monkeypatch, backend)
-    with workdir("metrics_cli") as tmpdir:
-        set_env(monkeypatch, "https://example.test")
-        out = tmpdir / "out"
-        code = cli.main([TRACE, "--out", str(out), "--no-media", "--metrics", "--json"])
-        assert code == 0
-        payload = json.loads(capsys.readouterr().out)
-        assert payload["metrics"]["negotiation"]["rounds"] == 2
-        assert payload["metrics"]["tokens"]["total"] == 550
-        (export,) = list(out.glob("*"))
-        metrics = json.loads((export / "metrics.json").read_text(encoding="utf-8"))
-        assert metrics["traceId"] == TRACE
-        assert metrics["negotiation"]["rounds"] == 2
-        manifest = json.loads((export / "manifest.json").read_text(encoding="utf-8"))
-        assert "metrics.json" in [entry["path"] for entry in manifest["files"]]
+    wire_export_backend(monkeypatch, backend)
+    set_env(monkeypatch, "https://example.test")
 
-
-def test_metrics_not_written_without_flag(monkeypatch):
-    backend = FakeBackend(rows=_a2a_rows())
-    wire_cli_backend(monkeypatch, backend)
-    with workdir("metrics_cli_off") as tmpdir:
-        set_env(monkeypatch, "https://example.test")
-        out = tmpdir / "out"
-        code = cli.main([TRACE, "--out", str(out), "--no-media"])
-        assert code == 0
-        (export,) = list(out.glob("*"))
-        assert not (export / "metrics.json").exists()
+    with workdir("metrics_export") as tmpdir:
+        result = export_metrics(
+            export_config(),
+            TRACE,
+            run_id="run-1",
+            expand_metadata=["detail"],
+        )
+        assert result["metrics"]["traceId"] == TRACE
+        assert result["metrics"]["negotiation"]["rounds"] == 2
+        assert result["metrics"]["tokens"]["total"] == 550
+        assert list(tmpdir.iterdir()) == []
+    assert backend.observation_args[-1][3] == ["detail"]
 
 
 def test_metrics_prefers_summary_trace_attrs_and_chain_id_fallback():
