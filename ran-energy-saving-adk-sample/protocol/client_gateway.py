@@ -126,7 +126,7 @@ def build_gateway_agent_card(
 ) -> AgentCard:
     """Build the inbound AgentCard of the client gateway.
 
-    The card advertises a plain A2A agent: the A2A-T extensions describe the client's **outbound**
+    The card advertises a standard A2A agent: the A2A-T extensions describe the client's **outbound**
     call to the RAN server, not the inbound contract of this gateway. ``public_url`` is the
     externally reachable base URL a caller such as Gemini Enterprise must use; ``secured`` declares
     the bearer scheme the gateway actually enforces.

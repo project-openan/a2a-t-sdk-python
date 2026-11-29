@@ -51,7 +51,7 @@ SAMPLE_NEGOTIATION_OPTIONS_METADATA_KEY: Final[str] = "sampleNegotiationOptions"
 #:
 #: The server reads it to tag its own spans with the client run id, so the Web UI can merge the
 #: cross-process server trace into the run timeline. It is a sample convention, not an A2A-T field;
-#: without it the server simply emits no trace (the CLI and plain A2A clients keep working).
+#: without it the server simply emits no trace (standard A2A clients keep working).
 SAMPLE_RUN_ID_METADATA_KEY: Final[str] = "sampleRunId"
 
 #: Metadata key of the legacy sample-only two-phase marker of a Task-T message.

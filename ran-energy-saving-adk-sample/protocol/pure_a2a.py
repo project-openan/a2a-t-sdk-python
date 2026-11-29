@@ -24,6 +24,7 @@ from typing import Final, Literal, Protocol
 from a2a.helpers.proto_helpers import new_task_from_user_message
 from a2a.server.agent_execution.context import RequestContext
 from a2a.types import Message, Task, TaskState, TaskStatus
+from a2a_t.core.metadata import TASK_T_EXTENSION_URI
 
 from protocol.messages import build_agent_message, metadata_to_dict
 from protocol.pre_task_negotiation import NegotiationOutcome
@@ -43,6 +44,50 @@ PURE_PHASE_INFORMATION: Final[str] = "information"
 PURE_PHASE_TARGET: Final[str] = "target"
 
 _LOGGER = logging.getLogger("ran_energy_saving.pure_a2a")
+
+
+def is_standard_a2a_request(context: RequestContext) -> bool:
+    """Return whether one inbound request uses the standard A2A lifecycle.
+
+    The A2A-T client both declares the Task-T extension and carries the Task-T metadata; a
+    standard A2A client does neither. Either signal is enough to route the request to the
+    A2A-T handler, so a client that declares the extension but forgets the metadata still gets
+    the A2A-T error message.
+    """
+    declared = getattr(getattr(context, "call_context", None), "requested_extensions", None) or ()
+    if any(str(uri) == TASK_T_EXTENSION_URI for uri in declared):
+        return False
+    message = context.message
+    if message is not None and TASK_T_EXTENSION_URI in metadata_to_dict(message.metadata):
+        return False
+    return True
+
+
+class TaskRequestHandlerLike(Protocol):
+    """The pre-task handler contract shared by the A2A-T gate and the standard A2A handler."""
+
+    async def handle(self, context: RequestContext) -> NegotiationOutcome:
+        """Classify the request and return the executor outcome."""
+        ...
+
+
+class TaskRequestDispatcher:
+    """Route one inbound request to the A2A-T gate or the standard A2A handler.
+
+    A single-agent server serves both forms: a request that declares or carries Task-T goes
+    through the pre-task gate; everything else gets the standard A2A Task lifecycle.
+    """
+
+    def __init__(self, negotiation: TaskRequestHandlerLike, standard: TaskRequestHandlerLike) -> None:
+        """Create one dispatcher over the extension and standard entries."""
+        self._negotiation = negotiation
+        self._standard = standard
+
+    async def handle(self, context: RequestContext) -> NegotiationOutcome:
+        """Handle one request with the entry its protocol selects."""
+        if is_standard_a2a_request(context):
+            return await self._standard.handle(context)
+        return await self._negotiation.handle(context)
 
 
 @dataclass(frozen=True)
@@ -448,9 +493,12 @@ __all__ = [
     "PureTaskHandler",
     "RegexPureTargetPolicy",
     "TargetSegment",
+    "TaskRequestDispatcher",
+    "TaskRequestHandlerLike",
     "canonical_target",
     "format_target_segments",
     "has_overlap",
+    "is_standard_a2a_request",
     "parse_target_segments",
     "pure_metadata",
 ]
