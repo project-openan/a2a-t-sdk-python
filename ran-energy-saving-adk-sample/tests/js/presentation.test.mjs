@@ -2266,7 +2266,7 @@ assert.equal(pending.runMode, "create");
 assert.equal(pendingChain(pending, "information", "a2a-t"), pending);
 // A different example or protocol is a new intent, not a retry.
 assert.equal(pendingChain(pending, "outage", "a2a-t"), null);
-assert.equal(pendingChain(pending, "information", "plain"), null);
+assert.equal(pendingChain(pending, "information", "pure"), null);
 assert.equal(pendingChain(null, "information", "a2a-t"), null);
 // A Modify is a different workflow; it must not inherit a blocked create attempt's trace.
 assert.equal(pendingChain(pending, "information", "a2a-t", "modify"), null);

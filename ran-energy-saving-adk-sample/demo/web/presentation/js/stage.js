@@ -356,21 +356,16 @@ export function createStage(els) {
       return;
     }
     if (key === "send") {
-      const plain = (state.protocol || "a2a-t") === "plain";
       setActors({
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
-        oss: { cls: "active", text: plain ? copy.states.ossSendingPlain : copy.states.ossBuilding },
-        nms: { cls: "active", text: plain ? copy.states.nmsPlainReading : copy.states.nmsReading },
+        oss: { cls: "active", text: copy.states.ossBuilding },
+        nms: { cls: "active", text: copy.states.nmsReading },
       });
       focusIntent(false);
-      fly("lane-task", plain ? copy.packet.plain : copy.packet.taskT, "task", 1600);
-      note("oss", roles.oss, plain ? copy.states.ossSendingPlain : copy.states.ossSending);
-      note(
-        "nms",
-        roles.nms,
-        plain ? copy.states.nmsPlainReadingBubble : copy.states.nmsReadingBubble,
-      );
+      fly("lane-task", copy.packet.taskT, "task", 1600);
+      note("oss", roles.oss, copy.states.ossSending);
+      note("nms", roles.nms, copy.states.nmsReadingBubble);
       later(900, () => {
         setActor("oss", { cls: "", text: copy.states.ossSent });
         setActor("nms", { cls: "active", text: copy.states.nmsReading });
@@ -671,7 +666,7 @@ export function createStage(els) {
           nms: { cls: "", text: copy.states.nmsWaiting },
           cells: { cls: "", text: copy.states.cellsNormal },
         });
-      } else if (ending === "notApplied" || ending === "plainRejected") {
+      } else if (ending === "notApplied") {
         setActors({
           eng: { cls: "fail", text: copy.approval.rejected },
           oss: { cls: "", text: copy.states.ossDone },
@@ -756,13 +751,10 @@ export function createStage(els) {
               })
             : copy.states.nmsValidating,
         };
-      } else if (state.protocol === "plain") {
-        oss = { cls: "active", text: copy.states.ossSendingPlain };
-        nms = { cls: "active", text: copy.states.nmsPlainReading };
       } else if (state.protocol === "pure") {
         // Standard A2A has no Task-T to check: the RAN Agent reads the forwarded message.
         oss = { cls: "active", text: copy.states.ossWaitingAccept };
-        nms = { cls: "active", text: copy.states.nmsPlainReading };
+        nms = { cls: "active", text: copy.states.nmsStandardReading };
       } else {
         // The request is complete: the OSS is only waiting for the Task-T check, and the RAN
         // Agent is validating it. There is no negotiation to display.

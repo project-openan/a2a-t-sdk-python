@@ -1837,26 +1837,15 @@ function renderSteps() {
   const stage = stageOf(ui.view);
   const expectedNegotiation = negotiationExpected(ui.view);
   const intentEnabled = ui.meta?.intentReview === true;
-  const runProtocol = ui.view.protocol || ui.protocol;
   const finished = ui.view.finished;
-  const plain = runProtocol === "plain";
-  const plainNa = new Set(plain ? ["understand", "intent", "negotiate"] : []);
 
   ui.steps.forEach((item, index) => {
     const key = STEP_KEYS[index];
-    if (plainNa.has(key)) {
-      item.className = "na";
-      const naButton = item.querySelector("button");
-      naButton.disabled = true;
-      naButton.querySelector("em").textContent = ui.copy.protocol.na;
-      return;
-    }
     let state = "pending";
     if (finished) {
       if (stage === "done") state = "done";
       else if (stage === "notSent") state = index < 2 ? "done" : index === 2 ? "ask" : "off";
       else if (stage === "notApplied") state = index <= 7 ? "done" : "off";
-      else if (stage === "plainRejected") state = index <= 3 ? "done" : "off";
       else if (stage === "failed") state = index <= current ? "done" : "off";
       else state = index <= 4 ? "done" : "off";
       if (stage === "notApplied" && index === 7) state = "ask";
@@ -2238,11 +2227,6 @@ function buildResultCard() {
       el("h3", "result-title", ui.copy.result.intentNotConfirmedTitle),
       el("p", "result-reason", ui.copy.result.intentNotConfirmed),
     );
-  } else if (stage === "plainRejected") {
-    card.append(
-      el("h3", "result-title", ui.copy.result.plainRejectedTitle),
-      el("p", "result-reason", ui.copy.result.plainRejected),
-    );
   } else if (stage === "notApplied") {
     card.append(
       el("h3", "result-title", ui.copy.result.notAppliedTitle),
@@ -2476,9 +2460,6 @@ function narration(scene, stepKey) {
       finish: "pureFinish",
     }[scene.key];
     if (pureKey && ui.copy.narration[pureKey]) return ui.copy.narration[pureKey];
-  }
-  if (protocol === "plain" && scene.key === "send") {
-    return ui.copy.narration.plainSend || ui.copy.narration.send;
   }
   if (scene.key === "finish" && ui.view.status === "canceled") {
     return ui.copy.narration.canceled || ui.copy.narration.finish;
