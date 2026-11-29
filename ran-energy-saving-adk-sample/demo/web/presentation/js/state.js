@@ -194,8 +194,7 @@ export function applyFrame(state, frame) {
       if (typeof frame.traceId === "string" && frame.traceId) state.traceId = frame.traceId;
       if (typeof frame.scenario === "string") state.scenario = frame.scenario;
       if (typeof frame.mode === "string") state.mode = frame.mode;
-      if (frame.protocol === "plain") state.protocol = "plain";
-      else if (frame.protocol === "pure") state.protocol = "pure";
+      if (frame.protocol === "pure") state.protocol = "pure";
       else if (frame.protocol === "a2a-t") state.protocol = "a2a-t";
       // The deployment tells the page which hop a standard-A2A run took (vendor direct or OSS).
       if (typeof frame.discovery === "string" && frame.discovery) state.discovery = frame.discovery;
@@ -933,7 +932,6 @@ export function stageOf(state) {
     // The downstream Task failed even though the run itself ended cleanly: do not present the
     // ending as a neutral "ended" (W-PURE-3).
     if (state.finalState === "task_failed") return "failed";
-    if (state.finalState === "task_rejected" && state.protocol === "plain") return "plainRejected";
     if (state.finalState === "task_rejected" || state.approvalState === APPROVAL.REJECTED) {
       return "notApplied";
     }
@@ -999,10 +997,7 @@ export function negotiationExpected(state) {
       state.negotiation.length > 0
     );
   }
-  return (
-    state.protocol !== "plain" &&
-    (state.expectedSequence.length > 0 || state.negotiation.length > 0)
-  );
+  return state.expectedSequence.length > 0 || state.negotiation.length > 0;
 }
 
 /** The tool that produced one artifact, or ``""`` when the frame carries no tool metadata. */
@@ -1059,7 +1054,7 @@ export function continuityModel(state) {
   };
 }
 
-/** Tag of the channel that carries one message: A2A-T or plain/pure A2A. */
+/** Tag of the channel that carries one message: A2A-T or standard A2A. */
 function protocolTag(protocol) {
   return protocol === "a2a-t" ? "a2at" : "a2a";
 }

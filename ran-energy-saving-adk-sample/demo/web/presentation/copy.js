@@ -93,7 +93,6 @@ const EN = {
   protocol: {
     label: "Protocol",
     a2at: "A2A-T",
-    plain: "Plain A2A",
     pure: "A2A",
     pureHint:
       "Standard A2A only: no Task-T or Negotiation-T extension. One natural-language message from the client agent to the RAN side.",
@@ -103,10 +102,7 @@ const EN = {
       "Standard A2A only: no Task-T or Negotiation-T extension. This deployment calls the vendor NMS directly.",
     a2atHint:
       "A2A with the Task-T and Negotiation-T extensions: template validation and pre-task negotiation in the same agent.",
-    plainHint:
-      "Plain A2A sends one natural-language message: no Task-T, no intent approval and no negotiation.",
     unavailable: "The protocol comparison is available for the night and missing-parameter examples.",
-    na: "not applicable",
   },
   pure: {
     badge: "A2A · standard",
@@ -145,7 +141,6 @@ const EN = {
     request: "Request",
     taskT: "Task-T",
     modifyTaskT: "Modify Task-T",
-    plain: "Message",
     task: "Task",
   },
   auto: "automatic",
@@ -160,8 +155,6 @@ const EN = {
     send: "The OSS Agent maps the confirmed intent onto a Task-T and sends it as an A2A message; the RAN Agent validates it before running it.",
     modifySend:
       "The OSS Agent sends a second Task-T — a Modify — on the same running A2A Task. The RAN Agent validates it and updates the existing plan in place.",
-    plainSend:
-      "The request leaves as one plain A2A message. The RAN Agent has only the text to interpret: no template, no typed slots and no negotiation.",
     pureSend:
       "The OSS Agent forwards the request to the RAN Agent over standard A2A. No Task-T and no Negotiation-T extension is involved.",
     pureUnderstand:
@@ -238,7 +231,6 @@ const EN = {
     ossReading: "Reading the request",
     ossSending: "Sending the Task-T",
     ossModifySending: "Sending the Modify Task-T on the running task",
-    ossSendingPlain: "Sending the request",
     ossBuilding: "Structuring the intent",
     ossSent: "Task sent, waiting for the answer",
     nmsModifyReadingBubble:
@@ -259,8 +251,7 @@ const EN = {
     ossDone: "Report delivered",
     nmsWaiting: "Waiting for a task",
     nmsValidating: "Validating the Task-T",
-    nmsPlainReading: "Reading the request",
-    nmsPlainReadingBubble: "Request received. Reading it.",
+    nmsStandardReading: "Reading the request",
     nmsReading: "Reading the Task-T",
     nmsReadingBubble: "Task-T received. Checking it.",
     nmsNeedsConfirm: "Needs a confirmation",
@@ -383,12 +374,9 @@ const EN = {
     requestTitle: "OSS Agent → RAN Agent · Task-T sent",
     modifyTitle: "OSS Agent → RAN Agent · Modify Task-T sent",
     messageTitle: "OSS Agent → RAN Agent · message",
-    plainMessageTitle: "OSS Agent → RAN Agent · plain A2A message",
     pureMessageTitle: "Engineer client → OSS Agent · A2A message",
     pureMessageNote:
       "Standard A2A: the body is the SendMessageRequest the SDK sends. A2A mode carries no Task-T or Negotiation-T metadata.",
-    plainMessageNote:
-      "Plain A2A: the task is this sentence. There is no extension header, no Task-T metadata and no template for the receiver to validate before it plans.",
     negotiationTitle: "RAN Agent → OSS Agent · proposal",
     decisionTitle: "OSS Agent → RAN Agent · decision",
     statusTitle: "RAN Agent → OSS Agent · status",
@@ -657,9 +645,6 @@ const EN = {
     intentNotConfirmedTitle: "Intent not confirmed · nothing was sent",
     intentNotConfirmed:
       "The Task-T never left the OSS Agent. No task was created and nothing changed on the network.",
-    plainRejectedTitle: "Plain A2A · request rejected",
-    plainRejected:
-      "The request has no time-segmented guaranteed throughput target. Plain A2A has no task template to validate it and no negotiation to obtain it, so the RAN Agent rejected the request.",
     notAppliedTitle: "MML not approved · nothing was applied",
     notApplied:
       "The engineer did not approve the plan suggestions. The network keeps its current configuration and no report follows.",
@@ -971,15 +956,12 @@ const ZH = {
   protocol: {
     label: "协议",
     a2at: "A2A-T",
-    plain: "普通 A2A",
     pure: "A2A",
     pureHint: "只使用标准 A2A，不带 Task-T / Negotiation-T 扩展。客户端 agent 直接向 RAN 侧发送一条自然语言消息。",
     pureHintNms: "只使用标准 A2A，不带 Task-T / Negotiation-T 扩展。当前部署两跳：OSS Agent → RAN 侧。",
     pureHintDirect: "只使用标准 A2A，不带 Task-T / Negotiation-T 扩展。当前部署直连厂商网管。",
     a2atHint: "在 A2A 基础上启用 Task-T / Negotiation-T 扩展：模板校验与预任务协商，由同一个 Agent 处理。",
-    plainHint: "普通 A2A 只发一条自然语言消息：没有 Task-T、没有意图审批、没有协商。",
     unavailable: "协议对比仅支持“夜间节能”和“缺参数”两个场景。",
-    na: "不适用",
   },
   pure: {
     badge: "A2A · 标准",
@@ -1017,7 +999,6 @@ const ZH = {
     request: "请求",
     taskT: "Task-T",
     modifyTaskT: "Modify Task-T",
-    plain: "消息",
     task: "任务",
   },
   auto: "自动确认",
@@ -1029,8 +1010,6 @@ const ZH = {
     send: "OSS Agent 把确认后的意图映射成 Task-T 作为 A2A 消息发出；RAN Agent 先校验，再执行。",
     modifySend:
       "OSS Agent 在同一运行中的 A2A Task 上发送第二条 Task-T（Modify）；RAN Agent 校验后原地更新已有方案。",
-    plainSend:
-      "请求作为一条普通 A2A 消息发出。RAN Agent 只能从文本里自行理解：没有模板、没有类型化槽位，也没有协商。",
     pureSend:
       "OSS Agent 通过标准 A2A 把请求转发给 RAN Agent。全程不涉及 Task-T 和 Negotiation-T 扩展。",
     pureUnderstand: "OSS Agent 收到工程师的请求，通过标准 A2A 转发给 RAN Agent。",
@@ -1095,7 +1074,6 @@ const ZH = {
     ossReading: "正在阅读请求",
     ossSending: "发送 Task-T 中",
     ossModifySending: "在运行中的任务上发送 Modify Task-T",
-    ossSendingPlain: "发送请求中",
     ossBuilding: "整理意图中",
     ossSent: "Task-T 已发送，等待应答",
     nmsModifyReadingBubble: "RAN Agent 收到同一 Task 的 Modify Task-T，重新生成策略。",
@@ -1118,8 +1096,7 @@ const ZH = {
     ossDone: "报告已送达",
     nmsWaiting: "等待任务",
     nmsValidating: "校验 Task-T 中",
-    nmsPlainReading: "阅读请求中",
-    nmsPlainReadingBubble: "已收到请求，正在阅读。",
+    nmsStandardReading: "阅读请求中",
     nmsReading: "阅读 Task-T 中",
     nmsReadingBubble: "已收到 Task-T，正在校验。",
     nmsNeedsConfirm: "需要确认",
@@ -1238,12 +1215,9 @@ const ZH = {
     requestTitle: "OSS Agent → RAN Agent · 下发 Task-T",
     modifyTitle: "OSS Agent → RAN Agent · 下发 Modify Task-T",
     messageTitle: "OSS Agent → RAN Agent · 消息",
-    plainMessageTitle: "OSS Agent → RAN Agent · 普通 A2A 消息",
     pureMessageTitle: "工程师客户端 → OSS Agent · A2A 消息",
     pureMessageNote:
       "标准 A2A：报文就是 SDK 实际发送的 SendMessageRequest。A2A 模式不携带 Task-T / Negotiation-T metadata。",
-    plainMessageNote:
-      "普通 A2A：任务就是这句话。没有扩展头、没有 Task-T metadata，接收方在规划前也没有模板可以校验。",
     negotiationTitle: "RAN Agent → OSS Agent · 提议",
     decisionTitle: "OSS Agent → RAN Agent · 决策",
     statusTitle: "RAN Agent → OSS Agent · 状态",
@@ -1499,9 +1473,6 @@ const ZH = {
     endedGeneric: "本次协商未创建任务。",
     intentNotConfirmedTitle: "意图未确认 · 未发送任何内容",
     intentNotConfirmed: "Task-T 没有离开 OSS Agent，未创建任务，网络也没有任何变更。",
-    plainRejectedTitle: "普通 A2A · 请求被拒绝",
-    plainRejected:
-      "请求没有分时段保障速率目标。普通 A2A 没有任务模板可以校验，也没有协商机制来补齐，RAN Agent 只能拒绝执行。",
     notAppliedTitle: "MML 未确认 · 未下发任何变更",
     notApplied: "工程师未确认计划建议，网络保持当前配置，也不会生成报告。",
     identities: "A2A 标识",
