@@ -1817,15 +1817,11 @@ async def test_start_accepts_discovery_and_rejects_unknown_values(client: httpx.
     assert rejected.status_code == 400
 
 
-async def test_start_accepts_the_plain_protocol_and_rejects_unknown_values(
+async def test_start_rejects_the_removed_plain_protocol_and_unknown_values(
     client: httpx.AsyncClient,
 ) -> None:
-    accepted = await client.post("/api/runs", json={"scenario": "information", "mode": "auto", "protocol": "plain"})
-    assert accepted.status_code == 202
-    assert accepted.json()["protocol"] == "plain"
-    run_id = accepted.json()["runId"]
-    status = await _wait_status(client, run_id, lambda data: data["status"] == "finished")
-    assert status["protocol"] == "plain"
+    removed = await client.post("/api/runs", json={"scenario": "information", "mode": "auto", "protocol": "plain"})
+    assert removed.status_code == 400
 
     rejected = await client.post("/api/runs", json={"scenario": "information", "mode": "auto", "protocol": "nope"})
     assert rejected.status_code == 400

@@ -40,19 +40,16 @@ BRAND_ORANGE: Final[str] = "orange"
 BRAND_HUAWEI: Final[str] = "huawei"
 SUPPORTED_BRANDS: Final[tuple[str, ...]] = (BRAND_ORANGE, BRAND_HUAWEI)
 
-#: Interaction protocol of one client run. ``a2a-t`` uses Task-T and Negotiation-T; ``plain``
-#: sends one natural-language A2A message and has neither a task template nor a negotiation;
-#: ``pure`` uses standard A2A Task states (``INPUT_REQUIRED`` continuation) for a multi-turn
-#: negotiation without any A2A-T extension.
+#: Interaction protocol of one client run. ``a2a-t`` uses Task-T and Negotiation-T; ``pure``
+#: uses standard A2A Task states (``INPUT_REQUIRED`` continuation) for a multi-turn negotiation
+#: without any A2A-T extension.
 PROTOCOL_A2A_T: Final[str] = "a2a-t"
-PROTOCOL_PLAIN: Final[str] = "plain"
 PROTOCOL_PURE: Final[str] = "pure"
 #: User-facing name of the standard-A2A request form (the CLI accepts it as ``--protocol a2a``).
 #: The internal value remains :data:`PROTOCOL_PURE` for API/DB/backward compatibility.
 PROTOCOL_A2A_NAME: Final[str] = "a2a"
 SUPPORTED_PROTOCOLS: Final[tuple[str, ...]] = (
     PROTOCOL_A2A_T,
-    PROTOCOL_PLAIN,
     PROTOCOL_PURE,
 )
 

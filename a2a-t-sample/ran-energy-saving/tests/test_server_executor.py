@@ -35,12 +35,12 @@ from dotenv import dotenv_values
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.struct_pb2 import Struct
 from protocol.messages import SAMPLE_PROPOSAL_METADATA_KEY, TASK_TEMPLATE_URI
-from protocol.plain_a2a import is_plain_request
 from protocol.pre_task_negotiation import (
     NegotiationContentServer,
     NegotiationOutcome,
     PreTaskNegotiationHandler,
 )
+from protocol.pure_a2a import is_standard_a2a_request
 from protocol.server_app import (
     build_agent_card,
     build_server_runtime,
@@ -150,7 +150,7 @@ def test_the_executor_resolves_standard_a2a_per_request() -> None:
     """One server serves both request forms; the executor must not bake the mode at build time."""
     executor = LangGraphTaskExecutor(
         agent_factory=server_agent_factory,
-        pure=is_plain_request,
+        pure=is_standard_a2a_request,
     )
     message = Message(message_id="message-2", role=Role.ROLE_USER, context_id=CONTEXT_ID)
     message.parts.add(text=TASK_PROMPT)

@@ -74,7 +74,6 @@ from shared.run_constants import (
     BRAND_ORANGE,
     DEMO_PROTOCOLS,
     PROTOCOL_A2A_T,
-    PROTOCOL_PLAIN,
     PROTOCOL_PURE,
     SUPPORTED_BRANDS,
     SUPPORTED_PROTOCOLS,
@@ -95,7 +94,6 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from demo.scenario import (
-    PLAIN_PROTOCOL_SCENARIOS,
     PURE_PROTOCOL_SCENARIOS,
     resolve_example_request,
     resolve_modify_request,
@@ -292,8 +290,6 @@ def create_app(
         """Return the scenarios the page may offer for one advertised protocol."""
         if candidate == PROTOCOL_PURE:
             names = PURE_PROTOCOL_SCENARIOS
-        elif candidate == PROTOCOL_PLAIN:
-            names = PLAIN_PROTOCOL_SCENARIOS
         else:
             names = scenario_names
         return tuple(name for name in names if name in scenario_names)
@@ -498,7 +494,6 @@ def create_app(
                 "scenariosByProtocol": {name: list(names) for name, names in scenarios_by_protocol.items()},
                 "protocolDefaults": protocol_defaults,
                 "pureScenarios": list(PURE_PROTOCOL_SCENARIOS),
-                "plainScenarios": list(PLAIN_PROTOCOL_SCENARIOS),
                 "defaultProtocol": resolved_protocol,
                 "transports": list(SUPPORTED_TRANSPORTS),
                 "discoveries": list(SUPPORTED_DISCOVERY_MODES),
@@ -824,8 +819,6 @@ def create_app(
             (
                 PURE_PROTOCOL_SCENARIOS
                 if protocol == PROTOCOL_PURE
-                else PLAIN_PROTOCOL_SCENARIOS
-                if protocol == PROTOCOL_PLAIN
                 else scenario_names
             ),
         )
