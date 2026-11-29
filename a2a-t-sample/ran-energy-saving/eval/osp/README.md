@@ -15,7 +15,7 @@
 | `principles.py` / `negotiation-principles.yaml` | 冻结的通用协商原则 |
 | `runner.py` | SDK 阶段驱动 |
 | `intent_judge.py` / `client_quality.py` | 独立的意图/决策质量判定 |
-| `detail.py` / `followup.py` / `datapoints.py` | 报告明细 |
+| `followup.py` | 拦截后补充信息请求 |
 
 `cases/*.yaml` 直接手工维护：没有生成器、没有 `--check`，改完跑
 `tests/test_osp_eval_cases.py` 校验数量、文件名契约与 schema 键。

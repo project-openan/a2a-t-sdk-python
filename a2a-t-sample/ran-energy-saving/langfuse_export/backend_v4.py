@@ -57,21 +57,3 @@ class V4Backend(Backend):
     def fetch_scores(self, trace_id: str) -> list[dict[str, Any]]:
         params = {"traceId": trace_id, "fields": SCORE_FIELDS, "limit": 100}
         return self._fetch_cursor_rows("/api/public/v3/scores", params, SCORE_MAX_PAGES)
-
-    def fetch_media(self, media_id: str) -> dict[str, Any]:
-        return self.client.get_json(f"/api/public/media/{media_id}")
-
-    def fetch_project(self) -> tuple[str | None, str | None]:
-        try:
-            body = self.client.get_json("/api/public/projects")
-        except Exception as exc:  # optional: never fatal
-            self.warnings.append(f"project lookup failed: {type(exc).__name__}")
-            return None, None
-        data = body.get("data") or []
-        if not data:
-            return None, None
-        return data[0].get("id"), data[0].get("name")
-
-    def fetch_session_observations(self, session_id: str) -> list[dict[str, Any]]:
-        params = {"sessionId": session_id, "fields": OBSERVATION_FIELDS, "limit": 1000}
-        return self._fetch_cursor_rows("/api/public/v2/observations", params, OBSERVATION_MAX_PAGES)

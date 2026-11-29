@@ -33,46 +33,12 @@ class Usage:
 
 
 @dataclass
-class NetworkInfo:
-    """Effective network settings, recorded in the manifest, transcript and --json.
-
-    ``proxy`` is already sanitised to ``host:port`` (never scheme/credentials);
-    ``ca_bundle`` keeps only the file name so a local path never leaks.
-    """
-
-    proxy: str | None = None
-    tls_verify: bool = True
-    ca_bundle: str | None = None
-    # Render-only: the manifest schema is frozen to the three keys above, but the
-    # transcript should still say *why* the export went direct.
-    no_proxy: bool = False
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "proxy": self.proxy,
-            "tlsVerify": self.tls_verify,
-            "caBundle": self.ca_bundle,
-        }
-
-
-@dataclass
 class MediaRef:
     media_id: str
     mime_type: str
     source_type: str
     field: str
     raw_token: str
-
-
-@dataclass
-class MediaAsset:
-    media_id: str
-    content_type: str | None = None
-    content_length: int | None = None
-    url_expiry: str | None = None
-    local_path: str | None = None
-    status: str = "pending"  # pending | downloaded | skipped | failed
-    error: str | None = None
 
 
 @dataclass
@@ -166,32 +132,6 @@ class TraceSummary:
             "observationCount": self.observation_count,
             "scoreCount": self.score_count,
         }
-
-
-@dataclass
-class TraceBundle:
-    trace_id: str
-    backend: str
-    host: str
-    api_version: str
-    summary: TraceSummary
-    observations: list[Observation]
-    roots: list[Observation]
-    scores: list[Score]
-    warnings: list[str]
-    request_log: list[RequestRecord]
-    raw_observations: list[dict[str, Any]]
-    raw_scores: list[dict[str, Any]]
-    host_source: str = "default"
-    media_assets: list[MediaAsset] = field(default_factory=list)
-    session_rows: list[dict[str, Any]] = field(default_factory=list)
-    legacy_trace: dict[str, Any] | None = None
-    project_id: str | None = None
-    project_name: str | None = None
-    metadata_truncated: bool = False
-    truncated: bool = False
-    network: NetworkInfo = field(default_factory=NetworkInfo)
-    notices: list[str] = field(default_factory=list)
 
 
 def _iso(value: datetime | None) -> str | None:

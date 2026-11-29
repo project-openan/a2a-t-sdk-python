@@ -64,10 +64,6 @@ DEFAULT_CASES_DIR: Final[Path] = Path(__file__).resolve().parent / "cases"
 #: The sample root (``a2a-t-sample/ran-energy-saving``).
 SAMPLE_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
 
-#: Default report directory.
-DEFAULT_REPORT_DIR: Final[Path] = SAMPLE_ROOT / "runs" / "osp-eval"
-
-
 class EvalPromptClient(Protocol):
     """The SDK surface the runner needs; the real implementation is ``A2ATClient``."""
 

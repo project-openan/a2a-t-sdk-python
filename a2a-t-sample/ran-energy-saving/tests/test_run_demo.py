@@ -552,19 +552,6 @@ def test_web_serve_parser_accepts_the_launcher_arguments(tmp_path: Path) -> None
     assert args.port == 8080
 
 
-def test_trace_summary_reports_llm_and_tool_counts() -> None:
-    """The CLI summary prints LLM/tool counts and never fabricates usage."""
-    unmeasured: list[dict[str, object]] = [
-        {"kind": "llm", "tokens": {"prompt": None, "completion": None, "total": None}},
-        {"kind": "tool"},
-        {"kind": "message_sent"},
-    ]
-    assert run_demo._trace_summary(unmeasured) == "llm=1 tool=1 tokens=n/a (no usage)"
-
-    live: list[dict[str, object]] = [{"kind": "llm", "tokens": {"prompt": 10, "completion": 5, "total": 15}}]
-    assert run_demo._trace_summary(live) == "llm=1 tool=0 tokens=prompt=10 completion=5 total=15"
-
-
 def test_write_run_env_anchors_relative_webhook_tls_paths_to_the_sample_root(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

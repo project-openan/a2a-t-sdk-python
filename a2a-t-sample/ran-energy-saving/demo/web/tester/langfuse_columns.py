@@ -1,6 +1,6 @@
 """Langfuse-derived columns of the tester arbitration sheet.
 
-Each run's cells come from the vendored ``langfuse_export`` package: ``export_full``
+Each run's cells come from the vendored ``langfuse_export`` package: ``export_metrics``
 fetches the trace observations and derives the token and cache metrics. The
 export is fail-open — a missing trace id, an unavailable project, a network error or an
 unreadable metrics document yields empty cells plus one note on the report row, never an
@@ -23,8 +23,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from langfuse_export.cli import export_full
 from langfuse_export.config import Config
+from langfuse_export.export import export_metrics
 
 from demo.web.tester.messages import TesterMessages
 
@@ -138,11 +138,9 @@ def build_trace_columns(
         note = messages.get("langfuse_cooldown", seconds=remaining)
         return list(_EMPTY_ROW), _failure(note, messages)
     try:
-        result = export_full(
+        result = export_metrics(
             config,
             trace_id,
-            out_root,
-            zip_file=False,
             run_id=run_id,
             expand_metadata=["detail"],
         )
