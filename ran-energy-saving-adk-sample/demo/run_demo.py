@@ -2,10 +2,10 @@
 """Three-process launcher of the RAN energy-saving A2A-T sample (ADK client only).
 
 The local RAN server binds a port; started in the foreground it would
-block the terminal. This launcher starts them as **background subprocesses** (new layout:
-``protocol.server_app``), waits for its port, then runs the client
-in the foreground — or starts the Web UI as one more managed subprocess with ``--ui`` — and finally
-stops the background processes unless ``--keep-alive`` is given.
+block the terminal. This launcher starts the server and the Web UI as **background subprocesses**
+(``protocol.server_app`` and ``demo.web.serve``), waits for their ports, and finally stops them
+unless ``--keep-alive`` is given. The client itself is driven from the Web UI
+(presentation / tester); there is no separate in-process CLI client run.
 
 The Web UI is a managed child (``demo.web.serve``), not ``uvicorn.run`` inside this process: its PID
 is therefore recorded in the state file, so ``--stop`` also reclaims a UI left behind when the
@@ -26,18 +26,17 @@ processes. A later launch reuses them only when the record matches the requested
 stops them and starts fresh. A listening port with no PID record is refused instead of reused.
 
 Usage:
-    python run_demo.py --scenario information
-    python run_demo.py --scenario target --mode manual --ui
-    python run_demo.py --scenario reject --transport webhook
+    python run_demo.py --ui --scenario information
+    python run_demo.py --ui --scenario target --mode manual
+    python run_demo.py --ui --scenario reject --transport webhook
     python run_demo.py --ui --ui-port 8080 --language zh-CN
-    python run_demo.py --keep-alive          # leave the local server running; stop with --stop
+    python run_demo.py --ui --keep-alive     # leave the local server running; stop with --stop
     python run_demo.py --stop
 """
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import os
 import re
@@ -50,7 +49,6 @@ import sys
 import tempfile
 import threading
 import time
-import uuid
 from pathlib import Path
 from typing import Final, TextIO
 from urllib.parse import urlsplit
@@ -76,7 +74,6 @@ from shared.run_constants import (
 #: The demo lives one level below the sample directory that owns ``runs/`` and the SDK path.
 CASE_DIR = Path(__file__).resolve().parent.parent
 SAMPLE_DIR = CASE_DIR.parent
-REPO_ROOT = SAMPLE_DIR.parent
 #: Launcher state (pids, logs, per-run .env). A second instance sets a different value so
 #: ``--stop`` only touches its own processes.
 RUN_DIR = Path(os.environ.get("A2AT_SAMPLE_RUN_DIR") or Path(tempfile.gettempdir()) / "a2at-ran-energy-saving-adk")
@@ -343,32 +340,6 @@ def _server_trace_env(
 def _trace_url(ui_port: int) -> str:
     """Return the local trace endpoint the server targets for one UI port."""
     return f"http://127.0.0.1:{ui_port}"
-
-
-def _trace_summary(spans: list[dict[str, object]]) -> str:
-    """Summarize the LLM/tool spans of one CLI client run (counts and token usage)."""
-    llm = [span for span in spans if span.get("kind") == "llm"]
-    tools = [span for span in spans if span.get("kind") == "tool"]
-    prompt = 0
-    completion = 0
-    total = 0
-    measured = False
-    for span in llm:
-        tokens = span.get("tokens")
-        if not isinstance(tokens, dict):
-            continue
-        prompt_value = tokens.get("prompt")
-        completion_value = tokens.get("completion")
-        total_value = tokens.get("total")
-        if isinstance(prompt_value, int):
-            prompt += prompt_value
-        if isinstance(completion_value, int):
-            completion += completion_value
-        if isinstance(total_value, int):
-            total += total_value
-            measured = True
-    usage = f"prompt={prompt} completion={completion} total={total}" if measured else "n/a (no usage)"
-    return f"llm={len(llm)} tool={len(tools)} tokens={usage}"
 
 
 #: Prefixes/exact keys of the OTel/Langfuse configuration the SDK reads from the *process*
@@ -950,156 +921,6 @@ def _preflight(python: str, source_env: Path | None) -> bool:
     return True
 
 
-async def _run_client_foreground(
-    *,
-    env_path: Path,
-    scenario: str,
-    mode: str,
-    transport: str,
-    language: str,
-    protocol: str = PROTOCOL_A2A_T,
-    discovery: str | None = None,
-    user_request: str | None = None,
-) -> int:
-    """Run the client flow in-process and write its transcript."""
-    from protocol.transcript import NegotiationTranscript
-    from shared.config import load_config
-    from shared.logging_setup import log_context
-    from shared.models import NegotiationProposeView
-
-    from demo.composition import build_demo_runtime
-
-    config = load_config(env_path=env_path)
-    transcript = NegotiationTranscript(
-        scenario=scenario,
-        language=language,
-        model_mode=config.model_mode,
-        mode=mode,
-        transport=transport,
-        runs_dir=Path(config.runs_dir),
-        source={"kind": "cli", "channel": "cli"},
-    )
-
-    def event_sink(event: dict[str, object]) -> None:
-        entry = transcript.record_event(event)
-        performative = entry.get("performative") or entry.get("kind")
-        print(f"[client] event kind={entry.get('kind')} performative={performative} summary={entry.get('summary')}")
-
-    proposals: list[NegotiationProposeView] = []
-
-    def on_decision_requested(propose: NegotiationProposeView, session: object) -> None:
-        proposals.append(propose)
-        print(f"[client] decision-requested round={getattr(session, 'round', '?')}")
-
-    def on_decision_made(
-        decision: object,
-        propose: NegotiationProposeView,
-        session: object,
-    ) -> None:
-        from shared.models import NegotiationDecision
-        from shared.trace import infer_decision_phase
-
-        if not isinstance(decision, NegotiationDecision):
-            return
-        transcript.record_decision(
-            decision,
-            propose=propose,
-            phase=infer_decision_phase(decision.action),
-        )
-        print(f"[client] decision-made action={decision.action} round={getattr(session, 'round', '?')}")
-
-    run_id = uuid.uuid4().hex
-    trace_spans: list[dict[str, object]] = []
-    from shared.langfuse_tracing import LangfuseRunMetadata, create_langfuse_exporter
-
-    langfuse_exporter = create_langfuse_exporter(
-        config,
-        LangfuseRunMetadata(
-            run_id=run_id,
-            scenario=scenario,
-            conversation_id=run_id,
-            user_id="cli",
-            language=language,
-            mode=mode,
-            protocol=protocol,
-            transport=transport,
-            discovery=config.discovery,
-            intent_mode=config.intent_mode,
-            model_mode=config.model_mode,
-            model_label=config.model_label,
-        ),
-    )
-
-    def trace_sink(span: dict[str, object]) -> None:
-        trace_spans.append(span)
-        transcript.record_trace(span)
-        if langfuse_exporter is not None:
-            langfuse_exporter(span)
-
-    runtime = None
-    result = None
-    error_text: str | None = None
-    from shared.trace_propagation import propagated_trace
-
-    try:
-        with (
-            log_context(run_id=run_id, role="client"),
-            propagated_trace(
-                trace_id=(langfuse_exporter.trace_id if langfuse_exporter is not None else ""),
-                parent_span_id=(langfuse_exporter.root_span_id if langfuse_exporter is not None else ""),
-                run_id=run_id,
-                conversation_id=run_id,
-                user_id="cli",
-            ),
-        ):
-            runtime = await build_demo_runtime(
-                config,
-                scenario,
-                mode,
-                transport,
-                discovery or config.discovery,
-                protocol=protocol,
-                run_id=run_id,
-                env_path=env_path,
-            )
-            result = await runtime.run(
-                event_sink=event_sink,
-                on_decision_requested=on_decision_requested,
-                on_decision_made=on_decision_made,
-                trace_sink=trace_sink,
-                run_id=run_id,
-                user_request=user_request,
-            )
-        for index, decision in enumerate(result.decisions):
-            if index < len(transcript.decisions):
-                continue
-            propose = proposals[index] if index < len(proposals) else None
-            transcript.record_decision(decision, propose=propose)
-        transcript.record_final(result)
-        print(f"[client] final_state={result.final_state} task_id={result.task_id or '-'}")
-        print(f"[client] trace: {_trace_summary(trace_spans)}")
-        print(f"[client] run id: {run_id}")
-        print(f"[client] server trace: {Path(config.runs_dir) / run_id / 'server-trace.jsonl'}")
-        if result.report:
-            print(f"[client] report={json.dumps(result.report, ensure_ascii=False)}")
-    except Exception as exc:  # noqa: BLE001 - the launcher reports the failure and exits non-zero
-        error_text = f"{type(exc).__name__}: {exc}"
-        transcript.record_error(error_text)
-        print(f"[client] failed: {error_text}")
-        return 1
-    finally:
-        if runtime is not None:
-            await runtime.aclose()
-        if langfuse_exporter is not None:
-            await asyncio.to_thread(langfuse_exporter.finish, result=result, error=error_text)
-            langfuse_snapshot = await asyncio.to_thread(langfuse_exporter.snapshot, resolve_url=True)
-            print(f"[client] langfuse trace: {langfuse_snapshot.get('url') or langfuse_snapshot.get('traceId')}")
-        paths = transcript.write()
-        print(f"[client] transcript: {paths.json_path}")
-        print(f"[client] transcript: {paths.markdown_path}")
-    return 0
-
-
 def _wait_ui(proc: subprocess.Popen[str]) -> int:
     """Block until the managed Web UI child exits and return its (normalized) exit code."""
     try:
@@ -1232,14 +1053,6 @@ def _build_parser(
         default=_env_str(env, "A2AT_LANGUAGE", "en-US"),
         choices=list(SUPPORTED_LANGUAGES),
         help="process-level language of the local server and client (default: en-US)",
-    )
-    parser.add_argument(
-        "--request",
-        default="",
-        help=(
-            "natural-language request override of the CLI run; required to name a region the "
-            "real NMS serves (for example A2ATestRegion) in live mode"
-        ),
     )
     parser.add_argument(
         "--intent-mode",
@@ -1409,10 +1222,8 @@ def main() -> int:
         )
         return 0
 
-    if args.mode in ("manual", "confirm") and not args.ui:
-        parser.error(f"--mode {args.mode} requires --ui (the decision lives in the Web UI)")
-    if args.protocol == PROTOCOL_MODE_BOTH and not args.ui:
-        parser.error("--protocol both requires --ui (the protocol is chosen per run in the page)")
+    if not args.ui:
+        parser.error("--ui is required: the client runs from the Web UI (presentation / tester)")
     if args.protocol == PROTOCOL_PURE:
         from demo.scenario import PURE_PROTOCOL_SCENARIOS
 
@@ -1761,7 +1572,6 @@ def main() -> int:
                     else {}
                 ),
             }
-            pure_nms = args.nms and args.protocol == "pure"
             if pure_direct:
                 # The direct standard-A2A hop addresses the vendor NMS itself.
                 ui_server_url = args.server_url or resolved_config.nms_a2a_base
@@ -1825,40 +1635,22 @@ def main() -> int:
         )
         persisted = True
 
-        if ui_proc is not None:
-            return_code = _wait_ui(ui_proc)
-            if return_code != 0:
-                # A concurrent ``--stop`` kills the UI child and removes the state file; that is a
-                # requested shutdown, not a failure of this run.
-                if args.keep_alive:
-                    deadline = time.monotonic() + 2.0
-                    while time.monotonic() < deadline and PID_FILE.exists():
-                        time.sleep(0.1)
-                if args.keep_alive and not PID_FILE.exists():
-                    print("[run_demo] Web UI stopped by --stop")
-                    return_code = 0
-                else:
-                    print(f"[run_demo] Web UI exited with code {ui_proc.returncode}")
-        else:
-            print(
-                f"[run_demo] running client (scenario={args.scenario}, mode={args.mode}, "
-                f"transport={args.transport}, discovery={resolved_config.discovery}, "
-                f"language={args.language}, "
-                f"model_mode={"live"}) ..."
-            )
-            pure_nms = args.nms and args.protocol == "pure"
-            return_code = asyncio.run(
-                _run_client_foreground(
-                    env_path=env_path,
-                    scenario=args.scenario,
-                    mode=args.mode,
-                    transport=args.transport if pure_direct else ("sse" if pure_nms else args.transport),
-                    language=args.language,
-                    protocol=args.protocol,
-                    discovery=None if pure_direct else ("direct" if pure_nms else None),
-                    user_request=args.request or None,
-                )
-            )
+        if ui_proc is None:
+            print("[run_demo] Web UI did not start")
+            return 1
+        return_code = _wait_ui(ui_proc)
+        if return_code != 0:
+            # A concurrent ``--stop`` kills the UI child and removes the state file; that is a
+            # requested shutdown, not a failure of this run.
+            if args.keep_alive:
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and PID_FILE.exists():
+                    time.sleep(0.1)
+            if args.keep_alive and not PID_FILE.exists():
+                print("[run_demo] Web UI stopped by --stop")
+                return_code = 0
+            else:
+                print(f"[run_demo] Web UI exited with code {ui_proc.returncode}")
         return return_code
     except KeyboardInterrupt:
         print("\n[run_demo] interrupted")

@@ -16,14 +16,6 @@ from typing import Final
 
 from eval.osp.intent_schema import OSP_INTENT_KEYS
 
-#: Task-T sections compared exactly.
-EXACT_TASK_T_SECTIONS: Final[tuple[str, ...]] = (
-    "Operation Type",
-    "Task Type",
-    "Task Object",
-    "Task Target",
-)
-
 #: Task-T sections compared after text normalization.
 NORMALIZED_TASK_T_SECTIONS: Final[tuple[str, ...]] = ("Task Context",)
 

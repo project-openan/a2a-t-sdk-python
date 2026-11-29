@@ -55,8 +55,8 @@ CLIENT_COOKIE_MAX_AGE: Final[int] = 365 * 24 * 60 * 60
 #: trace is 4-6 HTTP calls, so two workers keep a batch under the limit; runs finished before the
 #: export are already served by their per-run cache.
 TRACE_FETCH_WORKERS: Final[int] = 2
-#: Per-trace budget of ``export_full`` (fetch observations + derive metrics + write the export
-#: dir). This is not the whole-batch budget; a slow batch may take several rounds of it.
+#: Per-trace budget of ``export_metrics`` (fetch observations + derive metrics). This is not the
+#: whole-batch budget; a slow batch may take several rounds of it.
 TRACE_FETCH_TIMEOUT_SECONDS: Final[float] = 30.0
 
 
