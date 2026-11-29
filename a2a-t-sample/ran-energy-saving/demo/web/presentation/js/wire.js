@@ -219,9 +219,8 @@ export function buildWireModel(entry, state, format, copy) {
         ],
       };
     }
-    const plain = detail.protocol === "plain";
     const pure = detail.protocol === "pure";
-    const metadata = plain ? {} : sentMetadata(detail, copy);
+    const metadata = sentMetadata(detail, copy);
     const message = {
       role: "ROLE_USER",
       parts: [{ text: detail.summary || "" }],
@@ -229,13 +228,9 @@ export function buildWireModel(entry, state, format, copy) {
       ...(detail.messageId ? { messageId: detail.messageId } : {}),
     };
     return {
-      title: plain
-        ? copy.wire.plainMessageTitle
-        : pure
-          ? copy.wire.pureMessageTitle
-          : copy.wire.messageTitle,
+      title: pure ? copy.wire.pureMessageTitle : copy.wire.messageTitle,
       alternate: false,
-      note: plain ? copy.wire.plainMessageNote : pure ? copy.wire.pureMessageNote : "",
+      note: pure ? copy.wire.pureMessageNote : "",
       nodes: [...headerNodes(headers), ...jsonNodes(capturedBody(record, { message }), 0)],
     };
   }
