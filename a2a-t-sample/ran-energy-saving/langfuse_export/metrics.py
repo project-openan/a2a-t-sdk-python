@@ -53,6 +53,10 @@ NEGOTIATION_KINDS = {"propose", "negotiation_started"} | DECISION_KINDS
 # Server generation nested under ``SendMessage``; the parent already carries its usage.
 _PUSH_NOTIFICATION = "SendMessage-pushNotification"
 
+# Instrumentation scope of the A2A-T SDK's own observability. In ``both`` mode its entry spans
+# repeat the same LLM usage as the sample generations; counting both would double every call.
+_SDK_SCOPE_NAME = "a2at-observability"
+
 
 def _meta(row: dict[str, Any], key: str) -> Any:
     metadata = row.get("metadata")
@@ -364,6 +368,7 @@ def _is_excluded_client_llm(row: dict[str, Any]) -> bool:
 
 
 def _token_sums(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], bool]:
+    rows = [row for row in rows if _as_text(_meta(row, "scope.name")) != _SDK_SCOPE_NAME]
     totals = {"input": 0, "cachedInput": 0, "output": 0, "total": 0}
     by_side: dict[str, dict[str, int]] = {}
     excluded = {"input": 0, "cachedInput": 0, "output": 0, "total": 0}

@@ -1060,3 +1060,73 @@ def test_real_nms_gateway_requires_a_public_callback_url(
 
     assert code == 2
     assert started == []
+
+
+def _sdk_trace_config(**overrides: Any) -> SimpleNamespace:
+    """Build the subset of ``SampleConfig`` the SDK observability switch reads."""
+    values: dict[str, Any] = {
+        "trace_source": "local",
+        "sdk_otlp_endpoint": "",
+        "sdk_otlp_protocol": "http/protobuf",
+        "langfuse_base_url": "https://lf.example",
+        "langfuse_public_key": "",
+        "langfuse_secret_key": "",
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def test_process_observability_env_is_empty_for_ui_and_server_in_local_mode() -> None:
+    config = _sdk_trace_config()
+
+    assert run_demo._process_observability_env(config, "ui") == {}
+    assert run_demo._process_observability_env(config, "server") == {}
+    # The gateway never initializes the SDK decorators, even when the run is ``both``.
+    assert run_demo._process_observability_env(config, "gateway") == {
+        "A2AT_SAMPLE_TRACE_SOURCE": "local"
+    }
+
+
+def test_process_observability_env_uses_a_per_process_service_name_in_both_mode() -> None:
+    config = _sdk_trace_config(
+        trace_source="both",
+        langfuse_public_key="pk-lf-test",
+        langfuse_secret_key="sk-lf-test",
+    )
+
+    ui = run_demo._process_observability_env(config, "ui")
+    server = run_demo._process_observability_env(config, "server")
+
+    assert ui["A2AT_SAMPLE_TRACE_SOURCE"] == "both"
+    assert ui["OTEL_SERVICE_NAME"] == "ran-energy-saving-ui"
+    assert server["OTEL_SERVICE_NAME"] == "ran-energy-saving-ran-agent"
+    assert run_demo._process_observability_env(config, "gateway") == {
+        "A2AT_SAMPLE_TRACE_SOURCE": "local"
+    }
+
+
+def test_process_observability_env_rejects_an_unknown_process() -> None:
+    with pytest.raises(ValueError, match="unknown process"):
+        run_demo._process_observability_env(_sdk_trace_config(), "gateway-2")
+
+
+def test_write_run_env_carries_the_trace_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(run_demo, "RUN_DIR", tmp_path)
+    monkeypatch.setenv("A2AT_SAMPLE_TRACE_SOURCE", "both")
+
+    env_path = run_demo._write_run_env(
+        source=None,
+        language="en-US",
+        model_mode="live",
+        discovery="direct",
+        transport="sse",
+        webhook_port=0,
+        server_host="127.0.0.1",
+        server_port=8000,
+        ui_port=8080,
+        gateway_port=8001,
+    )
+
+    assert dotenv_values(env_path)["A2AT_SAMPLE_TRACE_SOURCE"] == "both"

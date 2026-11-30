@@ -116,6 +116,7 @@ from shared.trace import (
     producer_span_id,
     trace_stage,
 )
+from shared.trace_propagation import current_traceparent
 
 from protocol.client_policy import ClientPolicy, agreed_target_value, apply_automated_decision
 from protocol.decision_provider import (
@@ -686,6 +687,7 @@ async def run_client_flow(
     prepared_task_t: str | None = None,
     prepared_filled: Mapping[str, object] | None = None,
     correction: CorrectionProvider | None = None,
+    sdk_trace: bool = False,
 ) -> ClientFlowResult:
     """Run one complete client flow: initial Task-T, multi-round negotiation, task or end.
 
@@ -749,6 +751,9 @@ async def run_client_flow(
             corrected operator request; the run then re-extracts, re-validates and continues in
             the same run. ``None`` keeps the historical behaviour (the blocked run ends with
             ``input_invalid``). A second block is terminal, so a correction can never loop.
+        sdk_trace: When true, every ``ClientCallContext`` carries the sample workflow
+            ``traceparent`` so the A2A-T SDK's protocol spans join the run trace. The sample
+            envelope is unchanged; the flag only applies to A2A-T runs in ``both`` mode.
 
     Returns:
         The collected events, provider decisions and terminal state.
@@ -1143,7 +1148,11 @@ async def run_client_flow(
     # (Negotiation-T metadata plus negotiationContext) when the negotiation extension is declared.
     # Declaring Task-T alone makes it answer with a bare Message whose empty metadata the client
     # cannot distinguish from a negotiation-ended message.
-    initial_context = _call_context((TASK_T_EXTENSION_URI, NEGOTIATION_T_EXTENSION_URI), call_timeout_seconds)
+    initial_context = _call_context(
+        (TASK_T_EXTENSION_URI, NEGOTIATION_T_EXTENSION_URI),
+        call_timeout_seconds,
+        traceparent=_sdk_traceparent(sdk_trace),
+    )
 
     result = ClientFlowResult()
     context_id: str | None = None
@@ -1383,6 +1392,7 @@ async def run_client_flow(
                 performative=NegotiationPerformative.REJECT,
                 call_timeout_seconds=call_timeout_seconds,
                 task_id=task_id,
+                sdk_trace=sdk_trace,
             )
             if on_decision_made is not None:
                 on_decision_made(reject_decision, propose, session)
@@ -1448,6 +1458,7 @@ async def run_client_flow(
                 single_extension_per_message=single_extension_per_message,
                 task_id=task_id,
                 dropped=dropped_values,
+                sdk_trace=sdk_trace,
             )
             if dropped_values:
                 # The accept carried values the flow could not send; surface them instead of
@@ -1483,6 +1494,7 @@ async def run_client_flow(
                 performative=performative,
                 call_timeout_seconds=call_timeout_seconds,
                 task_id=task_id,
+                sdk_trace=sdk_trace,
             )
             send_phase = PHASE_RESOLUTION
             send_performative = performative.value
@@ -1546,16 +1558,29 @@ def _build_message_request(
     return request
 
 
-def _call_context(extension_uris: tuple[str, ...], timeout: float) -> ClientCallContext:
+def _sdk_traceparent(enabled: bool) -> str:
+    """Return the sample workflow traceparent when ``both`` mode owns the SDK spans."""
+    return current_traceparent() if enabled else ""
+
+
+def _call_context(
+    extension_uris: tuple[str, ...],
+    timeout: float,
+    *,
+    traceparent: str = "",
+) -> ClientCallContext:
     """Build the call context carrying the ``A2A-Extensions`` header and the request budget.
 
     The SDK applies ``timeout`` to the HTTP request of every send (``get_http_args`` builds an
     ``httpx.Timeout`` from it), so the configured budget wins over the httpx client default.
+    ``traceparent`` is the caller trace the SDK's client entry span should join; the SDK reads it
+    from ``service_parameters`` and replaces it with its own entry span before sending. Build a
+    fresh context per request: the SDK mutates this mapping in place.
     """
-    return ClientCallContext(
-        timeout=timeout,
-        service_parameters={"A2A-Extensions": ",".join(sorted(set(extension_uris)))},
-    )
+    service_parameters = {"A2A-Extensions": ",".join(sorted(set(extension_uris)))}
+    if traceparent:
+        service_parameters["traceparent"] = traceparent
+    return ClientCallContext(timeout=timeout, service_parameters=service_parameters)
 
 
 def _negotiation_request(
@@ -1568,6 +1593,7 @@ def _negotiation_request(
     call_timeout_seconds: float,
     extra_metadata: Mapping[str, object] | None = None,
     task_id: str | None = None,
+    sdk_trace: bool = False,
 ) -> tuple[SendMessageRequest, ClientCallContext]:
     """Build one negotiation response request from generated protocol content."""
     metadata = {key: value for key, value in content.build_metadata_content().items() if value is not None}
@@ -1591,7 +1617,11 @@ def _negotiation_request(
         context_id=context_id,
         task_id=task_id,
     )
-    return request, _call_context((TASK_T_EXTENSION_URI, NEGOTIATION_T_EXTENSION_URI), call_timeout_seconds)
+    return request, _call_context(
+        (TASK_T_EXTENSION_URI, NEGOTIATION_T_EXTENSION_URI),
+        call_timeout_seconds,
+        traceparent=_sdk_traceparent(sdk_trace),
+    )
 
 
 def _accept_filled_values(
@@ -1882,6 +1912,7 @@ async def _build_accept_request(
     single_extension_per_message: bool,
     task_id: str | None = None,
     dropped: list[str] | None = None,
+    sdk_trace: bool = False,
 ) -> tuple[SendMessageRequest, ClientCallContext]:
     """Refill the Task-T prompt and generate the Negotiation-T accept of the proposal type.
 
@@ -1980,6 +2011,7 @@ async def _build_accept_request(
         call_timeout_seconds=call_timeout_seconds,
         extra_metadata=metadata,
         task_id=task_id,
+        sdk_trace=sdk_trace,
     )
 
 
@@ -1995,6 +2027,7 @@ async def _build_terminal_request(
     performative: NegotiationPerformative,
     call_timeout_seconds: float,
     task_id: str | None = None,
+    sdk_trace: bool = False,
 ) -> tuple[SendMessageRequest, ClientCallContext]:
     """Generate a terminal reject or abort message (no new Task is created)."""
     terminal_context = session.with_performative(performative)
@@ -2024,6 +2057,7 @@ async def _build_terminal_request(
         session=terminal_context,
         call_timeout_seconds=call_timeout_seconds,
         task_id=task_id,
+        sdk_trace=sdk_trace,
     )
 
 

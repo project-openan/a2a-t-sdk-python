@@ -26,6 +26,12 @@ from shared.run_constants import (
     SERVER_PROTOCOL_MODES,
     SUPPORTED_LANGUAGES,
 )
+from shared.sdk_observability import (
+    DEFAULT_SDK_OTLP_PROTOCOL,
+    TRACE_SOURCE_ENV_KEY,
+    TRACE_SOURCE_LOCAL,
+    TRACE_SOURCES,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -112,6 +118,11 @@ SUPPORTED_TRACE_SPAN_LEVELS = (
 )
 DEFAULT_TRACE_SPAN_LEVEL = TRACE_SPAN_LEVEL_PHASE
 TRACE_SPAN_LEVEL_ENV_KEY = "A2AT_SAMPLE_TRACE_SPAN_LEVEL"
+#: Trace source of the A2A-T path. ``local`` (default) keeps only the sample envelope;
+#: ``both`` adds the A2A-T SDK's own protocol spans. See :mod:`shared.sdk_observability`.
+SDK_OTLP_ENDPOINT_ENV_KEY = "A2AT_SAMPLE_SDK_OTLP_ENDPOINT"
+SDK_OTLP_PROTOCOL_ENV_KEY = "A2AT_SAMPLE_SDK_OTLP_PROTOCOL"
+SUPPORTED_SDK_OTLP_PROTOCOLS = ("grpc", "http", "http/protobuf")
 #: Directory of the run transcripts, NMS wire logs and the UI/SQLite history.
 RUNS_DIR_ENV_KEY = "A2AT_SAMPLE_RUNS_DIR"
 #: Launcher-owned directory with the child-process logs (``ui.log``, ``server.log``, ...).
@@ -746,6 +757,9 @@ class SampleConfig:
     transport: str = TRANSPORT_SSE
     intent_mode: str = INTENT_MODE_PROCESSED
     trace_span_level: str = DEFAULT_TRACE_SPAN_LEVEL
+    trace_source: str = TRACE_SOURCE_LOCAL
+    sdk_otlp_endpoint: str = ""
+    sdk_otlp_protocol: str = DEFAULT_SDK_OTLP_PROTOCOL
     webhook_host: str = DEFAULT_HOST
     webhook_public_url: str = ""
     webhook_tls_cert: str = ""
@@ -904,6 +918,21 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
             f"expected one of {SUPPORTED_TRACE_SPAN_LEVELS}"
         )
 
+    trace_source = _env_value(values, TRACE_SOURCE_ENV_KEY, TRACE_SOURCE_LOCAL).strip().lower()
+    if trace_source not in TRACE_SOURCES:
+        raise ValueError(
+            f"Unsupported {TRACE_SOURCE_ENV_KEY}: {trace_source}; expected one of {TRACE_SOURCES}"
+        )
+    sdk_otlp_protocol = _env_value(
+        values, SDK_OTLP_PROTOCOL_ENV_KEY, DEFAULT_SDK_OTLP_PROTOCOL
+    ).strip().lower()
+    if sdk_otlp_protocol not in SUPPORTED_SDK_OTLP_PROTOCOLS:
+        raise ValueError(
+            f"Unsupported {SDK_OTLP_PROTOCOL_ENV_KEY}: {sdk_otlp_protocol}; "
+            f"expected one of {SUPPORTED_SDK_OTLP_PROTOCOLS}"
+        )
+    sdk_otlp_endpoint = _env_value(values, SDK_OTLP_ENDPOINT_ENV_KEY, "").strip().rstrip("/")
+
     nms_host = _env_value(values, NMS_HOST_ENV_KEY, "").strip()
     nms_scheme = _env_value(values, NMS_SCHEME_ENV_KEY, DEFAULT_NMS_SCHEME).strip().lower()
     if nms_scheme not in ("http", "https"):
@@ -1004,6 +1033,9 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         transport=transport,
         intent_mode=intent_mode,
         trace_span_level=trace_span_level,
+        trace_source=trace_source,
+        sdk_otlp_endpoint=sdk_otlp_endpoint,
+        sdk_otlp_protocol=sdk_otlp_protocol,
         http_timeout_seconds=_positive_seconds(values, HTTP_TIMEOUT_ENV_KEY, DEFAULT_HTTP_TIMEOUT_SECONDS),
         long_task_tracking=_env_bool(values, LONG_TASK_TRACKING_ENV_KEY, False),
         task_poll_interval_seconds=_positive_seconds(
