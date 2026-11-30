@@ -290,6 +290,17 @@ def scripted_correction(text: str) -> CorrectionProvider:
 RATE_TARGET_FIELD: Final[str] = "guaranteedThroughputTarget"
 
 
+def _attempt_title(base: str, attempt: int) -> str:
+    """Return a trace title that names the attempt the span belongs to.
+
+    A blocked gate and the re-render its correction triggers share one run, and the spans can
+    start in the same millisecond, so readers cannot rely on ordering alone. Naming the attempt
+    keeps the timeline readable without changing any span kind.
+    """
+    suffix = " (corrected)" if attempt > 1 else ""
+    return f"{base} · attempt {attempt}{suffix}"
+
+
 def _generation_task_validation(error: PromptGenerationError) -> TaskValidation | None:
     """Turn a business slot-extraction failure into a blocked validation the operator can repair.
 
@@ -828,14 +839,29 @@ async def run_client_flow(
         prompt_text: str,
         template_uri: str,
         phase: str,
+        *,
+        attempt: int = 1,
+        started_at: str | None = None,
+        ended_at: str | None = None,
+        duration_ms: float | None = None,
     ) -> None:
-        """Publish one pre-send validation result for the timeline and the presentation card."""
+        """Publish one pre-send validation result for the timeline and the presentation card.
+
+        The title names the attempt: a blocked gate and the re-render its correction triggers stay
+        in the same run and often start in the same millisecond, so a bare verdict title reads as
+        if the run rendered after it was blocked. A blocked span also carries the failed
+        extraction's own window instead of a zero-length point at emit time.
+        """
         emit_trace(
             "task_validation",
             phase=phase,
-            title=f"Task-T validation {validation.verdict}",
+            title=f"Task-T validation {validation.verdict} · attempt {attempt}",
+            started_at=started_at,
+            ended_at=ended_at,
+            duration_ms=duration_ms,
             detail={
                 "verdict": validation.verdict,
+                "attempt": attempt,
                 "templateUri": template_uri,
                 "promptText": prompt_text[:4000],
                 "blocking": validation.verdict == "blocked",
@@ -973,7 +999,7 @@ async def run_client_flow(
         emit_trace(
             "correction_applied",
             phase=initial_phase,
-            title="Request corrected",
+            title=f"Request corrected · attempt {attempt} → {attempt + 1}",
             detail={
                 "attempt": attempt,
                 "originalRequest": request_text,
@@ -1027,7 +1053,16 @@ async def run_client_flow(
                 # No Task-T exists, so there is nothing to send and no protocol negotiation to
                 # start. Reuse the pre-send validation surface: the operator repairs the request
                 # and the same run retries.
-                emit_validation(validation, "", task_template_uri, initial_phase)
+                emit_validation(
+                    validation,
+                    "",
+                    task_template_uri,
+                    initial_phase,
+                    attempt=attempt,
+                    started_at=sdk_started_at,
+                    ended_at=now_iso(),
+                    duration_ms=elapsed_ms(sdk_started),
+                )
                 if await accept_correction(validation, ""):
                     continue
                 return end_blocked(with_target=True)
@@ -1039,7 +1074,10 @@ async def run_client_flow(
         emit_trace(
             "task_prompt_rendered",
             phase=initial_phase,
-            title="Modify Task-T prompt rendered" if modify_only else "Task-T prompt rendered",
+            title=_attempt_title(
+                "Modify Task-T prompt rendered" if modify_only else "Task-T prompt rendered",
+                attempt,
+            ),
             started_at=sdk_started_at,
             ended_at=now_iso(),
             duration_ms=elapsed_ms(sdk_started),
@@ -1077,6 +1115,7 @@ async def run_client_flow(
             "",
             task_template_uri,
             initial_phase,
+            attempt=attempt,
         )
         break
     if on_intent_ready is not None and not await on_intent_ready(prompt_text):
