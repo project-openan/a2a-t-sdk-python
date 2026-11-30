@@ -738,6 +738,23 @@ def test_tester_copy_harness_runs_in_node() -> None:
     assert "tester i18n harness: ok" in result.stdout
 
 
+def test_tester_render_harness_runs_in_node() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    harness = Path(__file__).resolve().parent / "js" / "tester_render.test.mjs"
+
+    result = subprocess.run(
+        [node, str(harness)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "tester render harness: ok" in result.stdout
+
+
 async def test_the_status_page_reports_the_process_and_is_linked_from_the_tester(
     client: httpx.AsyncClient,
 ) -> None:
