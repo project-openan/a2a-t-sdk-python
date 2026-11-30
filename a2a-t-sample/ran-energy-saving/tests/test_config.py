@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -469,6 +470,32 @@ def test_build_adk_model_applies_the_live_timeout_and_disables_retries(
     additional_args = getattr(model, "_additional_args")
     assert additional_args["timeout"] == 42.0
     assert additional_args["num_retries"] == 0
+
+
+def test_build_adk_model_uses_the_bundled_litellm_cost_map(
+    offline_config: SampleConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    monkeypatch.delenv("LITELLM_LOCAL_MODEL_COST_MAP", raising=False)
+    live_config = replace(offline_config, model_mode=MODEL_MODE_LIVE)
+
+    build_adk_model(live_config)
+
+    assert os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] == "True"
+
+
+def test_build_adk_model_keeps_an_explicit_litellm_cost_map_choice(
+    offline_config: SampleConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "false")
+    live_config = replace(offline_config, model_mode=MODEL_MODE_LIVE)
+
+    build_adk_model(live_config)
+
+    assert os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] == "false"
 
 
 def test_adk_output_schema_with_tools_defaults_to_auto(tmp_path: Path) -> None:
