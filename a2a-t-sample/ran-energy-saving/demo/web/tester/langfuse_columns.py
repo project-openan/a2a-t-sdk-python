@@ -40,25 +40,29 @@ _cooldown_lock: Final = threading.Lock()
 
 #: The columns appended after ``备注`` in the arbitration worksheet.
 #:
-#: The duplicates of columns already in the sheet (输出token / 总token / 协商轮次 / 端到端时延)
-#: are gone; the remaining ones carry a number the sheet has no other source for.
+#: 输出token and 端到端时延 are kept because the test team reads them from this sheet; 总token
+#: and 协商轮次 stay out (the sheet already carries a 汇总结果/协商触发 view of them).
 TRACE_COLUMN_HEADERS: Final[tuple[str, ...]] = (
     "输入token",
     "输入缓存token",
+    "输出token",
     "是否触发协商",
     "协商时延(ms)",
+    "端到端时延(ms)",
     "客户端拦截次数",
 )
 
-TRACE_COLUMN_WIDTHS: Final[tuple[int, ...]] = (12, 14, 12, 14, 14)
+TRACE_COLUMN_WIDTHS: Final[tuple[int, ...]] = (12, 14, 12, 12, 14, 14, 14)
 
 #: Header comments explaining a column whose number has a second, different definition elsewhere
 #: in the sheet. ``None`` leaves the header without a comment.
 TRACE_COLUMN_NOTES: Final[tuple[str | None, ...]] = (
     "Langfuse tokens.input（Gross：含缓存；含 a2a-t-server 侧用量）",
     "Langfuse tokens.cachedInput（输入 token 的子集，不重复相加）",
+    "Langfuse tokens.output（客户端与服务端合计）",
     "服务端 INPUT_REQUIRED、客户端协商事件或 run 元数据任一存在即为「是」",
     "Σ(S3 + S4 + S8 + S7)，只统计完整轮次；纯 A2A 用服务端 SendMessage 时长和",
+    "taskCreatedAt − receivedAt；只到建任务，不是整条用例耗时",
     "每个「Task-T validation blocked」span 计一次；同一 run 纠正后重试不合并",
 )
 
@@ -70,8 +74,10 @@ _EMPTY_ROW: Final[tuple[str, ...]] = ("",) * len(TRACE_COLUMN_HEADERS)
 _TRACE_HEADER_KEYS: Final[tuple[str, ...]] = (
     "langfuse_header_input_tokens",
     "langfuse_header_cached_input_tokens",
+    "langfuse_header_output_tokens",
     "langfuse_header_negotiation_triggered",
     "langfuse_header_negotiation_latency",
+    "langfuse_header_end_to_end_latency",
     "langfuse_header_client_interceptions",
 )
 
@@ -79,8 +85,10 @@ _TRACE_HEADER_KEYS: Final[tuple[str, ...]] = (
 _TRACE_NOTE_KEYS: Final[tuple[str | None, ...]] = (
     "langfuse_note_input_tokens",
     "langfuse_note_cached_input_tokens",
+    "langfuse_note_output_tokens",
     "langfuse_note_negotiation_triggered",
     "langfuse_note_negotiation_latency",
+    "langfuse_note_end_to_end_latency",
     "langfuse_note_client_interceptions",
 )
 
@@ -238,6 +246,7 @@ def _values(metrics: Mapping[str, Any], messages: TesterMessages | None = None) 
     """Map one metrics document onto the cells; a missing number is blank, not zero."""
     tokens = _map(metrics.get("tokens"))
     negotiation = _map(metrics.get("negotiation"))
+    latency = _map(metrics.get("latency"))
     interception = _map(metrics.get("clientInterception"))
     rounds = _int(negotiation.get("rounds"))
     if messages is None:
@@ -248,8 +257,10 @@ def _values(metrics: Mapping[str, Any], messages: TesterMessages | None = None) 
     return [
         _int(tokens.get("input"), 0),
         _int(tokens.get("cachedInput"), 0),
+        _int(tokens.get("output"), 0),
         yes_no,
         _or_blank(_int(negotiation.get("latencyMs"))),
+        _or_blank(_int(latency.get("endToEndMs"))),
         _int(interception.get("count"), 0),
     ]
 

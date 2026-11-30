@@ -2058,7 +2058,9 @@ class EvalBatchManager:
 
         started = time.monotonic()
         if "negotiate" in stages:
-            await self._wait_for_negotiation(run, expected_rounds, timeout_seconds)
+            accepted_early = await self._wait_for_negotiation(
+                run, expected_rounds, timeout_seconds
+            )
             actual_rounds = len(run.proposals)
             actual_kinds = [proposal.kind for proposal in run.proposals]
             rounds_ok = actual_rounds == expected_rounds
@@ -2090,6 +2092,11 @@ class EvalBatchManager:
             # a requirement on ours: a shorter dialogue that reached the same answer is a deviation
             # to review, while a wrong kind or a wrong message contradicts the case.
             status = STAGE_PASSED if kinds_ok and messages_ok else STAGE_FAILED
+            if accepted_early and status == STAGE_FAILED and kinds_ok:
+                # The vendor answered the create instead of asking. The dialogue the case records
+                # never happened, which is a deviation to review; a kind the case rules out stays
+                # a failure above.
+                status = STAGE_WARNING
             if status == STAGE_PASSED and not rounds_ok:
                 status = STAGE_WARNING
             expected_payload: dict[str, object] = {
@@ -2108,7 +2115,11 @@ class EvalBatchManager:
             if status == STAGE_PASSED:
                 negotiate_message = ""
             elif status == STAGE_WARNING:
-                negotiate_message = messages.get("negotiate_rounds_warning")
+                negotiate_message = (
+                    messages.get("negotiate_accepted_early_warning")
+                    if accepted_early
+                    else messages.get("negotiate_rounds_warning")
+                )
             else:
                 negotiate_message = messages.get("negotiate_failed")
             negotiate_result = StageResult(
@@ -2415,24 +2426,35 @@ class EvalBatchManager:
 
     async def _wait_for_negotiation(
         self, run: RunState, expected_rounds: int, timeout_seconds: float
-    ) -> None:
-        """Wait for the expected rounds, or for the first response when none is expected.
+    ) -> bool:
+        """Wait for the expected rounds, the acceptance that ends the dialogue, or the run end.
 
         A case that expects no negotiation still has to observe the first response: a proposal
         there is a failure and the Task identity there ends the item. Waiting for the run to
         finish instead is wrong for a long task — the run stays alive while the remote Task
         executes, so the item would sit for the whole timeout.
+
+        An accepted Task also ends the wait: once the create is accepted the vendor cannot ask
+        another question, so waiting for a round it will never send only burns the transport's
+        silence budget (120 s on the live NMS) or the tester timeout.
+
+        Returns:
+            ``True`` when the wait ended because the Task was accepted before the expected
+            rounds; ``False`` for every other exit.
         """
         deadline = time.monotonic() + max(0.1, timeout_seconds)
         while time.monotonic() < deadline:
             if expected_rounds > 0:
                 if len(run.proposals) >= expected_rounds:
-                    return
+                    return False
             elif run.proposals or run.remote_task_id or run.remote_context_id:
-                return
+                return False
+            if expected_rounds > 0 and _negotiation_ended_by_acceptance(run):
+                return True
             if run.finished():
-                return
+                return False
             await asyncio.sleep(_POLL_SECONDS)
+        return False
 
     async def _collect_metrics(
         self,
@@ -3917,6 +3939,17 @@ def _baseline_accepted_states(protocol: str, discovery: str = "") -> frozenset[s
     if protocol == RUNTIME_A2A_T or discovery == DISCOVERY_NMS:
         return frozenset({TASK_STATE_SUBMITTED, TASK_STATE_WORKING})
     return frozenset({TASK_STATE_WORKING})
+
+
+def _negotiation_ended_by_acceptance(run: RunState) -> bool:
+    """Return whether the Task already exists, so the vendor cannot ask another question.
+
+    ``INPUT_REQUIRED`` is a question still in flight and keeps the wait alive; every accepted
+    state means the create was answered, so any expected round can no longer arrive.
+    """
+    return run.latest_task_state in _ACCEPTED_TASK_STATES and bool(
+        run.remote_task_id or run.remote_context_id
+    )
 
 
 def _requires_acceptance_evidence(run: RunState) -> bool:

@@ -48,3 +48,15 @@ writer and v3-backend changes upstream are intentionally ignored.
 
 Historical note: prior snapshots mentioned a `demo/web/observe/table.py`; the observe
 console has been removed, so that path no longer exists.
+
+## Semantic backport from 0.12.2 (2026-11-30)
+
+`metrics._token_sums` now carries upstream `7decadc` (0.12.2, R13): the parent-wins rule covers
+`SendMessage-negotiation` as well as `SendMessage-pushNotification`, and it only applies when the
+parent observation (which must itself report usage) is named `SendMessage`. The same LLM call is
+repeated on the negotiation child with the same input/output but a different `cachedInput`
+definition, so the earlier "identical usage dict" dedupe missed it and a trace could count the
+call twice. A nested generation under any other parent is counted normally.
+
+The vendored copy keeps its local `row_id` guard and the `a2at-observability` scope filter in the
+skip loop; behaviour is unchanged. `__version__` stays `0.5.1` and the file layout is unchanged.
