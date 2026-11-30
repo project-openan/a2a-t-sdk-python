@@ -50,8 +50,10 @@ TRACE_ATTR_SOURCES = {
 DECISION_KINDS = {"accept", "counter", "reject", "abort"}
 NEGOTIATION_KINDS = {"propose", "negotiation_started"} | DECISION_KINDS
 
-# Server generation nested under ``SendMessage``; the parent already carries its usage.
-_PUSH_NOTIFICATION = "SendMessage-pushNotification"
+# Server generations nested under a ``SendMessage`` agent span; the parent already carries
+# the token usage of the same LLM call, so the child must not be added again.
+_SERVER_AGENT = "SendMessage"
+_NESTED_SERVER_GENERATIONS = {"SendMessage-pushNotification", "SendMessage-negotiation"}
 
 # Instrumentation scope of the A2A-T SDK's own observability. In ``both`` mode its entry spans
 # repeat the same LLM usage as the sample generations; counting both would double every call.
@@ -390,14 +392,16 @@ def _token_sums(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], bool]:
             usages[row_id] = values
 
     # Issue #15: a server ``SendMessage`` aggregates the usage of its nested
-    # ``SendMessage-pushNotification`` generation. Count the parent only, so the
-    # same LLM call is never summed twice (the two numbers may differ slightly).
+    # ``SendMessage-pushNotification`` / ``SendMessage-negotiation`` generation.
+    # Count the parent only, so the same LLM call is never summed twice (the two
+    # numbers may even differ slightly).
     for row in rows:
-        if _as_text(row.get("name")) != _PUSH_NOTIFICATION:
+        if _as_text(row.get("name")) not in _NESTED_SERVER_GENERATIONS:
             continue
         parent_id = _as_text(row.get("parentObservationId"))
         row_id = _as_text(row.get("id"))
-        if row_id and parent_id and parent_id in usages:
+        parent = by_id.get(parent_id) if parent_id else None
+        if row_id and parent is not None and _as_text(parent.get("name")) == _SERVER_AGENT:
             skipped.add(row_id)
 
     for row_id, row in by_id.items():

@@ -59,8 +59,9 @@ _STAGE_ORDER: Final[tuple[str, ...]] = (
 #:
 #: The reference workbook's authoring bookmarks (QA_ID / UID / 设计人), the duplicate score
 #: columns (最终得分 is 自动评分; 仲裁得分 / 人工标记结果 stay empty without a manual arbitration)
-#: and the four Langfuse duplicates (输出token / 总token / 协商轮次 / 端到端时延) are gone: the
-#: test team does not use them, and they made the live-run columns hard to read.
+#: and two Langfuse duplicates (总token / 协商轮次) are gone: the test team does not use them,
+#: and they made the live-run columns hard to read. 输出token and 端到端时延 are kept because the
+#: test team reads them from this sheet.
 _REFERENCE_HEADER_KEYS: Final[tuple[str, ...]] = (
     "export_header_trace_id",
     "export_header_protocol",

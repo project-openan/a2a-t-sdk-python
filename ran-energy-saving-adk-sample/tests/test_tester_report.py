@@ -42,8 +42,10 @@ REFERENCE_HEADERS: tuple[str, ...] = (
     "备注",
     "输入token",
     "输入缓存token",
+    "输出token",
     "是否触发协商",
     "协商时延(ms)",
+    "端到端时延(ms)",
     "客户端拦截次数",
 )
 
@@ -805,13 +807,13 @@ def _trace_sheet(
 
 
 def test_the_langfuse_columns_follow_the_note_column() -> None:
-    values: list[object] = [1261, 630, "是", 4200, 1]
+    values: list[object] = [1261, 630, 2035, "是", 4200, 9000, 1]
     rows, sheet = _trace_sheet(_snapshot(), {"a" * 32: (values, "")})
 
     row = rows[1]
     assert len(row) == len(REFERENCE_HEADERS)
-    assert row[-5:] == tuple(values)
-    assert rows[0][-5:] == REFERENCE_HEADERS[-5:]
+    assert row[-7:] == tuple(values)
+    assert rows[0][-7:] == REFERENCE_HEADERS[-7:]
     # The existing columns keep their letters and the note stays before the new block.
     assert row[27] is None
     assert sheet.cell(row=1, column=29).comment is not None
@@ -819,42 +821,42 @@ def test_the_langfuse_columns_follow_the_note_column() -> None:
 
 
 def test_a_trace_failure_joins_the_note_cell() -> None:
-    values: list[object] = [""] * 5
+    values: list[object] = [""] * 7
     rows, __ = _trace_sheet(_snapshot(), {"a" * 32: (values, "Langfuse 指标未取到：boom")})
 
     assert rows[1][27] == "Langfuse 指标未取到：boom"
-    assert rows[1][-5:] == (None,) * 5
+    assert rows[1][-7:] == (None,) * 7
 
 
 def test_a_run_without_trace_columns_keeps_blank_cells() -> None:
     rows = _reference_sheet(_snapshot())
 
-    assert rows[1][-5:] == (None,) * 5
+    assert rows[1][-7:] == (None,) * 7
     assert rows[1][27] is None
 
 
 def test_the_old_columns_are_unchanged_when_langfuse_is_not_requested() -> None:
     plain = _reference_sheet(_snapshot())
-    rows, __ = _trace_sheet(_snapshot(), {"a" * 32: ([""] * 5, "")})
+    rows, __ = _trace_sheet(_snapshot(), {"a" * 32: ([""] * 7, "")})
 
     assert rows[1][:28] == plain[1][:28]
 
 
 def test_a_multi_round_report_keeps_round_second_and_langfuse_last() -> None:
-    values: list[object] = [1, 2, "否", 5, 0]
+    values: list[object] = [1, 2, 30, "否", 5, 50, 0]
     batch = _multi_round_snapshot()
-    rows, __ = _trace_sheet(batch, {"a" * 32: (values, ""), "d" * 32: ([""] * 5, "缺失")})
+    rows, __ = _trace_sheet(batch, {"a" * 32: (values, ""), "d" * 32: ([""] * 7, "缺失")})
 
     assert rows[0][:3] == ("traceId", "协议", "轮次")
-    assert rows[0][-5:] == REFERENCE_HEADERS[-5:]
+    assert rows[0][-7:] == REFERENCE_HEADERS[-7:]
     assert [row[2] for row in rows[1:]] == [1, 2]
-    assert rows[1][-5:] == (1, 2, "否", 5, 0)
-    assert rows[2][-6] == "缺失"
+    assert rows[1][-7:] == (1, 2, 30, "否", 5, 50, 0)
+    assert rows[2][-8] == "缺失"
 
 
 def test_every_langfuse_header_carries_its_definition() -> None:
     __, sheet = _trace_sheet(_snapshot(), {})
 
-    commented = [cell.comment is not None for cell in sheet[1][-5:]]
-    assert commented == [True] * 5
-    assert "S3 + S4" in str(sheet.cell(row=1, column=32).comment.text)
+    commented = [cell.comment is not None for cell in sheet[1][-7:]]
+    assert commented == [True] * 7
+    assert "S3 + S4" in str(sheet.cell(row=1, column=33).comment.text)
