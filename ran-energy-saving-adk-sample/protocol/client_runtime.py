@@ -60,6 +60,11 @@ from shared.run_constants import (
     SUPPORTED_PROTOCOLS,
 )
 from shared.sdk_env import SdkEnvFile, prepare_sdk_env
+from shared.sdk_observability import (
+    sdk_observability_config,
+    sdk_trace_enabled,
+    warn_if_sdk_unconfigured,
+)
 from shared.trace import (
     PHASE_TASK_PROMPT,
     ActivitySink,
@@ -826,7 +831,7 @@ class ClientRuntime:
                     raise ClientRuntimeError(
                         "The A2A-T client flow needs a prompt client and a decision provider."
                     )
-                return await run_client_flow(
+                flow_result = await run_client_flow(
                     prompt_client=prompt_client,
                     transport=self.transport,
                     user_request=request_text,
@@ -853,7 +858,14 @@ class ClientRuntime:
                     target_context_id=target_context_id,
                     prepared_task_t=self.prepared_task_t,
                     prepared_filled=self.prepared_filled,
+                    sdk_trace=sdk_trace_enabled(self.config) and self.protocol == PROTOCOL_A2A_T,
                 )
+                if sdk_trace_enabled(self.config) and self.protocol == PROTOCOL_A2A_T:
+                    # The SDK configures its provider lazily on the first observed send; report a
+                    # silent skip (another library owns the global tracer provider) once the run
+                    # had a chance to produce protocol spans.
+                    warn_if_sdk_unconfigured(self.config)
+                return flow_result
         finally:
             if intent_task is not None and not intent_task.done():
                 # The run ended before the intent read was consumed (a rejected approval or a
@@ -897,6 +909,34 @@ class ClientRuntime:
             await self._httpx_client.aclose()
         if self.sdk_env is not None:
             shutil.rmtree(self.sdk_env.directory, ignore_errors=True)
+
+
+def _register_observed_factory(config: SampleConfig, client_config: ClientConfig) -> Any:
+    """Return an SDK-observed client factory for one ``both`` A2A-T run.
+
+    The SDK's ``register_client_factory`` only wraps an existing ``ClientFactory`` instance,
+    while ``create_client`` constructs one privately, so the sample owns the factory in ``both``
+    mode. This is the sample-side workaround for the missing ``wrap_client`` API.
+    """
+    from a2a.client.client_factory import ClientFactory
+    from a2a_t.observability import register_client_factory
+
+    factory = ClientFactory(client_config)
+    register_client_factory(factory, config=sdk_observability_config(config))
+    return factory
+
+
+async def _make_a2a_client(
+    discovered: Any,
+    client_config: ClientConfig,
+    *,
+    protocol: str,
+    config: SampleConfig,
+) -> Any:
+    """Create the A2A client: SDK-observed for A2A-T in ``both`` mode, plain otherwise."""
+    if sdk_trace_enabled(config) and protocol == PROTOCOL_A2A_T:
+        return _register_observed_factory(config, client_config).create(discovered.agent_card)
+    return await create_client(discovered.agent_card, client_config=client_config)
 
 
 async def build_client_runtime(
@@ -1038,7 +1078,12 @@ async def build_client_runtime(
             use_client_preference=True,
         )
         try:
-            a2a_client = await create_client(discovered.agent_card, client_config=client_config)
+            a2a_client = await _make_a2a_client(
+                discovered,
+                client_config,
+                protocol=protocol,
+                config=config,
+            )
             if transport == TRANSPORT_WEBHOOK:
                 # One receiver per process, one queue per run: concurrent webhook runs share the
                 # callback port and are demultiplexed by task/context identity.

@@ -97,12 +97,14 @@ def run_ui(
     from shared.config import load_config
     from shared.http_security import is_loopback
     from shared.logging_setup import configure_logging
+    from shared.sdk_observability import install_flush_at_exit
 
     from demo.catalog import DemoRunCatalog
     from demo.web.app import create_app
 
     configure_logging()
     config = load_config(env_path=env_path)
+    install_flush_at_exit(config)
     client_store = SqliteClientStore(config.client_db_path) if config.client_db_path is not None else None
     protocols = DEMO_PROTOCOLS if protocol == PROTOCOL_MODE_BOTH else (protocol,)
     default_protocol = PROTOCOL_A2A_T if protocol == PROTOCOL_MODE_BOTH else protocol

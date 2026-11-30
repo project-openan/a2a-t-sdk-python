@@ -50,7 +50,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Final, TextIO
+from typing import Any, Final, TextIO
 from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
@@ -69,6 +69,11 @@ from shared.run_constants import (
     PROTOCOL_MODE_BOTH,
     PROTOCOL_PURE,
     normalize_protocol_name,
+)
+from shared.sdk_observability import (
+    TRACE_SOURCE_ENV_KEY,
+    TRACE_SOURCE_LOCAL,
+    sdk_child_env,
 )
 
 #: The demo lives one level below the sample directory that owns ``runs/`` and the SDK path.
@@ -370,6 +375,28 @@ def _export_observability_env(values: dict[str, str]) -> None:
             continue
         if key.startswith(_OBSERVABILITY_ENV_PREFIXES):
             os.environ[key] = value
+
+
+#: Per-process OTel service names. The gateway is never instrumented (its downstream path is
+#: covered by the RAN Agent or the vendor NMS), so it only gets an explicit ``local`` guard.
+SDK_SERVICE_UI = "ran-energy-saving-ui"
+SDK_SERVICE_RAN_AGENT = "ran-energy-saving-ran-agent"
+
+
+def _process_observability_env(config: Any, process: str) -> dict[str, str]:
+    """Return the A2A-T SDK observability env of one child process.
+
+    ``local`` (the default) adds nothing to the UI and the RAN Agent. ``both`` enables the SDK
+    decorators only in those two processes; the gateway is pinned to ``local`` so its inbound
+    runs never produce SDK spans.
+    """
+    if process == "gateway":
+        return {TRACE_SOURCE_ENV_KEY: TRACE_SOURCE_LOCAL}
+    services = {"ui": SDK_SERVICE_UI, "server": SDK_SERVICE_RAN_AGENT}
+    service_name = services.get(process)
+    if service_name is None:
+        raise ValueError(f"unknown process for SDK observability: {process}")
+    return sdk_child_env(config, service_name=service_name)
 
 
 def _write_run_env(
@@ -1304,6 +1331,13 @@ def main() -> int:
     except ValueError as exc:
         print(f"[run_demo] {exc}")
         return 1
+    try:
+        ui_sdk_env = _process_observability_env(resolved_config, "ui")
+        server_sdk_env = _process_observability_env(resolved_config, "server")
+        gateway_sdk_env = _process_observability_env(resolved_config, "gateway")
+    except ValueError as exc:
+        print(f"[run_demo] {exc}")
+        return 1
     _warm_live_model(resolved_config)
     pure_direct = args.nms and resolved_config.pure_hop == PURE_HOP_NMS
     print(
@@ -1500,6 +1534,7 @@ def main() -> int:
             server_env = dict(server_trace_env)
             server_env["A2AT_SAMPLE_PROTOCOL_MODE"] = args.protocol
             server_env["A2AT_SAMPLE_MODEL_MODE"] = "live"
+            server_env.update(server_sdk_env)
             if start("server", SERVER_MODULE, server_port, server_env) is None:
                 return 1
             if args.gateway and start(
@@ -1508,6 +1543,7 @@ def main() -> int:
                 args.gateway_port,
                 {
                     "A2AT_SAMPLE_MODEL_MODE": "live",
+                    **gateway_sdk_env,
                 },
             ) is None:
                 return 1
@@ -1527,6 +1563,7 @@ def main() -> int:
                 "A2AT_SAMPLE_GATEWAY_PUBLIC_URL": gateway_public_url,
                 "A2AT_SAMPLE_GATEWAY_WEBHOOK_PORT": str(gateway_webhook_port),
                 "A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL": args.gateway_downstream_protocol,
+                **gateway_sdk_env,
             }
             gateway_auth_token = _env_str(source_values, "A2AT_SAMPLE_AUTH_TOKEN", "")
             if gateway_auth_token:
@@ -1571,6 +1608,7 @@ def main() -> int:
                     if args.webhook_host
                     else {}
                 ),
+                **ui_sdk_env,
             }
             if pure_direct:
                 # The direct standard-A2A hop addresses the vendor NMS itself.
