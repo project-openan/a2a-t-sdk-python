@@ -572,12 +572,12 @@ const INTENT_STRUCTURE_LABELS = {
   different: "result.intentStructureDifferent",
 };
 
-function intentStructureBadge(document) {
-  if (!document || document.semantic === "unavailable") return null;
-  if (document.semantic !== "same") {
+function intentStructureBadge(structure) {
+  if (!structure || structure.semantic === "unavailable") return null;
+  if (structure.semantic !== "same") {
     return badge("failed", t(copy, INTENT_STRUCTURE_LABELS.different));
   }
-  if (document.structure === "same") {
+  if (structure.structure === "same") {
     return badge("passed", t(copy, INTENT_STRUCTURE_LABELS.same));
   }
   return badge("waiting", t(copy, INTENT_STRUCTURE_LABELS.semanticOnly));
@@ -587,18 +587,20 @@ function intentStructureCell(item) {
   const node = intentStructureBadge(item.intentStructure);
   if (!node) return el("td", "metric", "—");
   node.title = t(copy, "result.intentStructureHint");
-  return el("td", "", node);
+  const cell = el("td", "");
+  cell.append(node);
+  return cell;
 }
 
 function appendIntentStructureBlock(body, item) {
-  const document = item.intentStructure;
-  const node = intentStructureBadge(document);
+  const structure = item.intentStructure;
+  const node = intentStructureBadge(structure);
   if (!node) return;
   const block = el("section", "diff-block");
   const head = el("div", "diff-head");
   head.append(el("strong", "", t(copy, "result.intentStructure")), node);
   block.append(head);
-  const diffs = Array.isArray(document.diffs) ? document.diffs : [];
+  const diffs = Array.isArray(structure.diffs) ? structure.diffs : [];
   if (!diffs.length) {
     block.append(el("p", "summary", t(copy, "result.intentStructureSameSummary")));
     body.append(block);
