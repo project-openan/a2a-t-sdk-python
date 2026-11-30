@@ -667,6 +667,44 @@ async def test_negotiation_without_expected_rounds_ends_on_an_unexpected_proposa
     assert elapsed < 1.0
 
 
+async def test_negotiation_wait_ends_when_the_vendor_accepts_without_asking(
+    tmp_path: Path,
+) -> None:
+    """A create the vendor accepted directly can never be followed by a proposal.
+
+    The vendor answered ``SUBMITTED`` instead of asking the expected question. Waiting for a
+    round that the vendor cannot send any more only burns the transport's silence budget (120 s
+    on the live NMS); the acceptance is the end of the dialogue, whatever the round count says.
+    """
+    manager = _manager(tmp_path, _FakeRuns(_finish))
+    run = RunState(run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook")
+    run.status = "running"
+    run.remote_task_id = "task-1"
+    run.remote_context_id = "ctx-1"
+    run.latest_task_state = TASK_STATE_SUBMITTED
+
+    started = time.monotonic()
+    accepted_early = await manager._wait_for_negotiation(run, 1, timeout_seconds=5.0)
+    elapsed = time.monotonic() - started
+
+    assert accepted_early is True
+    assert elapsed < 1.0
+
+
+async def test_negotiation_wait_keeps_waiting_for_a_pending_question(tmp_path: Path) -> None:
+    """``INPUT_REQUIRED`` is not acceptance: the vendor still owes the client a dialogue."""
+    manager = _manager(tmp_path, _FakeRuns(_finish))
+    run = RunState(run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook")
+    run.status = "running"
+    run.remote_task_id = "task-1"
+    run.remote_context_id = "ctx-1"
+    run.latest_task_state = "TASK_STATE_INPUT_REQUIRED"
+
+    accepted_early = await manager._wait_for_negotiation(run, 1, timeout_seconds=0.2)
+
+    assert accepted_early is False
+
+
 async def test_accepted_fails_fast_when_the_run_ended_before_sending(tmp_path: Path) -> None:
     manager = _manager(tmp_path, _FakeRuns(_finish))
     run = RunState(run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="sse")
@@ -4318,6 +4356,57 @@ async def test_a_round_count_mismatch_with_a_missing_kind_still_fails(
         content="anything",
         case=_round_case(expected_rounds=2, kinds=["information"]),
     )
+
+    assert result.status == STAGE_FAILED
+
+
+async def _run_pure_negotiate(
+    tmp_path: Path, case: Mapping[str, Any] | None = None
+) -> StageResult:
+    """Judge the pure ``a2a`` negotiation block of one case after a direct acceptance."""
+    manager = _manager(tmp_path, _FakeRuns(_finish))
+    run = RunState(run_id="run", scenario="night", mode=MODE_AUTO, transport="webhook")
+    run.status = "running"
+    run.remote_task_id = "task-1"
+    run.remote_context_id = "ctx-1"
+    run.latest_task_state = TASK_STATE_SUBMITTED
+    item = CaseItem(case_id=3, name="case", protocol=PROTOCOL_A2A)
+    batch = _Batch(
+        batch_id="batch",
+        case_ids=[3],
+        protocols=[PROTOCOL_A2A],
+        stop_after="negotiate",
+        timeout_seconds=1.0,
+        items=[item],
+    )
+
+    await manager._wait_for_stage(
+        run,
+        item,
+        batch,
+        ("negotiate",),
+        case=case if case is not None else CASES[3],
+        timeout_seconds=1.0,
+        working_timeout_seconds=1.0,
+    )
+    return item.stages["negotiate"]
+
+
+async def test_an_acceptance_before_the_expected_dialogue_is_a_warning(tmp_path: Path) -> None:
+    """The vendor accepted the create instead of asking: a deviation to review, not a stall."""
+    result = await _run_pure_negotiate(tmp_path)
+
+    assert result.status == STAGE_WARNING
+    assert "受理" in result.message
+
+
+async def test_an_acceptance_with_a_contradicting_kind_still_fails(tmp_path: Path) -> None:
+    """Only the missing dialogue is excused; a kind the case rules out stays a failure."""
+    case = copy.deepcopy(CASES[3])
+    negotiation = case["expect"]["protocols"][PROTOCOL_A2A]["negotiation"]
+    negotiation["kinds"] = ["information"]
+
+    result = await _run_pure_negotiate(tmp_path, case=case)
 
     assert result.status == STAGE_FAILED
 

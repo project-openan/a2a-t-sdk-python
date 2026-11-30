@@ -81,6 +81,10 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "negotiate_rounds_warning": (
             "协商轮次与用例预期不同（用例记录的轮次仅作参考，类型与报文一致）；请人工确认结果。"
         ),
+        "negotiate_accepted_early_warning": (
+            "网管未完成预期的协商轮次就直接受理了任务：受理之后不会再反问，协商内容无法核对，"
+            "请人工确认结果。"
+        ),
         "final_state_unpushed": "NMS 已确认任务成功，但未推送终态；无法观察最终结果，请人工确认。",
         "no_server_intent": "下游的 TASK_STATE_SUBMITTED 报文没有结构化意图，意图阶段只记录。",
         "a2a_proxy_server_intent": "A2A 非直连厂商链路返回的意图只记录，不据此判定。",
@@ -312,16 +316,22 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         # Langfuse cells
         "langfuse_header_input_tokens": "输入token",
         "langfuse_header_cached_input_tokens": "输入缓存token",
+        "langfuse_header_output_tokens": "输出token",
         "langfuse_header_negotiation_triggered": "是否触发协商",
         "langfuse_header_negotiation_latency": "协商时延(ms)",
+        "langfuse_header_end_to_end_latency": "端到端时延(ms)",
         "langfuse_header_client_interceptions": "客户端拦截次数",
         "langfuse_note_input_tokens": "Langfuse tokens.input（Gross：含缓存；含 a2a-t-server 侧用量）",
         "langfuse_note_cached_input_tokens": "Langfuse tokens.cachedInput（输入 token 的子集，不重复相加）",
+        "langfuse_note_output_tokens": "Langfuse tokens.output（客户端与服务端合计）",
         "langfuse_note_negotiation_triggered": (
             "服务端 INPUT_REQUIRED、客户端协商事件或 run 元数据任一存在即为「是」"
         ),
         "langfuse_note_negotiation_latency": (
             "Σ(S3 + S4 + S8 + S7)，只统计完整轮次；纯 A2A 用服务端 SendMessage 时长和"
+        ),
+        "langfuse_note_end_to_end_latency": (
+            "taskCreatedAt − receivedAt；只到建任务，不是整条用例耗时"
         ),
         "langfuse_note_client_interceptions": (
             "每个「Task-T validation blocked」span 计一次；同一 run 纠正后重试不合并"
@@ -399,6 +409,11 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "negotiate_rounds_warning": (
             "The negotiation rounds differ from the case expectation (the recorded round count "
             "is reference only and kind/messages match); confirm the result manually."
+        ),
+        "negotiate_accepted_early_warning": (
+            "The NMS accepted the task without completing the expected negotiation rounds. It "
+            "cannot ask again after acceptance, so the negotiation cannot be checked; confirm "
+            "the result manually."
         ),
         "final_state_unpushed": (
             "The NMS confirmed the task succeeded but pushed no terminal state; the final result "
@@ -665,14 +680,19 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         # Langfuse cells
         "langfuse_header_input_tokens": "input tokens",
         "langfuse_header_cached_input_tokens": "cached input tokens",
+        "langfuse_header_output_tokens": "output tokens",
         "langfuse_header_negotiation_triggered": "negotiation triggered",
         "langfuse_header_negotiation_latency": "negotiation latency(ms)",
+        "langfuse_header_end_to_end_latency": "end-to-end latency(ms)",
         "langfuse_header_client_interceptions": "client interceptions",
         "langfuse_note_input_tokens": (
             "Langfuse tokens.input (gross: includes cache; includes a2a-t-server usage)"
         ),
         "langfuse_note_cached_input_tokens": (
             "Langfuse tokens.cachedInput (a subset of input tokens, not added again)"
+        ),
+        "langfuse_note_output_tokens": (
+            "Langfuse tokens.output (client and server combined)"
         ),
         "langfuse_note_negotiation_triggered": (
             "yes when any of server INPUT_REQUIRED, a client negotiation event or run "
@@ -681,6 +701,9 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_note_negotiation_latency": (
             "Σ(S3 + S4 + S8 + S7), complete rounds only; pure A2A uses the server "
             "SendMessage duration sum"
+        ),
+        "langfuse_note_end_to_end_latency": (
+            "taskCreatedAt − receivedAt; ends at task creation, not the whole case"
         ),
         "langfuse_note_client_interceptions": (
             "one per 'Task-T validation blocked' span; a correction retry in the same run "

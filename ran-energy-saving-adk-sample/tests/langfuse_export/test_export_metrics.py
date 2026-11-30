@@ -873,6 +873,59 @@ def test_metrics_keeps_push_notification_when_parent_reports_no_usage():
     }
 
 
+def test_metrics_counts_send_message_not_its_negotiation_child():
+    """Issue #15 follow-up: the negotiation generation repeats the parent's usage."""
+    parent = make_row(
+        id="send_message",
+        name="SendMessage",
+        type="AGENT",
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.usage.input_tokens": "104752",
+            "attributes.gen_ai.usage.output_tokens": "498",
+            "attributes.gen_ai.usage.cache_read.input_tokens": "84992",
+        },
+    )
+    child = make_row(
+        id="send_message_negotiation",
+        name="SendMessage-negotiation",
+        type="GENERATION",
+        metadata={"scope.name": "a2a-t-server"},
+        usageDetails={"input": 104752, "output": 498, "total": 105250},
+    )
+    child["parentObservationId"] = "send_message"
+    metrics = build_metrics([_opened(), parent, child], trace_id=TRACE)
+    assert metrics["tokens"]["bySide"]["server"] == {
+        "input": 104752,
+        "cachedInput": 84992,
+        "output": 498,
+        "total": 105250,
+    }
+
+
+def test_metrics_keeps_nested_generation_under_a_non_send_message_parent():
+    parent = make_row(
+        id="other_span",
+        name="Some span",
+        type="SPAN",
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.usage.input_tokens": "1000",
+            "attributes.gen_ai.usage.output_tokens": "100",
+        },
+    )
+    child = make_row(
+        id="negotiation",
+        name="SendMessage-negotiation",
+        type="GENERATION",
+        metadata={"scope.name": "a2a-t-server"},
+        usageDetails={"input": 2000, "output": 200, "total": 2200},
+    )
+    child["parentObservationId"] = "other_span"
+    metrics = build_metrics([_opened(), parent, child], trace_id=TRACE)
+    assert metrics["tokens"]["bySide"]["server"]["input"] == 3000
+
+
 
 def _retry_row(name, start, run_id, kind=None, phase=None, input_tokens=0, output_tokens=0):
     row = _row(name, start, kind=kind, phase=phase, runId=run_id)
