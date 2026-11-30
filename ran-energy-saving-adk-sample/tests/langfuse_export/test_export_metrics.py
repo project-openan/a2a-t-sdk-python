@@ -1067,3 +1067,39 @@ def test_decision_round_mode_reads_flattened_langfuse_detail_keys():
     detail = decision["negotiation"]["roundsDetail"][0]
     assert detail["negotiationType"] == "information"
     assert detail["hop"] == "oss"
+
+
+def test_sdk_observability_span_usage_is_not_counted_twice():
+    """``both`` mode adds SDK entry spans with the same LLM usage as the sample generation.
+
+    The SDK spans have no sample ``kind`` and belong to the ``a2at-observability`` scope; the
+    workbook must keep counting the sample's own LLM observations only.
+    """
+    rows = [
+        _opened(),
+        _generation(
+            "LLM call · task_t_slot_extraction",
+            "2026-11-08T07:00:01.000Z",
+            100,
+            0,
+            50,
+            stage="task_t_slot_extraction",
+        ),
+        _row(
+            "SendMessage",
+            "2026-11-08T07:00:02.000Z",
+            kind=None,
+            side=None,
+            **{
+                "scope.name": "a2at-observability",
+                "attributes.gen_ai.usage.input_tokens": "999",
+                "attributes.gen_ai.usage.output_tokens": "111",
+            },
+        ),
+    ]
+
+    metrics = build_metrics(rows, trace_id=TRACE)
+
+    assert metrics["tokens"]["input"] == 100
+    assert metrics["tokens"]["output"] == 50
+    assert metrics["tokens"]["total"] == 150

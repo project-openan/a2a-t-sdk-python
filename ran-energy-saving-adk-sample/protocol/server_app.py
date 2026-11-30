@@ -23,7 +23,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final, cast
 
 import httpx
 import uvicorn
@@ -73,6 +73,7 @@ from shared.run_constants import (
     normalize_protocol_name,
 )
 from shared.sdk_env import prepare_sdk_env
+from shared.sdk_observability import install_flush_at_exit, sdk_observability_config
 from shared.trace import FileTraceEmitter, HttpTraceEmitter, set_global_sink
 from shared.trace_propagation import TracePropagationMiddleware
 from shared.traced_llm import register_traced_providers
@@ -242,6 +243,7 @@ def build_rest_app(
     task_db_path: str | None = None,
     trace_emitter: HttpTraceEmitter | FileTraceEmitter | None = None,
     auth_token: str = "",
+    observability_config: Any | None = None,
 ) -> Starlette:
     """Build the Starlette app with the AgentCard routes and the A2A REST routes.
 
@@ -271,17 +273,26 @@ def build_rest_app(
         if trace_emitter is not None:
             trace_emitter.close()
 
-    request_handler = DefaultRequestHandler(
+    request_handler: Any = DefaultRequestHandler(
         agent_executor=executor,
         task_store=resolved_task_store,
         agent_card=agent_card,
         push_config_store=push_config_store,
         push_sender=push_sender,
     )
+    if observability_config is not None:
+        # ``both`` mode only: the SDK decorator emits the server-side protocol spans. The sample
+        # TracePropagationMiddleware below stays, so the bridge span still carries the run id.
+        from a2a_t.observability import A2ATRequestHandlerDecorator
+
+        request_handler = A2ATRequestHandlerDecorator(
+            request_handler,
+            config=observability_config,
+        )
 
     routes = [
         *create_agent_card_routes(agent_card),
-        *create_rest_routes(request_handler),
+        *create_rest_routes(cast(Any, request_handler)),
     ]
     app = Starlette(
         routes=routes,
@@ -422,6 +433,7 @@ def build_server_runtime(
         task_db_path=resolved_config.task_db_path,
         trace_emitter=trace_emitter,
         auth_token=resolved_config.server_auth_token,
+        observability_config=sdk_observability_config(resolved_config),
     )
     app.state.config = resolved_config
     app.state.prompt_server = prompt_server
@@ -476,6 +488,7 @@ def main() -> None:
     from demo.pure_policy import build_demo_pure_policy
 
     resolved_config = load_config(env_path=resolved_env_path)
+    install_flush_at_exit(resolved_config)
     # Read the mode through the same resolver as every other setting: a manual start with the key
     # only in the per-run ``.env`` must serve the configured protocol, not silently fall back to
     # A2A-T.

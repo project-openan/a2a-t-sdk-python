@@ -1424,3 +1424,50 @@ def test_gateway_delivery_keys_load_and_validate(tmp_path: Path) -> None:
     env_file.write_text("A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL=bogus\n", encoding="utf-8")
     with pytest.raises(ValueError, match="A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL"):
         load_config(env_path=env_file)
+
+
+def test_trace_source_defaults_to_local(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("", encoding="utf-8")
+
+    config = load_config(env_path=env_file)
+
+    assert config.trace_source == "local"
+    assert config.sdk_otlp_endpoint == ""
+    assert config.sdk_otlp_protocol == "http/protobuf"
+
+
+def test_trace_source_both_reads_the_explicit_endpoint(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "A2AT_SAMPLE_TRACE_SOURCE=both",
+                "A2AT_SAMPLE_SDK_OTLP_ENDPOINT=http://collector.example:4318/",
+                "A2AT_SAMPLE_SDK_OTLP_PROTOCOL=http/protobuf",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    config = load_config(env_path=env_file)
+
+    assert config.trace_source == "both"
+    assert config.sdk_otlp_endpoint == "http://collector.example:4318"
+    assert config.sdk_otlp_protocol == "http/protobuf"
+
+
+def test_an_unsupported_trace_source_fails_loudly(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("A2AT_SAMPLE_TRACE_SOURCE=sdk\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="A2AT_SAMPLE_TRACE_SOURCE"):
+        load_config(env_path=env_file)
+
+
+def test_an_unsupported_sdk_otlp_protocol_fails_loudly(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("A2AT_SAMPLE_SDK_OTLP_PROTOCOL=http/json\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="A2AT_SAMPLE_SDK_OTLP_PROTOCOL"):
+        load_config(env_path=env_file)

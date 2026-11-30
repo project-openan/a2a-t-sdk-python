@@ -51,6 +51,7 @@ from shared.config import (
     TRACE_SPAN_LEVEL_MINIMAL,
     SampleConfig,
 )
+from shared.sdk_observability import langfuse_otlp_headers
 
 _LOGGER = logging.getLogger("ran_energy_saving.langfuse")
 
@@ -687,17 +688,7 @@ def _retrying_otlp_exporter(config: SampleConfig) -> Any | None:
         from urllib3.util.retry import Retry
     except Exception:  # noqa: BLE001 - observability must never break the run
         return None
-    auth = "Basic " + base64.b64encode(
-        f"{config.langfuse_public_key}:{config.langfuse_secret_key}".encode("utf-8")
-    ).decode("ascii")
-    headers = {
-        "Authorization": auth,
-        "x-langfuse-sdk-name": "python",
-        "x-langfuse-sdk-version": "5.1.0",
-        "x-langfuse-public-key": config.langfuse_public_key,
-        # Langfuse v4/Cloud needs this to process the batch in real time.
-        "x-langfuse-ingestion-version": "4",
-    }
+    headers = langfuse_otlp_headers(config)
     export_path = os.environ.get("LANGFUSE_OTEL_TRACES_EXPORT_PATH", "")
     endpoint = (
         f"{config.langfuse_base_url.rstrip('/')}/{export_path}"
