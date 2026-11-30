@@ -318,9 +318,11 @@ async def test_a_blocked_request_is_corrected_inside_the_run_and_then_sent() -> 
     # A slot block happens before a Task-T exists, so only the corrected attempt renders one.
     rendered = [span for span in traces if span.get("kind") == "task_prompt_rendered"]
     assert [_detail(span)["attempt"] for span in rendered] == [2]
+    assert [span["title"] for span in rendered] == ["Task-T prompt rendered · attempt 2 (corrected)"]
 
     corrections = [span for span in traces if span.get("kind") == "correction_applied"]
     assert len(corrections) == 1
+    assert corrections[0]["title"] == "Request corrected · attempt 1 → 2"
     detail = _detail(corrections[0])
     assert detail["attempt"] == 1
     assert detail["originalRequest"] == "create ran energy saving task"
@@ -329,8 +331,16 @@ async def test_a_blocked_request_is_corrected_inside_the_run_and_then_sent() -> 
 
     kinds = [span.get("kind") for span in traces]
     assert kinds.index("correction_applied") > kinds.index("task_validation")
-    assert len(_validation_spans(traces)) == 2
-    assert _detail(_validation_spans(traces)[1])["verdict"] == "passed"
+    validations = _validation_spans(traces)
+    assert len(validations) == 2
+    # The blocked attempt names itself and carries the failed extraction's own window, so a
+    # same-millisecond tie with the corrected render can never read as "rendered after blocked".
+    assert validations[0]["title"] == "Task-T validation blocked · attempt 1"
+    assert validations[0]["startedAt"] is not None
+    assert validations[0]["endedAt"] is not None
+    assert str(validations[0]["startedAt"]) <= str(validations[0]["endedAt"])
+    assert validations[1]["title"] == "Task-T validation passed · attempt 2"
+    assert _detail(validations[1])["verdict"] == "passed"
 
 
 @pytest.mark.asyncio
