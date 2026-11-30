@@ -6,7 +6,8 @@ OpenAI-compatible endpoint.
 
 from __future__ import annotations
 
-from typing import Any
+import os
+from typing import Any, Final
 
 from google.adk.models.base_llm import BaseLlm
 
@@ -21,6 +22,23 @@ from shared.config import (
 #: LiteLlm subclasses keyed by the forced schema+tools capability.
 _CAPABILITY_MODEL_CLASSES: dict[bool, Any] = {}
 
+#: litellm switches from its bundled model cost map to the remote GitHub copy.
+_LOCAL_MODEL_COST_MAP_ENV_KEY: Final = "LITELLM_LOCAL_MODEL_COST_MAP"
+
+
+def _use_bundled_litellm_cost_map() -> None:
+    """Force litellm to load the model cost map bundled with the package.
+
+    Importing litellm fetches ``model_prices_and_context_window.json`` from GitHub and keeps
+    retrying in a background thread when it cannot (``LiteLLM:WARNING: ... Failed to fetch remote
+    model cost map ... after 3 attempts``). Air-gapped field networks never reach it, so every
+    process prints that warning and spends its startup on the fetch timeout. The sample never reads
+    litellm's pricing table — model ids are deployment-specific and unpriced — so the bundled copy
+    is equivalent. An explicit environment value still wins, so an online deployment can opt back
+    into the remote map.
+    """
+    os.environ.setdefault(_LOCAL_MODEL_COST_MAP_ENV_KEY, "True")
+
 
 def _capability_model_class(allow_schema_with_tools: bool) -> Any:
     """Return a ``LiteLlm`` subclass whose schema+tools capability is fixed.
@@ -33,6 +51,7 @@ def _capability_model_class(allow_schema_with_tools: bool) -> Any:
     cached = _CAPABILITY_MODEL_CLASSES.get(allow_schema_with_tools)
     if cached is not None:
         return cached
+    _use_bundled_litellm_cost_map()
     from google.adk.models import LlmCapabilities
     from google.adk.models.lite_llm import LiteLlm
 
@@ -60,6 +79,7 @@ def build_adk_model(config: SampleConfig | None = None) -> BaseLlm:
     resolved = config or load_config()
     if not resolved.adk_model_name:
         raise ValueError(f"{ADK_MODEL_NAME_ENV_KEY} must be non-empty")
+    _use_bundled_litellm_cost_map()
     from google.adk.models.lite_llm import LiteLlm
 
     kwargs: dict[str, Any] = {
