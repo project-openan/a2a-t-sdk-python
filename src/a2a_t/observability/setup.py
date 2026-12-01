@@ -4,6 +4,11 @@ Zero-code setup for all three signals (Trace/Metric/Log). Console exporter fallb
 when no OTLP endpoint is configured. Per-signal toggles respected. Existing user
 providers are never overridden. OTLP exporter headers: explicit ``otlp_headers``
 config > ``OTEL_EXPORTER_OTLP_HEADERS`` env > None.
+
+Console misconfig protection (spec E5): an OTLP endpoint configured into a process
+missing the exporter package defaults to NoOp (NOT console stdout spam); the console
+fallback in that case requires an explicit ``A2AT_CONSOLE_EXPORTER=true`` opt-in. The
+no-endpoint dev default (console) is unchanged.
 """
 
 from __future__ import annotations
@@ -278,6 +283,18 @@ def _console_exporter_enabled() -> bool:
     return os.getenv("A2AT_CONSOLE_EXPORTER", "true").strip().lower() not in {"0", "false", "no", "off"}
 
 
+def _console_exporter_explicitly_enabled() -> bool:
+    """E5: the console fallback after an ImportError needs an EXPLICIT opt-in.
+
+    ``A2AT_CONSOLE_EXPORTER`` defaults to true for the no-endpoint dev path, so
+    "default true" cannot also gate the misconfig path: an OTLP endpoint
+    configured into a process missing the exporter package must not silently
+    degrade into console stdout spam. Only an explicitly set truthy value
+    (escape hatch) re-enables the old fallback behavior.
+    """
+    return os.getenv("A2AT_CONSOLE_EXPORTER") is not None and _console_exporter_enabled()
+
+
 def _build_exporters(
     endpoint: str | None, protocol: str, headers: dict[str, str] | None = None
 ) -> tuple[Any, Any, Any]:
@@ -295,9 +312,10 @@ def _build_exporters(
             return _build_http_exporters(endpoint, headers)
         return _build_grpc_exporters(endpoint, headers)
     except ImportError:
-        if not _console_exporter_enabled():
+        if not _console_exporter_explicitly_enabled():
             logger.warning(
-                "OTLP %s exporter package unavailable and A2AT_CONSOLE_EXPORTER=false: signals stay NoOp",
+                "OTLP %s exporter package unavailable; signals stay NoOp; "
+                "set A2AT_CONSOLE_EXPORTER=true for dev console fallback",
                 protocol,
             )
             return None, None, None

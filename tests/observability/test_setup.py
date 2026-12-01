@@ -610,3 +610,208 @@ def test_grpc_exporters_receive_headers_on_all_three_signals() -> None:
     assert len(exporters) == 3
     for exporter in exporters:
         assert dict(getattr(exporter, "_headers", None) or {}) == {"Authorization": "Bearer x"}
+
+
+# --------------------------------------------------------------------------------------
+# E5: console misconfig protection — endpoint + missing exporter package defaults to NoOp
+# --------------------------------------------------------------------------------------
+
+
+def _raise_import_error(endpoint, headers=None):
+    """Stand-in for _build_http/_grpc_exporters simulating the missing OTLP exporter package."""
+    raise ImportError("simulated missing otlp exporter package")
+
+
+class _ConsoleExporterSpy:
+    """Count ``_build_console_exporters`` calls; when taken, hand out sink-bound exporters.
+
+    Real Console exporters bound to an in-memory sink (NOT stdout): a stdout-bound
+    console provider flushes at interpreter shutdown when pytest's stdout is
+    already closed ("ValueError: I/O operation on closed file" noise).
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import io
+
+        from opentelemetry.sdk._logs.export import ConsoleLogExporter
+        from opentelemetry.sdk.metrics.export import ConsoleMetricExporter
+        from opentelemetry.sdk.trace.export import ConsoleSpanExporter
+
+        setup_module = importlib.import_module("a2a_t.observability.setup")
+        self.calls = 0
+        sink = io.StringIO()
+
+        def spy():
+            self.calls += 1
+            return (ConsoleSpanExporter(out=sink), ConsoleMetricExporter(out=sink), ConsoleLogExporter(out=sink))
+
+        monkeypatch.setattr(setup_module, "_build_console_exporters", spy)
+
+
+class TestConsoleMisconfig:
+    def test_endpoint_with_missing_package_noop(self, monkeypatch, caplog) -> None:
+        """E5: endpoint + missing exporter package + A2AT_CONSOLE_EXPORTER unset → NoOp.
+
+        旧行为是静默退回 console（stdout 刷屏）；新默认是不装任何 exporter
+        （ProxyTracerProvider 保留）+ WARNING 指明逃生门 A2AT_CONSOLE_EXPORTER=true。
+        setup 仍标记 configured，避免反复重试。
+        """
+        setup_module = importlib.import_module("a2a_t.observability.setup")
+        monkeypatch.setattr(setup_module, "_build_http_exporters", _raise_import_error)
+        monkeypatch.setattr(setup_module, "_build_grpc_exporters", _raise_import_error)
+        monkeypatch.delenv("A2AT_CONSOLE_EXPORTER", raising=False)
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317")
+
+        spy = _ConsoleExporterSpy(monkeypatch)
+
+        with caplog.at_level(logging.WARNING, logger="a2at.observability"):
+            setup_module.setup()
+
+        assert spy.calls == 0  # console fallback NOT taken
+        assert setup_module.is_otel_configured() is True
+        assert setup_module.otel_status().configured is True
+        from opentelemetry.trace import ProxyTracerProvider
+
+        assert isinstance(trace.get_tracer_provider(), ProxyTracerProvider)  # NoOp providers
+        assert setup_module._INSTALLED_PROVIDERS == []
+        assert any("A2AT_CONSOLE_EXPORTER=true" in record.message for record in caplog.records)
+
+    def test_endpoint_with_missing_package_console_escape(self, monkeypatch) -> None:
+        """E5: 逃生门——同样误配置 + 显式 A2AT_CONSOLE_EXPORTER=true → 恢复旧行为（退回 console）。"""
+        setup_module = importlib.import_module("a2a_t.observability.setup")
+        monkeypatch.setattr(setup_module, "_build_http_exporters", _raise_import_error)
+        monkeypatch.setattr(setup_module, "_build_grpc_exporters", _raise_import_error)
+        monkeypatch.setenv("A2AT_CONSOLE_EXPORTER", "true")
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4317")
+
+        spy = _ConsoleExporterSpy(monkeypatch)
+        setup_module.setup()
+
+        assert spy.calls == 1  # old behavior restored
+        assert setup_module.is_otel_configured() is True
+        assert isinstance(trace.get_tracer_provider(), TracerProvider)
+        assert len(setup_module._INSTALLED_PROVIDERS) == 3
+
+    def test_no_endpoint_console_unchanged(self, monkeypatch) -> None:
+        """E5: 无 endpoint（开发默认）→ console 照常（E5 只改 ImportError 分支，不碰这里）。"""
+        setup_module = importlib.import_module("a2a_t.observability.setup")
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+        monkeypatch.delenv("A2AT_CONSOLE_EXPORTER", raising=False)
+
+        spy = _ConsoleExporterSpy(monkeypatch)
+        setup_module.setup()
+
+        assert spy.calls == 1
+        assert setup_module.is_otel_configured() is True
+        assert isinstance(trace.get_tracer_provider(), TracerProvider)
+
+
+# --------------------------------------------------------------------------------------
+# E6: master switch off → all signals (LLM metric / negotiation metric / facade spans) no-op
+# --------------------------------------------------------------------------------------
+
+
+def _metric_points(reader, metric_name):
+    """Collect the recorded data points of one metric name from an InMemoryMetricReader."""
+    data = reader.get_metrics_data()
+    if data is None:
+        return []
+    points = []
+    for resource in data.resource_metrics:
+        for scope in resource.scope_metrics:
+            for metric in scope.metrics:
+                if metric.name == metric_name:
+                    points.extend(metric.data.data_points)
+    return points
+
+
+def _install_metric_reader():
+    from opentelemetry import metrics as metrics_api
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+    reader = InMemoryMetricReader()
+    metrics_api.set_meter_provider(MeterProvider(metric_readers=[reader]))
+    return reader
+
+
+class TestMasterSwitchAllSignals:
+    def test_master_off_llm_metric_noop(self, monkeypatch) -> None:
+        """E6: _ENABLED=false → LLM token metric path records nothing（控制组：开→有样本）。"""
+        from a2a_t.observability import _otel_compat
+        from a2a_t.observability.llm_decorator import _METRIC_INSTRUMENTS, A2ATLLMClientDecorator
+        from a2a_t.observability.llm_stash import clear_llm_usage
+
+        class _Response:
+            model = "test-model"
+            usage = {"prompt_tokens": 11, "completion_tokens": 7}
+
+        class _Inner:
+            def structured(self, **kwargs):
+                return _Response()
+
+        reader = _install_metric_reader()
+        _METRIC_INSTRUMENTS.clear()
+
+        decorator = A2ATLLMClientDecorator(_Inner())
+        try:
+            monkeypatch.setattr(_otel_compat, "_ENABLED", False)
+            response = decorator.structured(messages=[], json_schema={})
+            assert response is not None  # 业务不受影响
+            assert _metric_points(reader, "gen_ai.client.token.usage") == []
+
+            # 控制组：同一调用在总开关打开时必须产生 2 个样本（input/output）
+            monkeypatch.setattr(_otel_compat, "_ENABLED", True)
+            decorator.structured(messages=[], json_schema={})
+            assert len(_metric_points(reader, "gen_ai.client.token.usage")) == 2
+        finally:
+            clear_llm_usage()
+
+    def test_master_off_negotiation_metric_noop(self, monkeypatch) -> None:
+        """E6: _ENABLED=false → report_terminal_negotiation_rounds 不产生任何样本。"""
+        from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
+        from a2a_t.observability import _otel_compat
+        from a2a_t.observability.negotiation_metrics import (
+            _METRIC_INSTRUMENTS,
+            METRIC_NEGOTIATION_TOTAL_ROUNDS,
+            report_terminal_negotiation_rounds,
+        )
+
+        reader = _install_metric_reader()
+        _METRIC_INSTRUMENTS.clear()
+
+        context = NegotiationContext("neg-e6", 3, 5, NegotiationPerformative.ACCEPT)
+
+        monkeypatch.setattr(_otel_compat, "_ENABLED", False)
+        report_terminal_negotiation_rounds(context)
+        assert _metric_points(reader, METRIC_NEGOTIATION_TOTAL_ROUNDS) == []
+
+        # 控制组：总开关打开 → 恰好 1 个样本
+        monkeypatch.setattr(_otel_compat, "_ENABLED", True)
+        report_terminal_negotiation_rounds(context)
+        assert len(_metric_points(reader, METRIC_NEGOTIATION_TOTAL_ROUNDS)) == 1
+
+    def test_master_off_facade_noop(self, monkeypatch) -> None:
+        """E6: _ENABLED=false → trace_facade 包装的方法不产生任何 span。"""
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+        from a2a_t.observability import _otel_compat
+        from a2a_t.observability.sdk_trace import trace_facade
+
+        exporter = InMemorySpanExporter()
+        trace.set_tracer_provider(TracerProvider())
+        trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(exporter))
+
+        class _Facade:
+            def run(self) -> str:
+                return "ok"
+
+        monkeypatch.setattr(_otel_compat, "_ENABLED", False)
+        assert trace_facade(_Facade()).run() == "ok"  # 调用照常，不抛错
+        assert exporter.get_finished_spans() == ()
+
+        # 控制组：总开关打开 → 恰好 1 个 span
+        monkeypatch.setattr(_otel_compat, "_ENABLED", True)
+        assert trace_facade(_Facade()).run() == "ok"
+        assert len(exporter.get_finished_spans()) == 1
