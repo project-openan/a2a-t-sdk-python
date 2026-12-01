@@ -1,12 +1,12 @@
 """Minimal SQLite-backed A2A ``TaskStore`` for the sample's RAN NMS task history.
 
-The server persists every Task transition in a single SQLite database; the Web UI process opens the
-same file read-only to render the task-status table. The implementation intentionally uses the
-standard library only: WAL mode and a busy timeout are enough for the sample's single server writer
-and one UI reader.
+The server persists every Task transition in a single SQLite database. The implementation
+intentionally uses the standard library only: WAL mode and a busy timeout are enough for the
+sample's single server writer.
 
 The full protobuf ``Task`` is stored as a blob so ``get``/``list`` return exactly what the A2A
-runtime saved. The summary columns are denormalized for the UI and are refreshed on every save.
+runtime saved. Only the owner, context and state needed to scope and order the rows are
+denormalized beside it.
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ import sqlite3
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final
 
@@ -26,21 +25,16 @@ from a2a.server.context import ServerCallContext
 from a2a.server.owner_resolver import resolve_user_scope
 from a2a.server.tasks.task_store import TaskStore
 from a2a.types import ListTasksRequest, ListTasksResponse, Task, TaskState
-from a2a_t.core.metadata import TASK_T_EXTENSION_URI
-from google.protobuf.json_format import MessageToDict
 from shared.sqlite import SchemaMigration, apply_migrations, connect
-
-from protocol.messages import SAMPLE_RUN_ID_METADATA_KEY
 
 _LOGGER = logging.getLogger("ran_energy_saving.sqlite_task_store")
 
 #: Default page size when the caller does not request one.
 DEFAULT_LIST_PAGE_SIZE: Final[int] = 50
 
-#: Longest summary shown in the UI/list response.
-SUMMARY_LIMIT: Final[int] = 200
 
-
+#: Complete Task-store schema shared by the local RAN server and the inbound gateway. The sample is
+#: developed, not deployed: there is one version and no column-level migration chain.
 _SCHEMA: Final[str] = """
 CREATE TABLE IF NOT EXISTS tasks (
   task_id     TEXT PRIMARY KEY,
@@ -48,22 +42,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   context_id  TEXT NOT NULL DEFAULT '',
   state       TEXT NOT NULL DEFAULT '',
   updated_at  REAL NOT NULL DEFAULT 0,
-  run_id      TEXT NOT NULL DEFAULT '',
-  summary     TEXT NOT NULL DEFAULT '',
   task_blob   BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_owner_updated ON tasks(owner, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_context ON tasks(context_id);
-"""
 
-
-def _create_schema(connection: sqlite3.Connection) -> None:
-    """Create the version-1 Task schema."""
-    connection.executescript(_SCHEMA)
-
-
-#: Push-notification configurations registered by inbound A2A gateway callers.
-_PUSH_CONFIG_SCHEMA: Final[str] = """
 CREATE TABLE IF NOT EXISTS push_notification_configs (
   task_id     TEXT NOT NULL,
   config_id   TEXT NOT NULL,
@@ -77,49 +60,17 @@ CREATE INDEX IF NOT EXISTS idx_push_configs_task
 """
 
 
-def _add_push_configs(connection: sqlite3.Connection) -> None:
-    """Create the version-2 push-notification configuration table."""
-    connection.executescript(_PUSH_CONFIG_SCHEMA)
-
-
-#: Legacy downstream binding of one outer A2A Task to the vendor/NMS Task it tracked. Rows written
-#: under the removed proxy topology remain readable; current runs route pushes through the client
-#: task store.
-_BINDING_SCHEMA: Final[str] = """
-CREATE TABLE IF NOT EXISTS downstream_bindings (
-  inner_task_id     TEXT NOT NULL,
-  inner_context_id  TEXT NOT NULL DEFAULT '',
-  outer_task_id     TEXT NOT NULL,
-  run_id            TEXT NOT NULL DEFAULT '',
-  owner             TEXT NOT NULL DEFAULT '',
-  protocol          TEXT NOT NULL DEFAULT '',
-  state             TEXT NOT NULL DEFAULT 'working',
-  created_at        REAL NOT NULL DEFAULT 0,
-  updated_at        REAL NOT NULL DEFAULT 0,
-  terminal_at       REAL,
-  last_event_hash   TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (inner_task_id, inner_context_id)
-);
-CREATE INDEX IF NOT EXISTS idx_bindings_outer ON downstream_bindings(outer_task_id);
-CREATE INDEX IF NOT EXISTS idx_bindings_state ON downstream_bindings(state, updated_at);
-"""
-
-
-def _add_downstream_bindings(connection: sqlite3.Connection) -> None:
-    """Create the version-3 downstream-binding table."""
-    connection.executescript(_BINDING_SCHEMA)
+def _create_schema(connection: sqlite3.Connection) -> None:
+    """Create the Task-store schema."""
+    connection.executescript(_SCHEMA)
 
 
 #: Ordered schema migrations; index ``i`` upgrades version ``i`` to ``i + 1``.
-_MIGRATIONS: Final[tuple[SchemaMigration, ...]] = (
-    _create_schema,
-    _add_push_configs,
-    _add_downstream_bindings,
-)
+_MIGRATIONS: Final[tuple[SchemaMigration, ...]] = (_create_schema,)
 
 
 def ensure_task_db(path: str | Path) -> None:
-    """Create or upgrade the Task database, including the push and downstream-binding tables."""
+    """Create the Task database, including the push-notification configuration table."""
     with connect(path) as connection:
         apply_migrations(connection, _MIGRATIONS)
 
@@ -213,37 +164,19 @@ class SqliteTaskStore(TaskStore):
         except sqlite3.Error as exc:
             _LOGGER.warning("task delete failed for %s: %s", task_id, exc)
 
-    def list_summaries(self, limit: int = 100) -> builtins.list[dict[str, object]]:
-        """Return UI rows for the newest Tasks, across owners.
-
-        Args:
-            limit: Maximum number of rows (clamped to 1..500).
-        """
-        resolved_limit = max(1, min(limit, 500))
-        with self._connection() as connection:
-            connection.row_factory = sqlite3.Row
-            rows = connection.execute(
-                "SELECT task_id, context_id, state, updated_at, run_id, summary "
-                "FROM tasks ORDER BY updated_at DESC, task_id DESC LIMIT ?",
-                (resolved_limit,),
-            ).fetchall()
-        return [_summary_from_row(row) for row in rows]
-
     def _upsert(self, record: _TaskRecord) -> None:
         """Write one Task record with last-write-wins semantics."""
         with self._connection() as connection:
             connection.execute(
                 """
                 INSERT INTO tasks
-                    (task_id, owner, context_id, state, updated_at, run_id, summary, task_blob)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (task_id, owner, context_id, state, updated_at, task_blob)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(task_id) DO UPDATE SET
                     owner=excluded.owner,
                     context_id=excluded.context_id,
                     state=excluded.state,
                     updated_at=excluded.updated_at,
-                    run_id=excluded.run_id,
-                    summary=excluded.summary,
                     task_blob=excluded.task_blob
                 """,
                 (
@@ -252,8 +185,6 @@ class SqliteTaskStore(TaskStore):
                     record.context_id,
                     record.state,
                     record.updated_at,
-                    record.run_id,
-                    record.summary,
                     record.task_blob,
                 ),
             )
@@ -296,8 +227,6 @@ class _TaskRecord:
         "context_id",
         "state",
         "updated_at",
-        "run_id",
-        "summary",
         "task_blob",
     )
 
@@ -309,8 +238,6 @@ class _TaskRecord:
         context_id: str,
         state: str,
         updated_at: float,
-        run_id: str,
-        summary: str,
         task_blob: bytes,
     ) -> None:
         self.task_id = task_id
@@ -318,21 +245,17 @@ class _TaskRecord:
         self.context_id = context_id
         self.state = state
         self.updated_at = updated_at
-        self.run_id = run_id
-        self.summary = summary
         self.task_blob = task_blob
 
 
 def _record_from_task(task: Task, owner: str) -> _TaskRecord:
-    """Extract the summary columns and serialized blob of one Task."""
+    """Build the denormalized Task row and its serialized blob."""
     return _TaskRecord(
         task_id=task.id,
         owner=owner,
         context_id=task.context_id,
         state=TaskState.Name(task.status.state),
         updated_at=time.time(),
-        run_id=_task_run_id(task),
-        summary=_task_summary(task),
         task_blob=task.SerializeToString(),
     )
 
@@ -342,42 +265,6 @@ def _task_from_blob(blob: bytes) -> Task:
     task = Task()
     task.ParseFromString(blob)
     return task
-
-
-def _task_metadata(task: Task) -> dict[str, object]:
-    """Return the Task metadata as a plain mapping."""
-    return MessageToDict(task.metadata)
-
-
-def _task_run_id(task: Task) -> str:
-    """Return the Run Explorer run id carried by a Task."""
-    value = _task_metadata(task).get(SAMPLE_RUN_ID_METADATA_KEY)
-    return value if isinstance(value, str) else ""
-
-
-def _task_summary(task: Task) -> str:
-    """Return the most useful one-line summary of a Task."""
-    for artifact in task.artifacts:
-        artifact_metadata = MessageToDict(artifact.metadata)
-        if "report" not in artifact.name.lower() and TASK_T_EXTENSION_URI not in artifact_metadata:
-            continue
-        for part in artifact.parts:
-            if part.HasField("data"):
-                data = MessageToDict(part.data)
-                summary = data.get("summary")
-                if isinstance(summary, str) and summary.strip():
-                    return _truncate(summary)
-            if part.HasField("text") and part.text.strip():
-                return _truncate(part.text)
-    if task.status.HasField("message") and task.status.message.parts:
-        return _truncate(task.status.message.parts[0].text)
-    return ""
-
-
-def _truncate(value: str) -> str:
-    """Collapse whitespace and truncate one summary line."""
-    text = " ".join(value.split())
-    return text if len(text) <= SUMMARY_LIMIT else text[: SUMMARY_LIMIT - 1] + "…"
 
 
 def _matches_status(task: Task, params: ListTasksRequest) -> bool:
@@ -405,20 +292,3 @@ def _decode_page_token(token: str) -> int:
         return max(int(token), 0)
     except ValueError:
         return 0
-
-
-def _summary_from_row(row: sqlite3.Row) -> dict[str, object]:
-    """Convert one summary row to the UI's camelCase document."""
-    updated_at = float(row["updated_at"])
-    return {
-        "taskId": str(row["task_id"]),
-        "contextId": str(row["context_id"]),
-        "state": str(row["state"]),
-        "updatedAt": datetime.fromtimestamp(updated_at, tz=timezone.utc)
-        .isoformat()
-        .replace("+00:00", "Z"),
-        "runId": str(row["run_id"]),
-        "summary": str(row["summary"]),
-    }
-
-

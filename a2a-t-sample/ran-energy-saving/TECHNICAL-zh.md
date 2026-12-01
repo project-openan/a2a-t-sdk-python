@@ -55,7 +55,7 @@ double；验收使用 live 端点。
 
 | 文件 | 内容 |
 |---|---|
-| `runs/client-state.sqlite3` | conversations、turns、runs、negotiation_events、task_snapshots、metrics、ADK sessions |
+| `runs/client-state.sqlite3` | conversations、turns、runs、negotiation_events、workflow_roots、ADK sessions |
 | `runs/task-status.sqlite3` | 本地服务端 Task |
 | `runs/gateway-task-status.sqlite3` | 入站 gateway Task |
 | `runs/<runId>/wire.jsonl` | 网管原始报文 |

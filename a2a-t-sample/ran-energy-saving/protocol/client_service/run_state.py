@@ -51,7 +51,6 @@ from protocol.client_store import (
     NEGOTIATION_DIRECTION_OUTBOUND,
     ClientStore,
     NegotiationEventRecord,
-    TaskSnapshotRecord,
 )
 from protocol.pure_client_flow import pure_negotiation_kind
 from protocol.transcript import NegotiationTranscript, TranscriptPaths
@@ -768,7 +767,6 @@ class RunState:
         text = _string_value(event.get("text"))
         if text is not None and is_acceptance_copy(text):
             self.acceptance_copy = text
-        self._persist_task_snapshot(event)
         return entry
 
     def _promote_intent_span(self, intent: Mapping[str, object]) -> None:
@@ -873,25 +871,6 @@ class RunState:
         intent = detail.get("intent")
         if isinstance(intent, Mapping):
             self.processed_intent = {str(key): value for key, value in intent.items()}
-
-    def _persist_task_snapshot(self, event: Mapping[str, object]) -> None:
-        """Upsert the last observed Task state of this run."""
-        if self.store is None:
-            return
-        task_id = _string_value(event.get("task_id"))
-        if task_id is None:
-            return
-        self.persist(
-            self.store.save_task_snapshot(
-                TaskSnapshotRecord(
-                    run_id=self.run_id,
-                    task_id=task_id,
-                    context_id=_string_value(event.get("context_id")),
-                    state=_string_value(event.get("state")),
-                    payload=dict(event),
-                )
-            )
-        )
 
     def record_proposal(
         self,
