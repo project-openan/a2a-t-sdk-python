@@ -219,7 +219,7 @@ def test_default_trace_post_never_uses_proxy_environment(
 def test_default_trace_post_reports_the_ui_rejection_body(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A 404/403 carries the reason (unknown_run, trace_token_invalid) into the OSS log."""
+    """A 404/403 carries the reason (unknown_run, trace_token_invalid) into the process log."""
 
     class _Response:
         status_code = 404

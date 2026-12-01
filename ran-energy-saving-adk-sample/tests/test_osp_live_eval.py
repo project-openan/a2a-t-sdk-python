@@ -1,7 +1,7 @@
 """Live OSP evaluation of the A2A-T SDK Task-T and interception behavior.
 
-This module is opt-in: the default suite skips it, so CI and every offline run stay deterministic
-and never contact a model endpoint. Set ``A2AT_OSP_LIVE=1`` and configure the live model to run it.
+This module is opt-in: the default suite skips it, so CI and the default run stay deterministic and
+never contact a model endpoint. Set ``A2AT_OSP_LIVE=1`` and configure the live model to run it.
 
 Configuration, in order of precedence:
 
@@ -22,9 +22,6 @@ tooling to explain itself::
     A2AT_OSP_LIVE=1 A2AT_LLM_MODEL=mass/qwen3.8-flash \
     A2AT_LLM_BASE_URL=http://127.0.0.1:31943/v1 A2AT_LLM_API_KEY=not-needed \
     pytest tests/test_osp_live_eval.py -q
-
-The JSON report of the same run is available through ``python -m eval.osp.runner --all
---model-mode live``; see ``eval/osp/README.md``.
 """
 
 from __future__ import annotations

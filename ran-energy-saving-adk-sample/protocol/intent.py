@@ -1,6 +1,6 @@
 """Protocol-neutral operator intent layer.
 
-A deployment usually receives an operator request through its business/OSS system before any A2A
+A deployment usually receives an operator request through its business system before any A2A
 message leaves the client. That system understands the request, may show it to an engineer, and may
 route it to more than one downstream. This module keeps that seam explicit without depending on the
 sample's business fields:

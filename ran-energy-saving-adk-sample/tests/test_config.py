@@ -194,7 +194,7 @@ def test_offline_config_loads_from_env_file(tmp_path: Path) -> None:
 def test_topology_and_trace_keys_load_from_the_env_file(tmp_path: Path) -> None:
     """A manual start must read the per-run ``.env``, not only the process environment.
 
-    The launcher writes these keys into the per-run file. The server/OSS entry points used to read
+    The launcher writes these keys into the per-run file. The server entry points used to read
     raw ``os.environ``, so a manually started process silently used the default protocol mode,
     callback host/port and no trace emitter.
     """
@@ -922,7 +922,7 @@ def test_runs_dir_accepts_an_absolute_value(tmp_path: Path) -> None:
 
 
 def test_pure_hop_defaults_to_the_direct_ran_hop(tmp_path: Path) -> None:
-    """A local deployment sends standard A2A straight to the RAN Agent; no OSS hop by default."""
+    """A local deployment sends standard A2A straight to the RAN Agent; no forwarding hop by default."""
     env_file = tmp_path / ".env"
     env_file.write_text("", encoding="utf-8")
 

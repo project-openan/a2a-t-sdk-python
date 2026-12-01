@@ -303,7 +303,7 @@ def _child_env(
     ``exclude`` drops keys inherited from this process before ``extra`` is applied. A child that
     owns its own callback receiver must not inherit the launcher's UI callback: process env wins
     over the per-run ``.env`` in ``shared.config``, so an inherited value would silently override
-    the OSS-specific one.
+    the child's own one.
     """
     env = os.environ.copy()
     for key in exclude:
@@ -1440,7 +1440,7 @@ def main() -> int:
         """Return ``started``/``reused``, or ``None`` on failure.
 
         ``reuse=False`` is used for processes whose behavior depends on per-run options the reuse
-        record does not cover (the Web UI, and the OSS Agent with its callback ports): an occupied
+        record does not cover (the Web UI, and any child that owns callback ports): an occupied
         port means "restart our own child of this module" or "refuse".
 
         ``drop_env`` removes inherited keys before the child's ``extra_env`` is applied.

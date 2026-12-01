@@ -207,7 +207,7 @@ def test_build_decision_prompt_without_a_policy_states_no_floor() -> None:
 
 
 async def test_set_decision_basis_is_task_local_on_a_shared_provider() -> None:
-    """The OSS Agent shares one provider across concurrent inbound requests."""
+    """The inbound gateway shares one provider across concurrent requests."""
     from shared.models import DecisionBasis
 
     provider = AdkDecisionProvider(agent_factory=build_client_agent, model=build_fake_model())
@@ -831,7 +831,7 @@ async def test_sweep_deletes_only_sessions_past_the_retention_window(tmp_path: P
 
 
 async def test_user_request_is_task_local_on_a_shared_provider() -> None:
-    """The OSS Agent shares one provider across concurrent inbound requests."""
+    """The inbound gateway shares one provider across concurrent requests."""
     provider = AdkDecisionProvider(agent_factory=build_client_agent, model=build_fake_model())
     seen: dict[str, str | None] = {}
 

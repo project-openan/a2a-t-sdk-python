@@ -357,7 +357,7 @@ def _otel_envelope_ids() -> tuple[str, str, str]:
             current_trace_id,
         )
 
-        # Without a bound Langfuse trace (the UI/OSS process has no OTel context of its own, and
+        # Without a bound Langfuse trace (the UI process has no OTel context of its own, and
         # the exporter ran in another process) fall back to the run trace id: every envelope then
         # names the trace its span belongs to instead of carrying empty ids.
         trace_id = current_trace_id() or current_downstream_trace_id()
@@ -630,7 +630,7 @@ _ACTIVITY_SINK_LOCK = threading.Lock()
 def set_global_sink(sink: TraceSink | None) -> None:
     """Attach (or clear) the process-wide sink used by :func:`emit_span`.
 
-    The OSS/Web server attaches its trace emitter for the whole process. A sink failure never
+    The Web server attaches its trace emitter for the whole process. A sink failure never
     propagates into the producer.
     """
     global _GLOBAL_SINK
@@ -1095,8 +1095,8 @@ def _default_trace_post(url: str, body: object, headers: Mapping[str, str]) -> o
     )
     if response.status_code >= 400:
         # ``raise_for_status`` drops the body, but the UI puts the rejection reason there
-        # (``unknown_run`` / ``trace_token_invalid`` / ``span_invalid``); without it a stale OSS
-        # Agent looks like a generic "receiver down".
+        # (``unknown_run`` / ``trace_token_invalid`` / ``span_invalid``); without it a stale child
+        # process looks like a generic "receiver down".
         excerpt = " ".join(str(getattr(response, "text", "")).split())[:300]
         raise RuntimeError(
             f"HTTP {response.status_code} from {url}: {excerpt or '<empty body>'}"

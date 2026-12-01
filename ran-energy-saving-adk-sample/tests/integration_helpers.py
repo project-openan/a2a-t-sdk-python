@@ -1,9 +1,9 @@
-"""Helpers for the fully offline, in-process client/server end-to-end tests.
+"""Helpers for the deterministic in-process client/server end-to-end tests.
 
 Every test starts a real uvicorn server (in a background thread on an ephemeral port) and drives a
 real ``A2ATClient`` against it through :func:`protocol.client_runtime.build_client_runtime`. The
-offline model mode makes the whole flow deterministic and network-free; direct discovery avoids the
-registry process.
+deterministic test model makes the whole flow reproducible and network-free; direct discovery avoids
+an external discovery service.
 
 :class:`RecordingTransport` wraps the runtime's transport so the tests can rebuild the complete
 performative/round sequence — including the client-side messages, which never appear in the
@@ -82,7 +82,7 @@ def offline_direct_config(
     transport: str = TRANSPORT_SSE,
     webhook_port: int = 0,
 ) -> SampleConfig:
-    """Build one offline, direct-discovery configuration bound to ``port``."""
+    """Build one deterministic, direct-discovery configuration bound to ``port``."""
     return SampleConfig(
         model_mode=MODEL_MODE_LIVE,
         language=LANGUAGE_EN,
@@ -325,10 +325,10 @@ async def run_scenario_flow(
     scenario_name: str,
     transport: str,
 ) -> tuple[ClientFlowResult, RecordedExchange]:
-    """Run one complete offline ``auto``-mode scenario against the configured server.
+    """Run one complete deterministic ``auto``-mode scenario against the configured server.
 
     Args:
-        config: offline direct-discovery configuration pointing at the running test server.
+        config: deterministic direct-discovery configuration pointing at the running test server.
         scenario_name: one of the five demonstration scenarios.
         transport: ``sse`` or ``webhook``.
 

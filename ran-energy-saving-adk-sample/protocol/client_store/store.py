@@ -250,8 +250,8 @@ def _add_run_source(connection: sqlite3.Connection) -> None:
 def _add_run_downstream(connection: sqlite3.Connection) -> None:
     """Record the downstream Task one run continued on the far side of an intermediate hop.
 
-    The client talks to its own server; when that server forwards the work again (OSS Agent to
-    NMS/RAN Agent, gateway to NMS), the downstream Task/context belong to another hop and must not
+    The client talks to its own server; when that server forwards the work again (a gateway to the
+    NMS or the local RAN Agent), the downstream Task/context belong to another hop and must not
     overwrite ``server_*``. Rows written before this migration keep the empty values and the
     console shows "—".
     """

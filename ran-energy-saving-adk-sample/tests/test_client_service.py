@@ -759,7 +759,7 @@ async def test_a_pure_modify_stops_the_run_tracking_the_outer_task(
     while first.runtime is None:
         await asyncio.sleep(0.01)
     await runtimes[0].decision_entered.wait()
-    # A pure run observes the OSS Agent's outer Task, not the vendor Task in the picker.
+    # A pure run observes the forwarding peer's outer Task, not the vendor Task in the picker.
     first.remote_task_id = "outer-1"
 
     second = await manager.start(
@@ -842,14 +842,14 @@ async def test_a_direct_pure_modify_rejects_a_missing_vendor_pair(
         )
 
 
-async def test_a_proxy_pure_modify_still_needs_the_outer_pair(
+async def test_a_pure_modify_still_needs_the_outer_pair(
     tmp_path: Path,
     offline_config: SampleConfig,
 ) -> None:
-    """The OSS hop only exposes its own outer Task to the caller."""
+    """A forwarding peer only exposes its own outer Task to the caller."""
     manager, _, _ = _manager(tmp_path, offline_config)
 
-    with pytest.raises(ValueError, match="through the OSS Agent"):
+    with pytest.raises(ValueError, match="needs the outer Task id"):
         await manager.start(
             "information",
             "auto",

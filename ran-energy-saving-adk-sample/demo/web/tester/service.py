@@ -173,7 +173,7 @@ _SCHEMAS: Final[frozenset[str]] = frozenset({SCHEMA, SCHEMA_V4, SCHEMA_V3, SCHEM
 _FAILED_TASK_STATES: Final[frozenset[str]] = frozenset(
     {"TASK_STATE_FAILED", "TASK_STATE_REJECTED", "TASK_STATE_CANCELED"}
 )
-#: The A2A state a pure outer Task reports once the OSS Agent accepted the Create. It is also the
+#: The A2A state a pure Task reports once the downstream server accepted the Create. It is also the
 #: only non-terminal state a pure Modify can continue: ``COMPLETED`` rejects the continuation and
 #: ``INPUT_REQUIRED`` would route the Modify text as an answer to the pending question.
 TASK_STATE_WORKING: Final[str] = "TASK_STATE_WORKING"
@@ -556,8 +556,7 @@ class EvalBatchManager:
         #: Independent judge of the decision-quality appendix (P2); ``None`` leaves it unjudged.
         self._judge = judge
         self._judge_model_label = judge_model_label
-        #: Deployment hop of a standard-A2A run. ``oss`` is the deprecated proxy: it cannot host
-        #: an agent-authored reply, because that answer would measure the proxy, not the client.
+        #: Deployment hop of a standard-A2A run (``direct`` or ``nms``).
         self._pure_hop = pure_hop
         #: One SDK client per model mode; a client is reused only within its own model mode.
         self._prompt_clients: dict[str, Any] = {}

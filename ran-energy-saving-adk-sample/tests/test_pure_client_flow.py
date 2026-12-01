@@ -126,7 +126,7 @@ async def test_a_plain_message_does_not_end_a_direct_hop_flow() -> None:
 
 
 async def test_a_plain_message_still_ends_the_proxy_flow() -> None:
-    """The OSS-relayed plain answer keeps its historical negotiation-end meaning."""
+    """The relayed plain answer keeps its historical negotiation-end meaning."""
     transport = _FakeTransport([[{"kind": "message", "text": "Done.", "metadata": {}}]])
 
     result = await run_pure_client_flow(

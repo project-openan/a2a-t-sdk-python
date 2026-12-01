@@ -1,4 +1,4 @@
-"""Scripted ``LLMClient`` provider for offline and test runs.
+"""Scripted ``LLMClient`` provider for deterministic test runs.
 
 The provider is registered with the official SDK factory as ``scripted`` and serves the canned
 responses under ``resources/mock_llm/<language>/``. Calls are routed by the **output schema
@@ -234,8 +234,8 @@ _KIND_BY_TEMPLATE_SEGMENT: dict[str, str] = {
 #:
 #: The labels are localized by the SDK prompt resources, but the values stay English: the phase is
 #: a lower-case performative name and the declared type is the type name (``common`` for the abort
-#: template). Both label spellings must be parsed so the sample's default ``zh-CN`` offline mode
-#: routes exactly like ``en-US``.
+#: template). Both label spellings must be parsed so the sample's default ``zh-CN`` test fixtures
+#: route exactly like ``en-US``.
 _PHASE_LABELS: tuple[str, ...] = ("Negotiation phase:", "协商阶段：")
 _DECLARED_TYPE_LABELS: tuple[str, ...] = ("Declared negotiation type:", "声明的协商类型：")
 _TEMPLATE_URI_LABELS: tuple[str, ...] = ("Declared template identifier:", "声明的模板标识：")
@@ -453,7 +453,7 @@ def abort_extraction_response(user_content: str, language: str) -> str | None:
 def negotiation_validation_response(user_content: str) -> str:
     """Build the canned semantic-validation response of one negotiation validation call.
 
-    Offline mode accepts every negotiation message the client and the server exchange. The
+    The test double accepts every negotiation message the client and the server exchange. The
     ``negotiation_type`` must match the declared template: the typed templates declare their kind
     and the common abort template declares ``null``. The gate validates with an empty parameter
     schema, so ``params`` is an empty object.
@@ -812,7 +812,7 @@ class ScriptedLLMClient:
         if stage.startswith("slot_extraction"):
             # Free-text requests now carry the vendor region (for example ``A2ATestRegion``); the
             # canned slot responses were written for the neutral ``Region A`` example. Reconcile
-            # them so the offline simulator sees the same Task Object as the page.
+            # them so the test simulator sees the same Task Object as the page.
             content = _apply_requested_profile(content, user_content, self.language)
         if stage == STAGE_NEGOTIATION_PROPOSE_EXTRACTION and _PROPOSE_RELATIONSHIP_MARKER in user_content:
             extracted = json.loads(content)

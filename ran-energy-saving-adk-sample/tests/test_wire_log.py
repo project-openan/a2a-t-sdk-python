@@ -63,7 +63,7 @@ async def test_http_hook_is_a_noop_before_a_run_is_set(tmp_path: Path) -> None:
 
 
 async def test_one_log_keeps_concurrent_runs_in_their_own_files(tmp_path: Path) -> None:
-    """The OSS Agent shares one log; each request must still write its own run directory."""
+    """A forwarding peer shares one log; each request must still write its own run directory."""
     wire_log = HttpWireLog()
 
     async def run(run_id: str) -> None:

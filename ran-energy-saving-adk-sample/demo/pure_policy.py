@@ -76,7 +76,7 @@ def pure_answer_for(kind: str, round_number: int, language: str = LANGUAGE_EN) -
         if round_number <= 1:
             return _ALTERNATIVE_TARGETS.get(language, _ALTERNATIVE_TARGETS[LANGUAGE_EN])
         return pure_corrected_target(language)
-    # An OSS-relayed vendor question is tagged ``phase='question'`` and must be answered with the
+    # A relayed vendor question is tagged ``phase='question'`` and must be answered with the
     # operator's value (or not at all), never with the demonstration dataset's canned target.
     return ""
 
@@ -182,9 +182,9 @@ def render_pure_answer(decision: NegotiationDecision) -> str:
 
 
 def recommendation_decision(value: object) -> NegotiationDecision | None:
-    """Build the advisory decision from one OSS recommendation payload.
+    """Build the advisory decision from one relayed recommendation payload.
 
-    The OSS Agent sends a structured recommendation (action plus ``filledParams``); older relays
+    The forwarding agent sends a structured recommendation (action plus ``filledParams``); older relays
     may send a plain string. A reject/abort recommendation is not an answer, so it returns
     ``None`` and the operator decides without advice.
     """

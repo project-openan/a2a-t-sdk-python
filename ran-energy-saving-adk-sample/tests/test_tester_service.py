@@ -1768,7 +1768,7 @@ async def test_a_negotiating_baseline_is_recorded_as_failed_with_its_run(tmp_pat
 
 
 async def test_a_pure_modify_continues_the_outer_task_it_just_created(tmp_path: Path) -> None:
-    """Pure A2A continues the OSS Agent's outer Task, not a new message on a new Task."""
+    """Pure A2A continues the forwarding peer's outer Task, not a new message on a new Task."""
     runs = _FakeRuns(_seed_then_modify("TASK_STATE_WORKING"))
     manager = _manager(tmp_path, runs)
     created = manager.create(

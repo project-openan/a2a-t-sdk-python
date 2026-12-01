@@ -1,4 +1,4 @@
-"""Offline runner for the OSP energy-saving evaluation cases.
+"""SDK-stage runner for the OSP energy-saving evaluation cases.
 
 The runner executes the SDK-owned stages of a case without starting the Web UI or contacting a
 network:

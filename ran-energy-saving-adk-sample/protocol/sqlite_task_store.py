@@ -82,8 +82,9 @@ def _add_push_configs(connection: sqlite3.Connection) -> None:
     connection.executescript(_PUSH_CONFIG_SCHEMA)
 
 
-#: Downstream binding of one outer A2A Task to the vendor/NMS Task it tracks. The OSS agent and the
-#: Web UI use it to route a push that can arrive days after the creating request has ended.
+#: Legacy downstream binding of one outer A2A Task to the vendor/NMS Task it tracked. Rows written
+#: under the removed proxy topology remain readable; current runs route pushes through the client
+#: task store.
 _BINDING_SCHEMA: Final[str] = """
 CREATE TABLE IF NOT EXISTS downstream_bindings (
   inner_task_id     TEXT NOT NULL,
