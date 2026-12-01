@@ -712,30 +712,20 @@ class RunManager:
             return 0
         return await self._store.mark_running_interrupted()
 
-    async def recover_runs(self, *, kinds: set[str] | None = None) -> int:
+    async def recover_runs(self) -> int:
         """Resume the runs that still own a remote Task after a process restart.
 
         A run whose process died with a ``server_task_id`` is not a lost run: the Task may keep
         executing for days. Rehydrate it from the client store, rebuild a poll-only runtime, and
         keep tracking it. Runs without a remote Task (or with a still-live owner) are left to the
         previous behavior.
-
-        Args:
-            kinds: source kinds this process owns (``{"gateway"}`` for the gateway). ``None``
-                means every non-gateway run, so the UI never steals an inbound gateway Task.
         """
         if self._store is None:
             return 0
         recovered = 0
         for record in await self._store.list_running_runs():
-            source_kind = str(record.source.get("kind") or "")
-            if kinds is None:
-                if source_kind == "gateway":
-                    continue
-            elif source_kind not in kinds:
-                continue
             if record.owner_pid and _pid_alive(record.owner_pid):
-                # Another live client process (UI + gateway, two UIs) owns this run.
+                # Another live client process (for example two UIs) owns this run.
                 continue
             if not record.server_task_id:
                 await self._store.mark_run_interrupted(record.run_id)
@@ -949,7 +939,7 @@ class RunManager:
             user_request: optional natural-language request.
             protocol: interaction protocol (``a2a-t`` / ``pure``); keyword-only.
             conversation_id: client conversation; generated when omitted.
-            external_conversation_id: caller-side conversation id (Gemini Enterprise, console).
+            external_conversation_id: caller-side conversation id (for example a direct API caller).
             trace_id: stable vendor-facing trace id; defaults to the new run id.
             chain_id: stable id of one operator's correction chain; defaults to the new
                 conversation id. A retry of a blocked attempt passes the chain id so Langfuse
@@ -1064,8 +1054,8 @@ class RunManager:
         # Modify text, so any A2A-T scenario can target an existing Task.
         raw_request = custom_request or spec.user_request
         run_uuid = uuid.uuid4().hex
-        # Only a presentation run or an explicit correction chain owns a workflow root. Tester,
-        # gateway and API runs keep their historical one-trace-per-run shape.
+        # Only a presentation run or an explicit correction chain owns a workflow root. Tester
+        # and API runs keep their historical one-trace-per-run shape.
         workflow_scope = (
             str(resolved_source.get("kind") or "") == "presentation"
             or bool((chain_id or "").strip())
@@ -1876,7 +1866,7 @@ class RunManager:
                 with suppress(asyncio.CancelledError, Exception):
                     await run.runtime.aclose()
                 # The runtime owns the ADK runner and its decision sessions; a finished run keeps
-                # only the transcript, traces and result, so a long-lived UI/gateway process does
+                # only the transcript, traces and result, so a long-lived UI process does
                 # not accumulate one agent history per run.
                 run.runtime = None
             transcript.intent = run.processed_intent
@@ -1934,8 +1924,7 @@ class RunManager:
                 setattr(runtime, "webhook_subscription", None)
         background_interval = max(0.01, self._config.task_poll_interval_seconds)
         watched_interval = max(0.01, self._config.nms_state_poll_interval)
-        # Only the engineer page is a viewer. A gateway run has a caller waiting for the result
-        # and keeps its background cadence; a closed page switches a presentation run to the
+        # Only the engineer page is a viewer. A closed page switches a presentation run to the
         # background cadence but does not end it: the remote Task may still run for days, and the
         # page must be able to reattach.
         is_presentation = run.source.get("kind") == "presentation"

@@ -8,7 +8,6 @@
 | Client agent | `shared/adk_tracing.py` | ADK decision and intent turns |
 | SDK structured calls | `shared/traced_llm.py` | Task-T slot extraction |
 | Local server | `protocol/server_executor.py` | planner turns, tool calls, Task states |
-| Gateway | `protocol/client_gateway.py` | inbound Task mapping |
 
 Every run writes `runs/<runId>/wire.jsonl` (raw A2A/NMS frames) and, for the local server,
 `runs/<runId>/server-trace.jsonl`. The Web UI can also ingest spans over HTTP when the server and

@@ -70,11 +70,7 @@ from shared.run_constants import (
     PROTOCOL_PURE,
     normalize_protocol_name,
 )
-from shared.sdk_observability import (
-    TRACE_SOURCE_ENV_KEY,
-    TRACE_SOURCE_LOCAL,
-    sdk_child_env,
-)
+from shared.sdk_observability import sdk_child_env
 
 #: The demo lives one level below the sample directory that owns ``runs/`` and the SDK path.
 CASE_DIR = Path(__file__).resolve().parent.parent
@@ -88,7 +84,6 @@ PID_FILE = RUN_DIR / "pids.json"
 RUNS_DIR = Path(os.environ.get("A2AT_SAMPLE_RUNS_DIR") or CASE_DIR / "runs")
 TASK_DB_PATH = RUNS_DIR / "task-status.sqlite3"
 CLIENT_DB_PATH = RUNS_DIR / "client-state.sqlite3"
-GATEWAY_TASK_DB_PATH = RUNS_DIR / "gateway-task-status.sqlite3"
 
 #: Source ``.env`` candidates, in resolution order.
 ENV_CANDIDATES = (CASE_DIR / ".env", SAMPLE_DIR / ".env", SAMPLE_DIR / "env.example")
@@ -99,7 +94,6 @@ _TLS_PATH_KEYS = ("A2AT_SAMPLE_WEBHOOK_TLS_CERT", "A2AT_SAMPLE_WEBHOOK_TLS_KEY")
 
 SERVER_MODULE = "protocol.server_app"
 UI_MODULE = "demo.web.serve"
-GATEWAY_MODULE = "protocol.client_gateway"
 
 DEFAULT_SERVER_PORT = 8000
 DEFAULT_UI_PORT = 8080
@@ -250,11 +244,6 @@ def _ui_host_default(values: dict[str, str]) -> str:
     return _env_str(values, "A2AT_SAMPLE_UI_HOST", DEFAULT_UI_HOST)
 
 
-def _gateway_port_default(values: dict[str, str]) -> int:
-    """Return the ``--gateway-port`` default: ``A2AT_SAMPLE_GATEWAY_PORT``, else ``8001``."""
-    return _env_int(values, "A2AT_SAMPLE_GATEWAY_PORT", 8001)
-
-
 def _warm_live_model(config: object) -> None:
     """Prime the live model endpoint before the first demo turn.
 
@@ -377,8 +366,7 @@ def _export_observability_env(values: dict[str, str]) -> None:
             os.environ[key] = value
 
 
-#: Per-process OTel service names. The gateway is never instrumented (its downstream path is
-#: covered by the RAN Agent or the vendor NMS), so it only gets an explicit ``local`` guard.
+#: Per-process OTel service names.
 SDK_SERVICE_UI = "ran-energy-saving-ui"
 SDK_SERVICE_RAN_AGENT = "ran-energy-saving-ran-agent"
 
@@ -387,11 +375,8 @@ def _process_observability_env(config: Any, process: str) -> dict[str, str]:
     """Return the A2A-T SDK observability env of one child process.
 
     ``local`` (the default) adds nothing to the UI and the RAN Agent. ``both`` enables the SDK
-    decorators only in those two processes; the gateway is pinned to ``local`` so its inbound
-    runs never produce SDK spans.
+    decorators in those two processes.
     """
-    if process == "gateway":
-        return {TRACE_SOURCE_ENV_KEY: TRACE_SOURCE_LOCAL}
     services = {"ui": SDK_SERVICE_UI, "server": SDK_SERVICE_RAN_AGENT}
     service_name = services.get(process)
     if service_name is None:
@@ -411,7 +396,6 @@ def _write_run_env(
     server_port: int,
     webhook_host: str | None = None,
     ui_port: int,
-    gateway_port: int = 8001,
     protocol: str = PROTOCOL_A2A_T,
     intent_mode: str | None = None,
     pure_message_mode: str | None = None,
@@ -445,9 +429,6 @@ def _write_run_env(
             "A2AT_SAMPLE_RUN_DIR": str(RUN_DIR),
             "A2AT_SAMPLE_TASK_DB": str(TASK_DB_PATH),
             "A2AT_SAMPLE_CLIENT_DB": str(CLIENT_DB_PATH),
-            "A2AT_SAMPLE_GATEWAY_TASK_DB": str(GATEWAY_TASK_DB_PATH),
-            "A2AT_SAMPLE_GATEWAY_HOST": server_host,
-            "A2AT_SAMPLE_GATEWAY_PORT": str(gateway_port),
         }
     )
     if intent_mode:
@@ -772,7 +753,6 @@ def _save_state(
     trace_token: str = "",
     trace_url: str = "",
     ui_port: int | None = None,
-    gateway_port: int | None = None,
 ) -> None:
     """Persist the managed PIDs and their run metadata atomically.
 
@@ -789,7 +769,6 @@ def _save_state(
             "trace_token": trace_token,
             "trace_url": trace_url,
             "ui_port": ui_port,
-            "gateway_port": gateway_port,
         }
     )
 
@@ -961,7 +940,6 @@ def _wait_ui(proc: subprocess.Popen[str]) -> int:
 def _build_parser(
     default_ui_port: int = DEFAULT_UI_PORT,
     default_ui_host: str = DEFAULT_UI_HOST,
-    default_gateway_port: int = 8001,
     values: dict[str, str] | None = None,
     env_file_default: str = "",
 ) -> argparse.ArgumentParser:
@@ -972,8 +950,6 @@ def _build_parser(
             caller (``8080`` when the key is absent).
         default_ui_host: default of ``--ui-host``, resolved from ``A2AT_SAMPLE_UI_HOST`` by the
             caller (``127.0.0.1`` when the key is absent).
-        default_gateway_port: default of ``--gateway-port``, resolved from
-            ``A2AT_SAMPLE_GATEWAY_PORT`` by the caller (``8001`` when the key is absent).
         values: source ``.env`` values; a shell export wins over them for the defaults that have
             an environment key (precedence: CLI argument > shell > ``.env``).
     """
@@ -1127,34 +1103,6 @@ def _build_parser(
             "(trusted-LAN demo only; anyone who can reach the port can start runs)"
         ),
     )
-    parser.add_argument(
-        "--gateway",
-        action="store_true",
-        help="also serve the client agent's inbound A2A gateway (Gemini Enterprise path)",
-    )
-    parser.add_argument(
-        "--gateway-port",
-        type=int,
-        default=default_gateway_port,
-        help=f"bind port of the A2A gateway (default: {default_gateway_port}; A2AT_SAMPLE_GATEWAY_PORT)",
-    )
-    parser.add_argument(
-        "--gateway-public-url",
-        default=_env_str(env, "A2AT_SAMPLE_GATEWAY_PUBLIC_URL", ""),
-        help="externally reachable base URL advertised in the gateway AgentCard",
-    )
-    parser.add_argument(
-        "--gateway-webhook-port",
-        type=int,
-        default=_env_int(env, "A2AT_SAMPLE_GATEWAY_WEBHOOK_PORT", 0),
-        help="callback receiver port of the gateway process (default: webhook port + 1)",
-    )
-    parser.add_argument(
-        "--gateway-downstream-protocol",
-        default=_env_str(env, "A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL", PROTOCOL_A2A_T),
-        choices=[PROTOCOL_A2A_T, PROTOCOL_A2A_NAME],
-        help="protocol the gateway uses toward the RAN server or vendor NMS (default: a2a-t)",
-    )
     parser.add_argument("--keep-alive", action="store_true", help="leave the local server running afterwards")
     parser.add_argument("--keep-logs", action="store_true", help="keep the temporary run directory (logs/.env)")
     parser.add_argument("--stop", action="store_true", help="stop a previous --keep-alive run and exit")
@@ -1192,7 +1140,6 @@ def main() -> int:
     parser = _build_parser(
         default_ui_port=_ui_port_default(source_values),
         default_ui_host=_ui_host_default(source_values),
-        default_gateway_port=_gateway_port_default(source_values),
         values=source_values,
         env_file_default=default_env_file,
     )
@@ -1202,9 +1149,8 @@ def main() -> int:
         # the historical internal value.
         args.protocol = normalize_protocol_name(args.protocol)
     else:
-        # A UI launch advertises both request forms by default. A CLI run stays A2A-T, and the
-        # gateway keeps its single A2A-T form.
-        args.protocol = PROTOCOL_MODE_BOTH if args.ui and not args.gateway else PROTOCOL_A2A_T
+        # A UI launch advertises both request forms by default. A CLI run stays A2A-T.
+        args.protocol = PROTOCOL_MODE_BOTH if args.ui else PROTOCOL_A2A_T
     if args.env_file:
         source_env, env_error = _resolve_source_env(args.env_file)
         if env_error is not None:
@@ -1300,12 +1246,6 @@ def main() -> int:
                 "the UI process binds both."
             )
             return 2
-    reserved_ports = {args.ui_port} if args.nms else {server_port}
-    if args.ui:
-        reserved_ports.add(args.ui_port)
-    if args.gateway and args.gateway_port in reserved_ports:
-        parser.error(f"--gateway-port {args.gateway_port} collides with the server/UI port")
-
     env_path = _write_run_env(
         source=source_env,
         language=args.language,
@@ -1317,7 +1257,6 @@ def main() -> int:
         server_host=server_host,
         server_port=server_port,
         ui_port=args.ui_port,
-        gateway_port=args.gateway_port,
         protocol=args.protocol,
         intent_mode=args.intent_mode,
         pure_message_mode=args.pure_message_mode,
@@ -1334,7 +1273,6 @@ def main() -> int:
     try:
         ui_sdk_env = _process_observability_env(resolved_config, "ui")
         server_sdk_env = _process_observability_env(resolved_config, "server")
-        gateway_sdk_env = _process_observability_env(resolved_config, "gateway")
     except ValueError as exc:
         print(f"[run_demo] {exc}")
         return 1
@@ -1395,8 +1333,6 @@ def main() -> int:
             )
             _stop_pids(existing)
             close_ports = [server_port]
-            if args.gateway:
-                close_ports.append(args.gateway_port)
             if not _wait_ports_closed(close_ports):
                 print("[run_demo] recorded processes did not release their ports; free them and retry")
                 PID_FILE.unlink(missing_ok=True)
@@ -1537,45 +1473,6 @@ def main() -> int:
             server_env.update(server_sdk_env)
             if start("server", SERVER_MODULE, server_port, server_env) is None:
                 return 1
-            if args.gateway and start(
-                "gateway",
-                GATEWAY_MODULE,
-                args.gateway_port,
-                {
-                    "A2AT_SAMPLE_MODEL_MODE": "live",
-                    **gateway_sdk_env,
-                },
-            ) is None:
-                return 1
-        if args.gateway and args.nms:
-            gateway_webhook_port = args.gateway_webhook_port or (webhook_port + 1)
-            gateway_public_url = args.gateway_public_url.strip()
-            if not gateway_public_url:
-                print(
-                    "[run_demo] --nms --gateway needs A2AT_SAMPLE_GATEWAY_PUBLIC_URL; the UI and "
-                    "the gateway bind separate callback receivers and the NMS must reach both."
-                )
-                return 2
-            gateway_env = {
-                "A2AT_SAMPLE_MODEL_MODE": "live",
-                "A2AT_SAMPLE_WEBHOOK_PORT": str(gateway_webhook_port),
-                "A2AT_SAMPLE_WEBHOOK_PUBLIC_URL": gateway_public_url,
-                "A2AT_SAMPLE_GATEWAY_PUBLIC_URL": gateway_public_url,
-                "A2AT_SAMPLE_GATEWAY_WEBHOOK_PORT": str(gateway_webhook_port),
-                "A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL": args.gateway_downstream_protocol,
-                **gateway_sdk_env,
-            }
-            gateway_auth_token = _env_str(source_values, "A2AT_SAMPLE_AUTH_TOKEN", "")
-            if gateway_auth_token:
-                gateway_env["A2AT_SAMPLE_AUTH_TOKEN"] = gateway_auth_token
-            if start(
-                "gateway",
-                GATEWAY_MODULE,
-                args.gateway_port,
-                gateway_env,
-                reuse=False,
-            ) is None:
-                return 1
 
         ui_proc: subprocess.Popen[str] | None = None
         if args.ui:
@@ -1669,7 +1566,6 @@ def main() -> int:
             trace_token=server_trace_env.get("A2AT_SAMPLE_TRACE_TOKEN", ""),
             trace_url=_trace_url(args.ui_port) if args.ui else "",
             ui_port=args.ui_port if args.ui else None,
-            gateway_port=args.gateway_port if args.gateway else None,
         )
         persisted = True
 

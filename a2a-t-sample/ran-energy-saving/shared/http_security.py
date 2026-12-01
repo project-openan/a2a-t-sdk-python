@@ -1,7 +1,7 @@
 """Bind-address policy, bearer authentication and readiness checks for the HTTP surfaces.
 
 The sample is loopback-first: a process may bind a non-loopback address only when a bearer token is
-configured, and the token then guards the API routes of the Web UI and the inbound gateway. The A2A
+configured, and the token then guards the API routes of the Web UI. The A2A
 server uses a separate service token (`A2AT_SAMPLE_SERVER_AUTH_TOKEN`) that the client presents;
 when it is unset the server stays open, which is only appropriate behind a trusted deployment
 gateway (see the production checklist).

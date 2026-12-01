@@ -1686,7 +1686,7 @@ async def test_a_request_outside_a_traced_run_carries_no_traceparent() -> None:
 
 
 async def test_wire_path_is_task_local_on_a_shared_client(tmp_path: Path) -> None:
-    """Concurrent gateway requests share one NmsClient but write different wire files."""
+    """Concurrent inbound requests share one NmsClient but write different wire files."""
     client = NmsClient(_config())
 
     async def select(name: str) -> str:

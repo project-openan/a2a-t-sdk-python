@@ -38,7 +38,6 @@ def test_write_run_env_points_both_processes_at_the_task_database(
         server_host="127.0.0.1",
         server_port=8000,
         ui_port=8080,
-        gateway_port=8001,
     )
 
     values = dotenv_values(env_path)
@@ -51,11 +50,6 @@ def test_write_run_env_points_both_processes_at_the_task_database(
     assert client_db.is_absolute()
     assert client_db == run_demo.CLIENT_DB_PATH
     assert client_db.name == "client-state.sqlite3"
-    gateway_db = Path(str(values["A2AT_SAMPLE_GATEWAY_TASK_DB"]))
-    assert gateway_db.is_absolute()
-    assert gateway_db == run_demo.GATEWAY_TASK_DB_PATH
-    assert gateway_db.name == "gateway-task-status.sqlite3"
-    assert values["A2AT_SAMPLE_GATEWAY_PORT"] == "8001"
     assert Path(str(values["A2AT_SAMPLE_RUNS_DIR"])) == run_demo.RUNS_DIR
 
 
@@ -239,7 +233,6 @@ def test_state_round_trip_records_the_run_metadata(monkeypatch: pytest.MonkeyPat
         "trace_token": "tok",
         "trace_url": "http://127.0.0.1:8080",
         "ui_port": 8080,
-        "gateway_port": None,
     }
     assert run_demo._load_pids() == [11, 12]
 
@@ -1031,37 +1024,6 @@ def test_child_env_pins_the_launcher_run_dir(
     assert env["A2AT_SAMPLE_RUN_DIR"] == str(tmp_path / "state")
 
 
-def test_real_nms_can_start_the_inbound_gateway(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Gemini Enterprise -> gateway -> vendor NMS is one supported launcher topology."""
-    monkeypatch.setenv("A2AT_SAMPLE_GATEWAY_PUBLIC_URL", "https://ran-client.example/gateway")
-
-    code, started, _ = _launch_both_nms(
-        monkeypatch, tmp_path, _both_nms_source(), extra_args=["--gateway"]
-    )
-
-    assert code == 0
-    modules = [str(call["command"][2]) for call in started]
-    assert "protocol.client_gateway" in modules
-    gateway = started[modules.index("protocol.client_gateway")]["env"]
-    assert gateway["A2AT_SAMPLE_GATEWAY_PUBLIC_URL"] == "https://ran-client.example/gateway"
-    assert gateway["A2AT_SAMPLE_WEBHOOK_PORT"] == "9001"
-
-
-def test_real_nms_gateway_requires_a_public_callback_url(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.delenv("A2AT_SAMPLE_GATEWAY_PUBLIC_URL", raising=False)
-
-    code, started, _ = _launch_both_nms(
-        monkeypatch, tmp_path, _both_nms_source(), extra_args=["--gateway"]
-    )
-
-    assert code == 2
-    assert started == []
-
-
 def _sdk_trace_config(**overrides: Any) -> SimpleNamespace:
     """Build the subset of ``SampleConfig`` the SDK observability switch reads."""
     values: dict[str, Any] = {
@@ -1081,10 +1043,6 @@ def test_process_observability_env_is_empty_for_ui_and_server_in_local_mode() ->
 
     assert run_demo._process_observability_env(config, "ui") == {}
     assert run_demo._process_observability_env(config, "server") == {}
-    # The gateway never initializes the SDK decorators, even when the run is ``both``.
-    assert run_demo._process_observability_env(config, "gateway") == {
-        "A2AT_SAMPLE_TRACE_SOURCE": "local"
-    }
 
 
 def test_process_observability_env_uses_a_per_process_service_name_in_both_mode() -> None:
@@ -1107,14 +1065,11 @@ def test_process_observability_env_uses_a_per_process_service_name_in_both_mode(
         "A2AT_SAMPLE_TRACE_SOURCE": "both",
         "OTEL_SERVICE_NAME": "ran-energy-saving-ran-agent",
     }
-    assert run_demo._process_observability_env(config, "gateway") == {
-        "A2AT_SAMPLE_TRACE_SOURCE": "local"
-    }
 
 
 def test_process_observability_env_rejects_an_unknown_process() -> None:
     with pytest.raises(ValueError, match="unknown process"):
-        run_demo._process_observability_env(_sdk_trace_config(), "gateway-2")
+        run_demo._process_observability_env(_sdk_trace_config(), "reporter")
 
 
 def test_write_run_env_carries_the_trace_source(
@@ -1133,7 +1088,6 @@ def test_write_run_env_carries_the_trace_source(
         server_host="127.0.0.1",
         server_port=8000,
         ui_port=8080,
-        gateway_port=8001,
     )
 
     assert dotenv_values(env_path)["A2AT_SAMPLE_TRACE_SOURCE"] == "both"

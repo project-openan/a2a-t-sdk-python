@@ -24,9 +24,6 @@ from shared.config import (
     DEFAULT_MANUAL_DECISION_TIMEOUT_SECONDS,
     DEFAULT_PLANNER_MAX_STEPS,
     DEFAULT_WEBHOOK_IDLE_TIMEOUT,
-    GATEWAY_PORT_ENV_KEY,
-    GATEWAY_SCENARIO_ENV_KEY,
-    GATEWAY_TASK_DB_ENV_KEY,
     HTTP_TIMEOUT_ENV_KEY,
     INTENT_MODE_ENV_KEY,
     LANGFUSE_BASE_URL_ENV_KEY,
@@ -101,9 +98,6 @@ _ENV_KEYS = (
     CLIENT_DB_ENV_KEY,
     CLIENT_MEMORY_TURNS_ENV_KEY,
     ADK_SESSION_RETENTION_DAYS_ENV_KEY,
-    GATEWAY_PORT_ENV_KEY,
-    GATEWAY_SCENARIO_ENV_KEY,
-    GATEWAY_TASK_DB_ENV_KEY,
     SERVER_AUTH_TOKEN_ENV_KEY,
     PROTOCOL_MODE_ENV_KEY,
     TRACE_URL_ENV_KEY,
@@ -244,7 +238,7 @@ def test_task_db_path_is_optional_and_must_be_absolute(tmp_path: Path) -> None:
     assert load_config(env_path=env_file).task_db_path is None
 
 
-def test_client_db_gateway_and_planner_settings(tmp_path: Path) -> None:
+def test_client_db_and_planner_settings(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
@@ -253,9 +247,6 @@ def test_client_db_gateway_and_planner_settings(tmp_path: Path) -> None:
                 f"{CLIENT_MEMORY_TURNS_ENV_KEY}=3",
                 f"{CLIENT_MIN_THROUGHPUT_ENV_KEY}=2.5",
                 f"{ADK_SESSION_RETENTION_DAYS_ENV_KEY}=30",
-                f"{GATEWAY_PORT_ENV_KEY}=8101",
-                f"{GATEWAY_SCENARIO_ENV_KEY}=target",
-                f"{GATEWAY_TASK_DB_ENV_KEY}={tmp_path / 'gateway-tasks.sqlite3'}",
                 f"{SERVER_AUTH_TOKEN_ENV_KEY}=server-secret",
                 f"{PLANNER_MODEL_ENV_KEY}=planner-model",
                 f"{PLANNER_TIMEOUT_ENV_KEY}=22",
@@ -271,9 +262,6 @@ def test_client_db_gateway_and_planner_settings(tmp_path: Path) -> None:
     assert config.client_memory_turns == 3
     assert config.client_min_throughput_mbps == 2.5
     assert config.adk_session_retention_days == 30
-    assert config.gateway_port == 8101
-    assert config.gateway_scenario == "target"
-    assert config.gateway_task_db_path == str(tmp_path / "gateway-tasks.sqlite3")
     assert config.server_auth_token == "server-secret"
     assert config.planner_model == "planner-model"
     assert config.planner_timeout_seconds == 22.0
@@ -311,7 +299,7 @@ def test_planner_defaults_follow_the_adk_endpoint(tmp_path: Path) -> None:
         (PLANNER_MAX_STEPS_ENV_KEY, "0"),
     ],
 )
-def test_client_gateway_and_planner_reject_invalid_values(tmp_path: Path, key: str, value: str) -> None:
+def test_client_and_planner_reject_invalid_values(tmp_path: Path, key: str, value: str) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(f"{key}={value}\n", encoding="utf-8")
 
@@ -1320,30 +1308,6 @@ def test_the_judge_token_budget_rejects_an_invalid_value(tmp_path: Path, value: 
     env_file = _judge_env_file(tmp_path, f"{JUDGE_MAX_TOKENS_KEY}={value}\n")
 
     with pytest.raises(ValueError, match=JUDGE_MAX_TOKENS_KEY):
-        load_config(env_path=env_file)
-
-
-def test_gateway_delivery_keys_load_and_validate(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "\n".join(
-            [
-                "A2AT_SAMPLE_GATEWAY_PUBLIC_URL=https://ran-client.example/gateway/",
-                "A2AT_SAMPLE_GATEWAY_WEBHOOK_PORT=9001",
-                "A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL=a2a",
-            ]
-        ),
-        encoding="utf-8",
-    )
-
-    config = load_config(env_path=env_file)
-
-    assert config.gateway_public_url == "https://ran-client.example/gateway"
-    assert config.gateway_webhook_port == 9001
-    assert config.gateway_downstream_protocol == "a2a"
-
-    env_file.write_text("A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL=bogus\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL"):
         load_config(env_path=env_file)
 
 

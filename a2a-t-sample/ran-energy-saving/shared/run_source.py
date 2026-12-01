@@ -1,7 +1,7 @@
 """Normalization of the request origin recorded on every client run.
 
 A run can start from several places: the presentation page, the technical Run Explorer, the
-Excel tester console, the A2A gateway, a direct API call or the CLI. The origin is recorded on the
+Excel tester console, a direct API call or the CLI. The origin is recorded on the
 run so the internal run console can answer "who/where did this request come from" without reading
 access logs. Values are plain JSON and must never contain credentials.
 """
@@ -17,7 +17,6 @@ RUN_SOURCE_KINDS: Final[tuple[str, ...]] = (
     "presentation",
     "explorer",
     "tester",
-    "gateway",
     "api",
     "cli",
 )

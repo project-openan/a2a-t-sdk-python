@@ -1,4 +1,4 @@
-"""Protocol-level constants shared by the client, the NMS and the gateway.
+"""Protocol-level constants shared by the client and the NMS.
 
 These values belong to the interaction contract, not to the demonstration scenarios: the round
 budget, the terminal client outcomes and the supported process languages. Keeping them here lets the
