@@ -1117,9 +1117,8 @@ def build_metrics(
 ) -> dict[str, Any]:
     """Build the metrics document for one exported trace.
 
-    ``rows`` are the API observation rows (the same objects written to
-    ``raw/observations.jsonl``). ``summary`` is optional and only used as a
-    fallback for the end-to-end latency of non-A2A traces. ``round_mode`` selects
+    ``rows`` are the API observation rows fetched for the trace. ``summary`` is optional and only
+    used as a fallback for the end-to-end latency of non-A2A traces. ``round_mode`` selects
     the negotiation round model. ``run_id`` selects one attempt of a shared
     correction trace; without it a multi-run trace uses :func:`select_run_id`
     (the attempt that sent Task-T).

@@ -1,6 +1,6 @@
 line-length = 120
 target-version = "py312"
-# Vendored upstream code (LangfuseObserveTools) keeps its own style; see UPSTREAM.md.
+# The Langfuse metrics subset and its tests keep their own style; see langfuse_export/README.md.
 extend-exclude = [
     "ran-energy-saving/langfuse_export",
     "ran-energy-saving/tests/langfuse_export",
