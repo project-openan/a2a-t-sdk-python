@@ -58,6 +58,18 @@ class A2ATCurrentSpan:
         ctx = self._span.get_span_context()
         return bool(ctx is not None and getattr(ctx, "is_valid", False))
 
+    @property
+    def traceparent(self) -> str | None:
+        from a2a_t.observability.propagation import traceparent_from_span_context
+
+        span = self._span
+        if span is None:
+            return None
+        try:
+            return traceparent_from_span_context(span.get_span_context())
+        except Exception:  # noqa: BLE001
+            return None
+
 
 def _span_is_recording(span: Any) -> bool:
     """``is_recording`` is a method on current OTel spans (a property on some

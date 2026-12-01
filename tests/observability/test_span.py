@@ -127,3 +127,89 @@ def test_span_has_no_apply_helpers() -> None:
         "apply_authorization",
     ):
         assert not hasattr(A2ATSpan, name)
+
+
+from opentelemetry.trace import SpanContext
+
+
+def _tp_for(sc: SpanContext) -> str:
+    from a2a_t.observability.propagation import traceparent_from_span_context
+    tp = traceparent_from_span_context(sc)
+    assert tp is not None
+    return tp
+
+
+def _root_sc() -> SpanContext:
+    from opentelemetry import trace as otel_trace
+    span = otel_trace.get_tracer("t").start_span("root")
+    return span.get_span_context()
+
+
+class TestA2ATSpanTraceparent:
+    def test_parent_traceparent_makes_child(self, exporter: InMemorySpanExporter) -> None:
+        from a2a_t.observability.span import A2ATSpan
+        root = _root_sc()
+        with A2ATSpan("child", parent_traceparent=_tp_for(root)):
+            pass
+        child = exporter.get_finished_spans()[-1]
+        assert child.parent is not None and child.parent.span_id == root.span_id
+
+    def test_context_and_parent_traceparent_conflict_raises(self) -> None:
+        from a2a_t.observability.span import A2ATSpan
+        with pytest.raises(ValueError, match="context"):
+            A2ATSpan("x", context={}, parent_traceparent="00-" + "a" * 32 + "-" + "b" * 16 + "-01")
+
+    def test_span_context_as_parent(self, exporter: InMemorySpanExporter) -> None:
+        from a2a_t.observability.span import A2ATSpan  # SpanContext 直接给：不静默丢
+        root = _root_sc()
+        with A2ATSpan("child", context=root):
+            pass
+        child = exporter.get_finished_spans()[-1]
+        assert child.parent is not None and child.parent.span_id == root.span_id
+
+    def test_traceparent_string_as_parent(self, exporter: InMemorySpanExporter) -> None:
+        from a2a_t.observability.span import A2ATSpan
+        root = _root_sc()
+        with A2ATSpan("child", context=_tp_for(root)):
+            pass
+        child = exporter.get_finished_spans()[-1]
+        assert child.parent is not None and child.parent.span_id == root.span_id
+
+    def test_link_traceparents_creates_links_and_ignores_invalid(self, exporter: InMemorySpanExporter) -> None:
+        from a2a_t.observability.span import A2ATSpan
+        root = _root_sc()
+        with A2ATSpan("later", link_traceparents=(_tp_for(root), "garbage")):
+            pass
+        span = exporter.get_finished_spans()[-1]
+        links = span.links or ()
+        assert len(links) == 1                       # 非法项忽略，不整体失败
+        assert links[0].context.span_id == root.span_id
+        assert span.parent is None                   # LINK 不当 parent
+
+    def test_add_link_traceparent_before_and_after_end(self, exporter: InMemorySpanExporter) -> None:
+        from a2a_t.observability.span import A2ATSpan
+        root = _root_sc()
+        s = A2ATSpan("later")
+        s.add_link_traceparent(_tp_for(root))        # 激活前
+        with s:
+            pass
+        s.add_link_traceparent(_tp_for(root))        # 已 end：忽略
+        span = exporter.get_finished_spans()[-1]
+        assert len(span.links or ()) == 1
+
+    def test_traceparent_property_matches_span(self, exporter: InMemorySpanExporter) -> None:
+        from a2a_t.observability.span import A2ATSpan
+        with A2ATSpan("s") as s:
+            tp = s.traceparent
+        assert tp is not None
+        span = exporter.get_finished_spans()[-1]
+        # traceparent is 00-<trace_id>-<span_id>-<flags>: the span id is field 3
+        assert tp.split("-")[2] == f"{span.context.span_id:016x}"
+
+    def test_activation_is_leakproof(self, exporter: InMemorySpanExporter) -> None:
+        # 块内 current 即该 span；退出后 ambient 恢复（无残留）
+        from a2a_t.observability import _otel_compat
+        from a2a_t.observability.span import A2ATSpan
+        with A2ATSpan("s") as s:
+            assert _otel_compat.get_current_span().get_span_context().span_id == s._span.get_span_context().span_id
+        assert not _otel_compat.get_current_span().get_span_context().is_valid

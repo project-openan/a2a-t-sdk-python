@@ -51,6 +51,8 @@ Assertion coverage (spec §10.2 v3 table):
            test_trace_disabled_no_spans_but_metrics_and_logs, test_sync/stream_negotiation_log_fires_when_trace_off);
            E2E covers the master-off regression only -> #10
 10      -> test_e2e_master_switch_off
+A1      -> test_e2e_a2at_client_call_custom_httpx_chains_server_entry (spec §7 integration row:
+           manual client API over raw httpx, chained to the server entry span)
 wiring  -> test_register_client_factory_decorates_real_factory_transport
 """
 
@@ -296,11 +298,11 @@ def _reset_otel_globals() -> Iterator[None]:
                     setattr(lock, attr, False)  # type: ignore[attr-defined]
     from a2a_t.observability import negotiation_metrics
     from a2a_t.observability import setup as obs_setup
-    from a2a_t.observability.client import transport_decorator
+    from a2a_t.observability.call_core import _METRICS as _CALL_CORE_METRICS
     from a2a_t.observability.llm_stash import clear_llm_usage
     from a2a_t.observability.server import handler_decorator
 
-    transport_decorator._METRIC_INSTRUMENTS.clear()
+    _CALL_CORE_METRICS.clear()
     handler_decorator._METRIC_INSTRUMENTS.clear()
     negotiation_metrics._METRIC_INSTRUMENTS.clear()
     handler_decorator._TASK_SPAN_REGISTRY.clear()
@@ -577,6 +579,86 @@ async def test_e2e_sync_message_response_attributes_no_extra_spans(otel_setup: t
 
     # rule 3: the message response created no negotiation/event/error/push spans anywhere
     assert [span.name for span in spans] == ["SendMessage", "SendMessage"]
+
+
+async def test_e2e_a2at_client_call_custom_httpx_chains_server_entry(otel_setup: tuple[Any, Any]) -> None:
+    """Spec §7 A1 integration row: a2at_client_call over a raw custom httpx transport.
+
+    A non-a2a-sdk client wraps its protocol call with ``a2at_client_call``; the
+    injected traceparent chains the server entry span under the manual CLIENT
+    span (same trace, parent = client span), and the manual client span carries
+    the full decorator-parity attribute set (spec §3.1.1).
+    """
+    import httpx
+    from google.protobuf.json_format import MessageToJson
+
+    from a2a_t.observability import a2at_client_call
+
+    exporter, _reader = otel_setup
+    app, _card = _build_app("message")
+    http_client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+
+    from a2a.types.a2a_pb2 import Role, SendMessageRequest
+
+    metadata = {
+        _TASK_T_URI: "prompt",
+        "negotiationContext": {"id": "N-a1", "round": 2, "maxRounds": 5, "performative": "PROPOSE"},
+        "promptText": "## 任务类型(Task Type)\n\n fault-management query",
+    }
+    request = SendMessageRequest()
+    request.message.message_id = "m-a1"
+    request.message.role = Role.ROLE_USER
+    request.message.context_id = "C-a1"
+    # task_id 只作 a2at_client_call 的 span 标注参数：wire 上带 task_id 会被服务端
+    # 当作既有任务的续聊去查任务表（V2 handler），此处是新建会话的消息流
+    request.message.parts.add().text = "a1-prompt"
+    for key, value in metadata.items():
+        request.message.metadata[key] = value
+    body = MessageToJson(request)
+
+    # headers 每次调用新建（指南 §5 坑 1）；A2A-Version 是 a2a rest 路由的版本门
+    headers = {
+        "Content-Type": "application/json",
+        "A2A-Version": "1.0",
+        "A2A-Extensions": _TASK_T_URI,
+    }
+    try:
+        with a2at_client_call(
+            "SendMessage",
+            headers=headers,
+            task_id="T-a1",
+            context_id="C-a1",
+            message_id="m-a1",
+            message_metadata=metadata,
+        ) as call:
+            resp = await http_client.post("/message:send", content=body, headers=call.headers)
+        assert resp.status_code == 200
+    finally:
+        await http_client.aclose()
+
+    spans = _a2at_spans(exporter.get_finished_spans())
+    client_span = _find(spans, "SendMessage", side="client")
+    server_entry = _find(spans, "SendMessage", side="server")
+
+    # traceparent 经 headers 成链：server entry span 是手工 client span 的子 span
+    assert server_entry.context.trace_id == client_span.context.trace_id
+    assert server_entry.parent is not None
+    assert server_entry.parent.span_id == client_span.context.span_id
+
+    # client span 属性齐（与装饰器 entry span 完全一致的 parity 集，spec §3.1.1）
+    attrs = client_span.attributes or {}
+    assert attrs["gen_ai.operation.name"] == "SendMessage"
+    assert attrs["gen_ai.agent.a2a.operation.name"] == "SendMessage"
+    assert attrs["gen_ai.conversation.id"] == "C-a1"
+    assert attrs["gen_ai.agent.a2a.context_id"] == "C-a1"
+    assert attrs["gen_ai.agent.a2at.task.id"] == "T-a1"
+    assert attrs["gen_ai.agent.a2a.task_id"] == "T-a1"
+    assert attrs["gen_ai.agent.a2a.message_id"] == "m-a1"
+    assert attrs["gen_ai.agent.a2at.extension.name"] == "Task-T"
+    assert attrs["gen_ai.agent.a2at.negotiation.id"] == "N-a1"
+    assert attrs["gen_ai.agent.a2at.negotiation.round"] == 2
+    assert attrs["gen_ai.agent.a2at.task.type"] == "fault-management query"
+    assert client_span.status.status_code == StatusCode.OK
 
 
 async def test_e2e_push_notification_span(otel_setup: tuple[Any, Any]) -> None:
