@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 
 import httpx
@@ -94,6 +96,45 @@ async def test_two_runs_bind_their_own_task_and_context_streams() -> None:
     assert second_events[0]["statusUpdate"]["taskId"] == "task-2"  # type: ignore[index]
     assert first.queue.empty()
     assert second.queue.empty()
+
+
+_TRACEPARENT = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
+
+
+def _recording_link(calls: list[tuple[str, str, str]]) -> Callable[[str, str, str], AbstractContextManager[None]]:
+    """Push-linker double recording every LINK request the router makes."""
+
+    @contextmanager
+    def _link(traceparent: str, task_id: str, context_id: str) -> Iterator[None]:
+        calls.append((traceparent, task_id, context_id))
+        yield
+
+    return _link
+
+
+def test_an_arriving_push_is_linked_when_the_router_has_a_push_linker() -> None:
+    """``both`` mode: the callback header becomes a LINK around the delivery."""
+    calls: list[tuple[str, str, str]] = []
+    router = WebhookRouter(push_link=_recording_link(calls))
+    subscription = router.subscribe("run-1")
+    subscription.bind(task_id="task-1", context_id="ctx-1")
+
+    router.on_event(_status("task-1", "ctx-1"), traceparent=_TRACEPARENT)
+
+    assert calls == [(_TRACEPARENT, "task-1", "ctx-1")]
+    assert len(_drain(subscription)) == 1
+
+
+def test_routing_without_a_traceparent_does_not_create_a_link() -> None:
+    calls: list[tuple[str, str, str]] = []
+    router = WebhookRouter(push_link=_recording_link(calls))
+    subscription = router.subscribe("run-1")
+    subscription.bind(task_id="task-1", context_id="ctx-1")
+
+    router.on_event(_status("task-1", "ctx-1"))
+
+    assert calls == []
+    assert len(_drain(subscription)) == 1
 
 
 async def test_a_push_that_beats_the_rpc_reply_is_flushed_on_bind() -> None:

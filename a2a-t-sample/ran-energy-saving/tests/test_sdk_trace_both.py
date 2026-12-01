@@ -47,30 +47,18 @@ def _config(**overrides: Any) -> SimpleNamespace:
     return SimpleNamespace(**values)
 
 
-class _Factory:
-    """SDK factory double that records the AgentCard it is asked to create."""
-
-    def __init__(self) -> None:
-        self.cards: list[Any] = []
-
-    def create(self, card: Any, interceptors: Any = None) -> str:
-        del interceptors
-        self.cards.append(card)
-        return "observed-client"
-
-
 @pytest.mark.asyncio
 async def test_local_mode_uses_the_plain_create_client(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_create(card: Any, client_config: Any = None) -> str:
         del client_config
         return f"plain:{card}"
 
+    def fail_wrap(*args: Any, **kwargs: Any) -> None:
+        del args, kwargs
+        pytest.fail("local mode must not wrap the client")
+
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
-    monkeypatch.setattr(
-        client_runtime,
-        "_register_observed_factory",
-        lambda *args, **kwargs: pytest.fail("local mode must not register the SDK factory"),
-    )
+    monkeypatch.setattr("a2a_t.observability.wrap_client", fail_wrap)
 
     client = await client_runtime._make_a2a_client(
         cast(Any, SimpleNamespace(agent_card="card")),
@@ -83,35 +71,30 @@ async def test_local_mode_uses_the_plain_create_client(monkeypatch: pytest.Monke
 
 
 @pytest.mark.asyncio
-async def test_both_mode_wraps_an_a2a_t_client_with_the_sdk_factory(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    factory = _Factory()
-    registered: list[tuple[Any, Any]] = []
+async def test_both_mode_wraps_an_a2a_t_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapped: list[tuple[Any, Any]] = []
 
-    def fake_register(config: Any, client_config: Any) -> _Factory:
-        registered.append((config, client_config))
-        return factory
-
-    async def fail_create(card: Any, client_config: Any = None) -> None:
+    async def fake_create(card: Any, client_config: Any = None) -> str:
         del card, client_config
-        pytest.fail("both mode must not use the uninstrumented create_client")
+        return "raw-client"
 
-    monkeypatch.setattr(client_runtime, "_register_observed_factory", fake_register)
-    monkeypatch.setattr(client_runtime, "create_client", fail_create)
-    config = _config(trace_source="both")
-    client_config = ClientConfig()
+    def fake_wrap(client: Any, *, config: Any = None) -> str:
+        wrapped.append((client, config))
+        return "observed-client"
+
+    monkeypatch.setattr(client_runtime, "create_client", fake_create)
+    monkeypatch.setattr("a2a_t.observability.wrap_client", fake_wrap)
 
     client = await client_runtime._make_a2a_client(
         cast(Any, SimpleNamespace(agent_card="card")),
-        client_config,
+        ClientConfig(),
         protocol=PROTOCOL_A2A_T,
-        config=cast(Any, config),
+        config=cast(Any, _config(trace_source="both")),
     )
 
     assert client == "observed-client"
-    assert factory.cards == ["card"]
-    assert registered == [(config, client_config)]
+    assert wrapped[0][0] == "raw-client"
+    assert wrapped[0][1] is not None
 
 
 @pytest.mark.asyncio
@@ -122,12 +105,12 @@ async def test_both_mode_leaves_pure_a2a_on_the_plain_client(
         del client_config
         return f"plain:{card}"
 
+    def fail_wrap(*args: Any, **kwargs: Any) -> None:
+        del args, kwargs
+        pytest.fail("pure A2A must not get SDK spans")
+
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
-    monkeypatch.setattr(
-        client_runtime,
-        "_register_observed_factory",
-        lambda *args, **kwargs: pytest.fail("pure A2A must not get SDK spans"),
-    )
+    monkeypatch.setattr("a2a_t.observability.wrap_client", fail_wrap)
 
     client = await client_runtime._make_a2a_client(
         cast(Any, SimpleNamespace(agent_card="card")),
@@ -235,3 +218,62 @@ async def test_without_sdk_trace_the_context_carries_no_traceparent(
 
     assert transport.contexts[0].service_parameters is not None
     assert "traceparent" not in transport.contexts[0].service_parameters
+
+
+class _InnerTransport:
+    """NMS transport double that records what the observed wrapper forwarded."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, Any]] = []
+
+    async def send(self, request: Any, call_context: Any) -> list[dict[str, object]]:
+        self.calls.append((request, call_context))
+        return [{"kind": "status"}]
+
+
+@pytest.mark.asyncio
+async def test_the_nms_transport_wraps_each_send_in_one_client_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import contextmanager
+
+    captured: dict[str, Any] = {}
+
+    def fake_call(operation: str, **kwargs: Any) -> Any:
+        captured["operation"] = operation
+        captured.update(kwargs)
+
+        @contextmanager
+        def _cm() -> Any:
+            yield SimpleNamespace(span=None, headers=kwargs["headers"])
+
+        return _cm()
+
+    monkeypatch.setattr("a2a_t.observability.a2at_client_call", fake_call)
+    monkeypatch.setattr("shared.trace_propagation.current_traceparent", lambda: _TRACEPARENT)
+    inner = _InnerTransport()
+    transport = client_runtime._SdkObservedTransport(
+        inner,
+        config=cast(Any, _config(trace_source="both")),
+        operation="SendMessage",
+    )
+    request = SimpleNamespace(
+        message=SimpleNamespace(
+            task_id="task-1",
+            context_id="ctx-1",
+            message_id="msg-1",
+            metadata={"a2at.extension": "Task-T"},
+        )
+    )
+    call_context = cast(Any, SimpleNamespace())
+
+    batches = await transport.send(request, call_context)
+
+    assert batches == [{"kind": "status"}]
+    assert inner.calls == [(request, call_context)]
+    assert captured["operation"] == "SendMessage"
+    assert captured["headers"]["traceparent"] == _TRACEPARENT
+    assert captured["task_id"] == "task-1"
+    assert captured["context_id"] == "ctx-1"
+    assert captured["message_id"] == "msg-1"
+    assert captured["message_metadata"] == {"a2at.extension": "Task-T"}

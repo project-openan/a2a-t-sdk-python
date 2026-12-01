@@ -25,6 +25,7 @@ _CERT = _CASE_DIR / "Orange" / "server.cer"
 _KEY = _CASE_DIR / "Orange" / "server_key_nopass.pem"
 
 _EVENT = {"statusUpdate": {"taskId": "t-1", "status": {"state": "TASK_STATE_CANCELED"}}}
+_TRACEPARENT = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
 
 #: The real NMS authenticates with Basic auth and sends no push token.
 _CREDENTIALS = "north-user:secret"
@@ -211,6 +212,34 @@ async def test_without_credentials_the_push_token_is_still_checked(events: list[
 
     assert (accepted.status_code, rejected.status_code) == (200, 401)
     assert events == [_EVENT]
+
+
+async def test_the_receiver_forwards_the_traceparent_header_to_the_headers_callback(
+    events: list[dict[str, object]],
+) -> None:
+    """``both`` mode: the router needs the SDK push header, the legacy callback stays untouched."""
+    seen: list[tuple[dict[str, object], str]] = []
+    receiver = WebhookReceiver(
+        token="push-token",
+        on_event=events.append,
+        on_event_with_headers=lambda payload, headers: seen.append(
+            (payload, str(headers.get("traceparent", "")))
+        ),
+        host="127.0.0.1",
+        port=0,
+    )
+    await receiver.start()
+    try:
+        response = await _send(
+            receiver,
+            {"X-A2A-Notification-Token": "push-token", "traceparent": _TRACEPARENT},
+        )
+    finally:
+        await receiver.stop()
+
+    assert response.status_code == 200
+    assert seen == [(_EVENT, _TRACEPARENT)]
+    assert events == []
 
 
 async def test_auth_rejection_logs_the_header_shape_but_never_the_credential(
