@@ -30,6 +30,22 @@ if TYPE_CHECKING:
 logger = logging.getLogger("a2at.observability")
 
 
+class _AttributeSnapshot:
+    """set_attribute collector: exact span-attribute snapshot for the F span_filter.
+
+    Built through the SAME writer (``write_client_call_attributes``) so the
+    filter's view can never drift from the real span attributes.
+    """
+
+    __slots__ = ("attributes",)
+
+    def __init__(self) -> None:
+        self.attributes: dict[str, Any] = {}
+
+    def set_attribute(self, key: str, value: Any) -> None:
+        self.attributes[key] = value
+
+
 @dataclass
 class A2ATClientCall:
     span: Any | None
@@ -85,22 +101,31 @@ def a2at_client_call(
                 existing = owned_headers.get("traceparent")
                 if existing:
                     parent = context_from_traceparent(existing)  # 非法 → None
-                tracer: Any = _otel_compat.get_tracer()
-                kwargs: dict[str, Any] = {"kind": _otel_compat.SpanKind.CLIENT}
-                if parent is not None:
-                    kwargs["context"] = parent
-                span = tracer.start_span(operation, **kwargs)
-                write_client_call_attributes(
-                    span,
-                    ClientCallFields(
-                        operation=operation, task_id=task_id, context_id=context_id,
-                        message_id=message_id, role=role, extensions=extensions,
-                        parts_count=parts_count, protocol=protocol,
-                        message_metadata=message_metadata, config=resolved_config,
-                    ),
-                    extra=attributes,
+                fields = ClientCallFields(
+                    operation=operation, task_id=task_id, context_id=context_id,
+                    message_id=message_id, role=role, extensions=extensions,
+                    parts_count=parts_count, protocol=protocol,
+                    message_metadata=message_metadata, config=resolved_config,
                 )
-                inject_traceparent_from_span(owned_headers, span)
+                allowed = True
+                if resolved_config.span_filter is not None:
+                    # F: 创建前 gate——经同一 writer 生成属性快照（防口径漂移）；
+                    # 异常吞掉 + WARN + 默认创建。False → 不建 span，headers 不注入。
+                    snapshot = _AttributeSnapshot()
+                    write_client_call_attributes(snapshot, fields, extra=attributes)
+                    allowed = resolved_config.invoke_span_filter(operation, snapshot.attributes)
+                if allowed:
+                    tracer: Any = _otel_compat.get_tracer()
+                    kwargs: dict[str, Any] = {"kind": _otel_compat.SpanKind.CLIENT}
+                    if parent is not None:
+                        kwargs["context"] = parent
+                    span = tracer.start_span(operation, **kwargs)
+                    write_client_call_attributes(
+                        span,
+                        fields,
+                        extra=attributes,
+                    )
+                    inject_traceparent_from_span(owned_headers, span)
             except Exception:  # noqa: BLE001
                 logger.warning("a2at: a2at_client_call span setup failed", exc_info=True)
                 span = None

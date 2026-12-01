@@ -1433,3 +1433,179 @@ class TestPushOutboundTraceparent:
             req2 = httpx.Request("POST", "https://example.com/push", headers={"traceparent": "00-" + "a" * 32 + "-" + "b" * 16 + "-01"})
             await hook(req2)
             assert req2.headers["traceparent"] == "00-" + "a" * 32 + "-" + "b" * 16 + "-01"  # 未变
+
+
+# --------------------------------------------------------------------------------------
+# F: data volume control — event_span_enabled + span_filter（默认 = 现行为，全部 opt-in）
+# --------------------------------------------------------------------------------------
+
+
+async def _collect_stream(decorator: A2ATRequestHandlerDecorator, task_id: str, context_id: str) -> None:
+    _ = [
+        event
+        async for event in decorator.on_message_send_stream(
+            make_send_request({}, task_id=task_id, context_id=context_id), FakeServerCallContext()
+        )
+    ]
+
+
+class TestEventSpanGate:
+    """F: event span 开关与 span_filter 只减 span 不减日志；entry/negotiation/push 不受影响。"""
+
+    async def test_event_span_disabled_no_event_spans(self, exporter: InMemorySpanExporter) -> None:
+        config = A2ATObservabilityConfig(event_span_enabled=False)
+        events = [make_status_event("T60", "TASK_STATE_WORKING"), make_final_event("T60")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T60", "C60")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names  # entry span 存在
+        assert "SendStreamingMessage-event" not in names  # event span 不存在
+
+    async def test_event_span_disabled_logs_still_fire(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """F: gate 只控制 span——event log 照常（channel 2 不动）。"""
+        config = A2ATObservabilityConfig(event_span_enabled=False)
+        events = [make_status_event("T61", "TASK_STATE_WORKING"), make_final_event("T61")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        with caplog.at_level(logging.INFO, logger="a2at.observability"):
+            await _collect_stream(decorator, "T61", "C61")
+
+        assert "SendStreamingMessage-event" not in [s.name for s in exporter.get_finished_spans()]
+        assert any("task.status_changed" in record.getMessage() for record in caplog.records)
+
+    async def test_event_span_disabled_via_env(self, exporter: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch) -> None:
+        """F: A2AT_EVENT_SPAN_ENABLED=false（无显式 config 字段）同样生效。"""
+        monkeypatch.setenv("A2AT_EVENT_SPAN_ENABLED", "false")
+        events = [make_status_event("T62", "TASK_STATE_WORKING"), make_final_event("T62")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner)  # 内部 config 走 env 懒解析
+
+        await _collect_stream(decorator, "T62", "C62")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-event" not in names
+
+    async def test_span_filter_drops_matching(self, exporter: InMemorySpanExporter) -> None:
+        """F: filter 返回 False 的 span 不创建；entry span 照常。"""
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: not name.endswith("-event"))
+        events = [make_status_event("T63", "TASK_STATE_WORKING"), make_final_event("T63")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T63", "C63")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-event" not in names
+
+    async def test_span_filter_receives_name_and_attribute_snapshot(self, exporter: InMemorySpanExporter) -> None:
+        """F: filter 收到（span 名, 属性快照）——事件 span 至少含 kind/task_id。"""
+        seen: list[tuple[str, dict[str, Any]]] = []
+
+        def record_filter(name: str, attrs: dict[str, Any]) -> bool:
+            seen.append((name, dict(attrs)))
+            return True
+
+        config = A2ATObservabilityConfig(span_filter=record_filter)
+        events = [make_status_event("T64", "TASK_STATE_WORKING")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T64", "C64")
+
+        event_calls = [(n, a) for n, a in seen if n == "SendStreamingMessage-event"]
+        assert len(event_calls) == 1
+        assert event_calls[0][1][ATTR_STREAMING_EVENT_KIND] == "status"
+        assert event_calls[0][1][ATTR_TASK_ID] == "T64"
+
+    async def test_span_filter_exception_still_creates(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """F: filter 抛异常 → 吞掉 + WARN + 默认创建（不因 filter 挂掉而丢 span）。"""
+
+        def bad_filter(name: str, attrs: object) -> bool:
+            raise RuntimeError("filter boom")
+
+        config = A2ATObservabilityConfig(span_filter=bad_filter)
+        events = [make_status_event("T65", "TASK_STATE_WORKING"), make_final_event("T65")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        with caplog.at_level(logging.WARNING, logger="a2at.observability"):
+            await _collect_stream(decorator, "T65", "C65")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-event" in names
+        assert any("span_filter" in record.getMessage() for record in caplog.records)
+
+    async def test_span_filter_drops_entry_span(self, exporter: InMemorySpanExporter) -> None:
+        """F: entry span 也走 filter（返回 False → 不创建，业务与指标照常）。"""
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: name != "SendStreamingMessage")
+        events = [make_status_event("T66", "TASK_STATE_WORKING")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T66", "C66")  # 业务流不受影响
+
+        assert "SendStreamingMessage" not in [s.name for s in exporter.get_finished_spans()]
+
+    async def test_span_filter_drops_negotiation_span(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """F: 协商 span 走 filter；协商日志照常。"""
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: not name.endswith("-negotiation"))
+        message = FakeMessage(
+            {
+                _NEGOTIATION_T_URI: "counter-offer",
+                "negotiationContext": {"id": "N60", "round": 3, "maxRounds": 5, "performative": "ACCEPT"},
+            },
+            task_id="T67",
+            context_id="C67",
+        )
+        inner = FakeStreamingHandler(FakeExecutor(events=[message]))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        with caplog.at_level(logging.DEBUG, logger="a2at.observability"):
+            await _collect_stream(decorator, "T67", "C67")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-negotiation" not in names
+        assert any("negotiation.message" in record.getMessage() for record in caplog.records)
+
+    async def test_span_filter_drops_push_span(self, exporter: InMemorySpanExporter) -> None:
+        """F: push span 走 filter（返回 False → 不创建，推送业务照常）。"""
+        config = A2ATObservabilityConfig(
+            span_filter=lambda name, attrs: name != "SendMessage-pushNotification"
+        )
+        executor = FakeExecutor(events=[make_status_event("T68", "TASK_STATE_WORKING")])
+        inner = FakeStreamingHandler(executor)
+        sender = FakeDispatchPushSender(["https://hook-one"])
+        inner._push_sender = sender
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T68", "C68")
+        await inner._push_sender.send_notification("T68", make_status_event("T68", "TASK_STATE_WORKING"))
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendMessage-pushNotification" not in names
+        assert sender.dispatched == [("T68", "https://hook-one")]  # 推送本身不受影响
+
+    async def test_no_filter_event_spans_unchanged(self, exporter: InMemorySpanExporter) -> None:
+        """F 控制组：默认配置下 event span 数量与现行为一致（默认 = 现行为）。"""
+        events = [make_status_event("T69", "TASK_STATE_WORKING"), make_final_event("T69")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner)
+
+        await _collect_stream(decorator, "T69", "C69")
+
+        assert len([s for s in exporter.get_finished_spans() if s.name == "SendStreamingMessage-event"]) == 2

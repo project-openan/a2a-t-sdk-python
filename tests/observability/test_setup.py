@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import logging
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from opentelemetry import trace
@@ -154,7 +155,14 @@ def test_ensure_otel_configured_honors_explicit_config(monkeypatch) -> None:
         config=A2ATObservabilityConfig(endpoint="http://test:4317", protocol="http/protobuf", service_name="svc")
     )
 
-    assert captured == {"endpoint": "http://test:4317", "protocol": "http/protobuf", "service_name": "svc", "headers": None}
+    assert captured == {
+        "endpoint": "http://test:4317",
+        "protocol": "http/protobuf",
+        "service_name": "svc",
+        "headers": None,
+        "sampler": None,
+        "scope_allowlist": None,
+    }
 
 
 def test_ensure_otel_configured_without_config_keeps_env_behavior(monkeypatch) -> None:
@@ -815,3 +823,138 @@ class TestMasterSwitchAllSignals:
         monkeypatch.setattr(_otel_compat, "_ENABLED", True)
         assert trace_facade(_Facade()).run() == "ok"
         assert len(exporter.get_finished_spans()) == 1
+
+
+# --------------------------------------------------------------------------------------
+# F: data volume control — sampler 透传 + scope_allowlist（仅 SDK 自装 provider 生效）
+# --------------------------------------------------------------------------------------
+
+
+def _install_inmemory_trace_exporter(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Route ``_do_setup`` at a real SDK install with an in-memory span exporter (spans only)."""
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+    exporter = InMemorySpanExporter()
+    monkeypatch.setattr(
+        setup_module,
+        "_build_exporters",
+        lambda endpoint, protocol, headers=None: (exporter, None, None),
+    )
+    return exporter
+
+
+class TestSamplerAndScope:
+    """F: 自装 TracerProvider 的 sampler 定制与 instrumentation-scope 白名单。"""
+
+    def test_sampler_passed_to_provider(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """F: config.sampler → ``TracerProvider(sampler=...)``（OTel Sampler 原样透传）。"""
+        from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+
+        from a2a_t.observability.config import A2ATObservabilityConfig
+        from a2a_t.observability.setup import ensure_otel_configured
+
+        _install_inmemory_trace_exporter(monkeypatch)
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+
+        ensure_otel_configured(config=A2ATObservabilityConfig(sampler=ALWAYS_ON))
+
+        provider = trace.get_tracer_provider()
+        assert isinstance(provider, TracerProvider)
+        assert provider.sampler is ALWAYS_ON
+
+    def test_no_sampler_keeps_provider_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """F: sampler 未配置 → provider 走 OTel 默认采样（现行为不变）。"""
+        from a2a_t.observability.config import A2ATObservabilityConfig
+        from a2a_t.observability.setup import ensure_otel_configured
+
+        _install_inmemory_trace_exporter(monkeypatch)
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+
+        ensure_otel_configured(config=A2ATObservabilityConfig())
+
+        provider = trace.get_tracer_provider()
+        assert isinstance(provider, TracerProvider)
+        assert not hasattr(provider.sampler, "_scope_name")  # 非 scope-wrapper（现行为）
+
+    def test_scope_allowlist_filters(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """F: allowlist 外的 instrumentation scope → DROP；allowlist 内 → 透传内层 sampler。"""
+        from a2a_t.observability.config import A2ATObservabilityConfig
+        from a2a_t.observability.setup import ensure_otel_configured
+
+        exporter = _install_inmemory_trace_exporter(monkeypatch)
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+
+        ensure_otel_configured(config=A2ATObservabilityConfig(scope_allowlist=("a2at-observability",)))
+
+        with trace.get_tracer("a2at-observability").start_as_current_span("sdk-span"):
+            pass
+        with trace.get_tracer("a2a-python-sdk").start_as_current_span("third-party-span"):
+            pass
+
+        # _do_setup installs a BatchSpanProcessor: force-flush before asserting.
+        from a2a_t.observability.setup import flush
+
+        flush()
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "sdk-span" in names  # allowlist 内 → 采样
+        assert "third-party-span" not in names  # allowlist 外 → 采样掉
+
+    def test_scope_in_allowlist_passes_through_to_inner_sampler(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """F: allowlist 命中 → 决策透传内层 sampler（ALWAYS_OFF 时不采样）。"""
+        from opentelemetry.sdk.trace.sampling import ALWAYS_OFF
+
+        from a2a_t.observability.config import A2ATObservabilityConfig
+        from a2a_t.observability.setup import ensure_otel_configured
+
+        exporter = _install_inmemory_trace_exporter(monkeypatch)
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+
+        ensure_otel_configured(
+            config=A2ATObservabilityConfig(scope_allowlist=("a2at-observability",), sampler=ALWAYS_OFF)
+        )
+
+        with trace.get_tracer("a2at-observability").start_as_current_span("sdk-span"):
+            pass
+        assert not exporter.get_finished_spans()  # 透传 ALWAYS_OFF → 无 span
+
+        # allowlist 外的 scope 同样被 DROP（双重生效）
+        with trace.get_tracer("a2a-python-sdk").start_as_current_span("third-party-span"):
+            pass
+        assert not exporter.get_finished_spans()
+
+    def test_scope_allowlist_tracer_wrap_idempotent(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """F: 同一 scope 重复 get_tracer（缓存命中）不得叠包 wrapper。"""
+        from a2a_t.observability.config import A2ATObservabilityConfig
+        from a2a_t.observability.setup import ensure_otel_configured
+
+        _install_inmemory_trace_exporter(monkeypatch)
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+
+        ensure_otel_configured(config=A2ATObservabilityConfig(scope_allowlist=("a2at-observability",)))
+
+        provider: Any = trace.get_tracer_provider()
+        first = provider.get_tracer("a2at-observability")
+        second = provider.get_tracer("a2at-observability")
+        assert first is second
+        inner = getattr(first.sampler, "_inner", None)
+        assert inner is not None
+        assert not isinstance(inner, type(first.sampler))  # 未叠包
+
+    def test_user_installed_provider_never_wrapped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """F: 用户自装 provider → auto-config 跳过，绝不包 scope 过滤（文档 docstring 契约）。"""
+        from a2a_t.observability.config import A2ATObservabilityConfig
+        from a2a_t.observability.setup import ensure_otel_configured, is_otel_configured
+
+        _install_inmemory_trace_exporter(monkeypatch)
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+
+        user_tp = TracerProvider()
+        trace.set_tracer_provider(user_tp)
+
+        ensure_otel_configured(config=A2ATObservabilityConfig(scope_allowlist=("a2at-observability",)))
+
+        assert is_otel_configured() is False
+        assert trace.get_tracer_provider() is user_tp

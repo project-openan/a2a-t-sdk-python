@@ -282,6 +282,13 @@ class A2ATClientTransportDecorator:
             # negotiation + task flow one trace. Without it, entries stay roots
             # and cross-request correlation is by attributes (negotiation.id /
             # task.id, mode A).
+            #
+            # F: pre-creation span_filter gate with the request-attribute snapshot
+            # (SDK-created span only; filter errors → default create). A dropped
+            # entry span also drops the span-bound LLM stash (trace-off parity).
+            if not self._config.invoke_span_filter(name, extract_request_attributes(request, method=name)):
+                clear_llm_usage()
+                return None
             caller_context = self._extract_caller_context(context)
             if caller_context is not None:
                 span = tracer.start_span(name, kind=_otel_compat.SpanKind.CLIENT, context=caller_context)
@@ -484,22 +491,31 @@ class A2ATClientTransportDecorator:
     def _emit_negotiation_span(self, entry_span: Any, method: str, info: EventInfo, message: Any) -> None:
         """``*-negotiation`` span: PARENT of the entry span (spec 3.2 parent-vs-link)."""
         try:
+            span_name = f"{method}{_NEGOTIATION_SUFFIX}"
+            # F: attribute snapshot shared by the span_filter gate and the span write.
+            attrs: dict[str, Any] = {
+                ATTR_GEN_AI_OPERATION_NAME: method,
+                ATTR_EXTENSION_NAME: _NEGOTIATION_EXTENSION,
+            }
+            conversation_id = _safe_getattr(message, "context_id")
+            if isinstance(conversation_id, str) and conversation_id:
+                attrs[ATTR_GEN_AI_CONVERSATION_ID] = conversation_id
+            if info.task_id:
+                attrs[ATTR_TASK_ID] = info.task_id
+            for key, value in extract_negotiation_attributes(info.message_metadata or {}).items():
+                attrs[key] = value
+            # F: pre-creation span_filter gate (SDK-created span; errors → default create).
+            if not self._config.invoke_span_filter(span_name, attrs):
+                return
             tracer: Any = _otel_compat.get_tracer()
             kwargs: dict[str, Any] = {"kind": _otel_compat.SpanKind.CLIENT}
             parent_context = _context_with_span(entry_span)
             if parent_context is not None:
                 kwargs["context"] = parent_context
-            span = tracer.start_span(f"{method}{_NEGOTIATION_SUFFIX}", **kwargs)
+            span = tracer.start_span(span_name, **kwargs)
             if span is None:
                 return
-            span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, method)
-            span.set_attribute(ATTR_EXTENSION_NAME, _NEGOTIATION_EXTENSION)
-            conversation_id = _safe_getattr(message, "context_id")
-            if isinstance(conversation_id, str) and conversation_id:
-                span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, conversation_id)
-            if info.task_id:
-                span.set_attribute(ATTR_TASK_ID, info.task_id)
-            for key, value in extract_negotiation_attributes(info.message_metadata or {}).items():
+            for key, value in attrs.items():
                 span.set_attribute(key, value)
             span.end()
         except Exception:  # noqa: BLE001
@@ -521,7 +537,24 @@ class A2ATClientTransportDecorator:
         entry span must close independently of event spans)."""
         if entry_ctx is None:
             return
+        if not self._config.resolved_event_span_enabled:
+            # F: per-event span switch — event LOGS keep firing (caller logs
+            # unconditionally); entry/negotiation spans are unaffected.
+            return
         try:
+            # F: attribute snapshot shared by the span_filter gate and the span write.
+            attrs: dict[str, Any] = {
+                ATTR_STREAMING_EVENT_KIND: info.kind,
+                ATTR_GEN_AI_OPERATION_NAME: _SEND_STREAMING_MESSAGE,
+            }
+            if info.task_id:
+                attrs[ATTR_TASK_ID] = info.task_id
+            if info.task_status:
+                attrs[ATTR_TASK_STATUS] = info.task_status
+            if conversation_id:
+                attrs[ATTR_GEN_AI_CONVERSATION_ID] = conversation_id
+            if not self._config.invoke_span_filter(_EVENT_SPAN_NAME, attrs):
+                return
             tracer: Any = _otel_compat.get_tracer()
             orphan = _otel_compat.same_trace_orphan_context(entry_ctx)
             kwargs: dict[str, Any] = {
@@ -533,14 +566,8 @@ class A2ATClientTransportDecorator:
             span = tracer.start_span(_EVENT_SPAN_NAME, **kwargs)
             if span is None:
                 return
-            span.set_attribute(ATTR_STREAMING_EVENT_KIND, info.kind)
-            if info.task_id:
-                span.set_attribute(ATTR_TASK_ID, info.task_id)
-            if info.task_status:
-                span.set_attribute(ATTR_TASK_STATUS, info.task_status)
-            span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, _SEND_STREAMING_MESSAGE)
-            if conversation_id:
-                span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, conversation_id)
+            for key, value in attrs.items():
+                span.set_attribute(key, value)
             span.end()
         except Exception:  # noqa: BLE001
             logger.warning("a2at: failed to emit stream event span", exc_info=True)

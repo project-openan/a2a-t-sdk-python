@@ -892,3 +892,144 @@ def test_is_negotiation_message_rejects_plain_metadata() -> None:
 def test_negotiation_constants_values() -> None:
     assert NEGOTIATION_EXTENSION == "Negotiation-T"
     assert NEGOTIATION_SUFFIX == "-negotiation"
+
+
+# --------------------------------------------------------------------------------------
+# F: data volume control — client 侧 event span gate + span_filter（默认 = 现行为）
+# --------------------------------------------------------------------------------------
+
+
+async def _collect_client_stream(decorator: A2ATClientTransportDecorator, task_id: str, context_id: str) -> None:
+    _ = [
+        event
+        async for event in decorator.send_message_streaming(
+            make_send_request({}, task_id=task_id, context_id=context_id), context=FakeContext()
+        )
+    ]
+
+
+class TestEventSpanGate:
+    """F: client 侧同口径——只减 span 不减日志，entry/negotiation 不受影响。"""
+
+    async def test_event_span_disabled_no_client_event_spans(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        config = A2ATObservabilityConfig(event_span_enabled=False)
+        events = [
+            make_status_event("T40", "TASK_STATE_WORKING"),
+            FakeStreamResponse("artifact_update", make_artifact_event("T40")),
+            make_final_event("T40"),
+        ]
+        inner = FakeStreamingTransport(events)
+        decorator = A2ATClientTransportDecorator(inner, config=config)
+
+        with caplog.at_level(logging.INFO, logger="a2at.observability"):
+            await _collect_client_stream(decorator, "T40", "C40")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names  # entry span 存在
+        assert "SendStreamingMessage-event" not in names  # event span 不存在
+        assert any("task.status_changed" in record.getMessage() for record in caplog.records)  # 日志照常
+
+    async def test_event_span_disabled_negotiation_span_unchanged(
+        self, exporter: InMemorySpanExporter
+    ) -> None:
+        """F: gate 只影响 -event span——client 协商 span（parent）不受影响。"""
+        config = A2ATObservabilityConfig(event_span_enabled=False)
+        message = FakeMessage(
+            {
+                _NEGOTIATION_T_URI: "negotiation prompt",
+                "negotiationContext": {"id": "N40", "round": 2, "performative": "PROPOSE"},
+            },
+            task_id="T41",
+            context_id="C41",
+        )
+        inner = FakeStreamingTransport([message])
+        decorator = A2ATClientTransportDecorator(inner, config=config)
+
+        await _collect_client_stream(decorator, "T41", "C41")
+
+        names = sorted(span.name for span in exporter.get_finished_spans())
+        assert names == ["SendStreamingMessage", "SendStreamingMessage-negotiation"]
+
+    async def test_span_filter_drops_client_event_spans(self, exporter: InMemorySpanExporter) -> None:
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: not name.endswith("-event"))
+        events = [make_status_event("T42", "TASK_STATE_WORKING"), make_final_event("T42")]
+        inner = FakeStreamingTransport(events)
+        decorator = A2ATClientTransportDecorator(inner, config=config)
+
+        await _collect_client_stream(decorator, "T42", "C42")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-event" not in names
+
+    async def test_span_filter_drops_client_entry_span(
+        self, exporter: InMemorySpanExporter
+    ) -> None:
+        """F: client entry span 也走 filter；业务调用照常返回。"""
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: name != "SendMessage")
+        result = FakeMessage(metadata={}, task_id="T43", context_id="C43")
+        inner = FakeSyncTransport(result=result)
+        decorator = A2ATClientTransportDecorator(inner, config=config)
+
+        returned = await decorator.send_message(
+            make_send_request({}, task_id="T43", context_id="C43"), context=FakeContext()
+        )
+
+        assert returned is result
+        assert not exporter.get_finished_spans()
+
+    async def test_span_filter_exception_still_creates(
+        self, exporter: InMemorySpanExporter
+    ) -> None:
+        """F: filter 抛异常 → 默认创建（client 侧同口径）。"""
+
+        def bad_filter(name: str, attrs: object) -> bool:
+            raise RuntimeError("filter boom")
+
+        config = A2ATObservabilityConfig(span_filter=bad_filter)
+        events = [make_status_event("T44", "TASK_STATE_WORKING"), make_final_event("T44")]
+        inner = FakeStreamingTransport(events)
+        decorator = A2ATClientTransportDecorator(inner, config=config)
+
+        await _collect_client_stream(decorator, "T44", "C44")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-event" in names
+
+    async def test_span_filter_drops_client_negotiation_span(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """F: client 协商 span 走 filter；协商日志照常。"""
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: not name.endswith("-negotiation"))
+        message = FakeMessage(
+            {_NEGOTIATION_T_URI: "offer", "negotiationContext": {"id": "N44", "round": 1, "performative": "PROPOSE"}},
+            task_id="T45",
+            context_id="C45",
+        )
+        inner = FakeStreamingTransport([message])
+        decorator = A2ATClientTransportDecorator(inner, config=config)
+
+        with caplog.at_level(logging.DEBUG, logger="a2at.observability"):
+            await _collect_client_stream(decorator, "T45", "C45")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-negotiation" not in names
+        assert any("negotiation.message" in record.getMessage() for record in caplog.records)
+
+    async def test_no_filter_client_event_spans_unchanged(self, exporter: InMemorySpanExporter) -> None:
+        """F 控制组：默认配置下 client event span 数量与现行为一致。"""
+        events = [
+            make_status_event("T46", "TASK_STATE_WORKING"),
+            FakeStreamResponse("artifact_update", make_artifact_event("T46")),
+            make_final_event("T46"),
+        ]
+        inner = FakeStreamingTransport(events)
+        decorator = A2ATClientTransportDecorator(inner)
+
+        await _collect_client_stream(decorator, "T46", "C46")
+
+        assert len([s for s in exporter.get_finished_spans() if s.name == "SendStreamingMessage-event"]) == 3

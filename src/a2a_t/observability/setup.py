@@ -9,6 +9,11 @@ Console misconfig protection (spec E5): an OTLP endpoint configured into a proce
 missing the exporter package defaults to NoOp (NOT console stdout spam); the console
 fallback in that case requires an explicit ``A2AT_CONSOLE_EXPORTER=true`` opt-in. The
 no-endpoint dev default (console) is unchanged.
+
+Data volume control (spec F): ``sampler`` (config field → ``TracerProvider(sampler=...)``)
+and ``scope_allowlist`` (instrumentation-scope allowlist via a sampler wrapper bound per
+tracer) are honored ONLY for the provider installed by THIS module's auto-config —
+user-installed providers are never wrapped or re-sampled.
 """
 
 from __future__ import annotations
@@ -110,7 +115,9 @@ def ensure_otel_configured(config: A2ATObservabilityConfig | None = None) -> Non
     / ``otlp_headers`` fields are honored (they already carry the env fallbacks
     resolved at config construction, so an unset field keeps behaving like the
     env-only path; ``otlp_headers`` falls back to ``OTEL_EXPORTER_OTLP_HEADERS``
-    inside ``_do_setup``); ``None`` keeps the pure env behavior.
+    inside ``_do_setup``); ``None`` keeps the pure env behavior. Spec F:
+    ``sampler`` / ``scope_allowlist`` ride along the config path and apply only
+    to the provider installed HERE (user providers are never touched).
     """
     if _otel_configured or not _otel_compat.is_enabled():
         return
@@ -122,6 +129,8 @@ def ensure_otel_configured(config: A2ATObservabilityConfig | None = None) -> Non
         protocol=config.protocol,
         service_name=config.service_name,
         headers=config.otlp_headers,
+        sampler=config.sampler,
+        scope_allowlist=config.scope_allowlist,
     )
 
 
@@ -179,6 +188,8 @@ def _do_setup(
     service_name: str | None = None,
     protocol: str | None = None,
     headers: Mapping[str, str] | None = None,
+    sampler: Any | None = None,
+    scope_allowlist: tuple[str, ...] | None = None,
 ) -> None:
     global _otel_configured
     if not _otel_compat.otel_installed:
@@ -209,8 +220,13 @@ def _do_setup(
 
         # Step 3: Providers (per-signal) — each install lands in the registry so
         # flush()/shutdown() manage exactly what WE installed (spec E3).
+        # Spec F: the optional sampler / instrumentation-scope allowlist applies
+        # ONLY to this SDK-installed provider (user providers: untouched).
         if span_exporter is not None and _otel_compat.is_trace_enabled():
-            tp = TracerProvider(resource=resource)
+            if scope_allowlist:
+                tp: Any = _build_scope_allowlist_provider(resource, sampler, tuple(scope_allowlist))
+            else:
+                tp = TracerProvider(sampler=sampler, resource=resource)
             tp.add_span_processor(_build_span_processor(span_exporter))
             trace_api.set_tracer_provider(tp)
             _INSTALLED_PROVIDERS.append(tp)
@@ -331,6 +347,91 @@ def _build_span_processor(exporter: Any) -> Any:
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
     return BatchSpanProcessor(exporter)
+
+
+def _build_scope_allowlist_provider(
+    resource: Any, sampler: Any | None, scope_allowlist: tuple[str, ...]
+) -> Any:
+    """Spec F: TracerProvider whose per-scope tracers carry a scope-checking sampler.
+
+    ``scope_allowlist`` filters by instrumentation scope name: scopes NOT in the
+    allowlist (third-party instrumentations routing spans through this provider)
+    get ``DROP`` for every span they start; allowlisted scopes pass through to
+    the inner sampler (``sampler`` or the OTel default). Effective ONLY for
+    providers installed by this module's auto-config — user-installed providers
+    are never wrapped.
+
+    OTel's ``should_sample`` does not receive the instrumentation scope, so the
+    wrapper is a Sampler bound to the scope name at ``get_tracer`` time
+    (``Tracer.start_span`` calls ``self.sampler``): the provider subclass hands
+    every tracer a per-scope wrapper once (memoized tracers make it idempotent).
+    An empty ``scope_allowlist`` is treated as unset (callers must not pass it).
+    """
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.sampling import Decision, SamplingResult
+
+    class _ScopeAllowlistSampler:
+        """Sampler wrapper: scope outside the allowlist → DROP, else delegate inner."""
+
+        def __init__(self, allowlist: tuple[str, ...], scope_name: str, inner: Any) -> None:
+            self._allowlist = allowlist
+            self._scope_name = scope_name
+            self._inner = inner
+            self._drop: Any = SamplingResult(Decision.DROP)
+
+        def should_sample(
+            self,
+            parent_context: Any,
+            trace_id: int,
+            name: str,
+            kind: Any = None,
+            attributes: Any = None,
+            links: Any = None,
+            trace_state: Any = None,
+        ) -> Any:
+            if self._scope_name not in self._allowlist:
+                return self._drop
+            return self._inner.should_sample(
+                parent_context,
+                trace_id,
+                name,
+                kind=kind,
+                attributes=attributes,
+                links=links,
+                trace_state=trace_state,
+            )
+
+        def get_description(self) -> str:
+            return f"A2ATScopeAllowlist{self._allowlist!r}({self._inner.get_description()})"
+
+    class _ScopeAllowlistTracerProvider(TracerProvider):
+        def __init__(self, *args: Any, scope_allowlist: tuple[str, ...] = (), **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self._a2at_scope_allowlist = tuple(scope_allowlist)
+
+        def get_tracer(
+            self,
+            instrumenting_module_name: str,
+            instrumenting_library_version: str | None = None,
+            schema_url: str | None = None,
+            attributes: Any = None,
+        ) -> Any:
+            tracer: Any = super().get_tracer(
+                instrumenting_module_name, instrumenting_library_version, schema_url, attributes
+            )
+            try:
+                inner = getattr(tracer, "sampler", None)
+                if inner is None or isinstance(inner, _ScopeAllowlistSampler):
+                    # NoOp tracers carry no sampler; memoized tracers wrap once.
+                    return tracer
+                tracer.sampler = _ScopeAllowlistSampler(
+                    self._a2at_scope_allowlist, instrumenting_module_name, inner
+                )
+            except Exception:  # noqa: BLE001 - scope filtering must never break tracer access
+                logger.warning("a2at: scope allowlist sampler wrap failed", exc_info=True)
+            return tracer
+
+    return _ScopeAllowlistTracerProvider(sampler=sampler, resource=resource, scope_allowlist=scope_allowlist)
 
 
 def _setup_meter_provider(resource: Any, exporter: Any) -> Any:

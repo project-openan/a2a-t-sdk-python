@@ -180,3 +180,56 @@ class TestA2atClientCall:
         assert headers == {}
         data = _meter_reader.get_metrics_data()
         assert data is None
+
+    # ----------------------------------------------------------------------------------
+    # F: data volume control — span_filter（创建点过滤；异常吞掉 + WARN + 默认创建）
+    # ----------------------------------------------------------------------------------
+
+    def test_span_filter_drops_client_call_span(self, exporter, _meter_reader):
+        from a2a_t.observability.config import A2ATObservabilityConfig
+
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: name != "SendMessage")
+        headers: dict[str, str] = {}
+        with a2at_client_call("SendMessage", headers=headers, config=config) as call:
+            assert call.span is None
+        assert "traceparent" not in headers  # span 未创建 → 无注入
+        assert not exporter.get_finished_spans()
+
+    def test_span_filter_sees_operation_and_attribute_snapshot(self, exporter):
+        from a2a_t.observability.config import A2ATObservabilityConfig
+
+        seen: list[tuple[str, dict]] = []
+
+        def keep(name, attrs):
+            seen.append((name, dict(attrs)))
+            return True
+
+        config = A2ATObservabilityConfig(span_filter=keep)
+        with a2at_client_call("SendMessage", task_id="T2", context_id="C2", config=config):
+            pass
+        name, attrs = seen[-1]
+        assert name == "SendMessage"
+        assert attrs["gen_ai.operation.name"] == "SendMessage"
+        assert attrs["gen_ai.agent.a2a.task_id"] == "T2"
+
+    def test_span_filter_exception_still_creates(self, exporter, caplog):
+        import logging as _logging
+
+        from a2a_t.observability.config import A2ATObservabilityConfig
+
+        def bad_filter(name, attrs):
+            raise RuntimeError("filter boom")
+
+        config = A2ATObservabilityConfig(span_filter=bad_filter)
+        with caplog.at_level(_logging.WARNING, logger="a2at.observability"):
+            with a2at_client_call("SendMessage", config=config) as call:
+                assert call.span is not None
+        assert exporter.get_finished_spans()
+
+    def test_span_filter_off_behavior_unchanged(self, exporter):
+        """F 控制组：未配置 filter → 现行为（span + traceparent 注入）。"""
+        headers: dict[str, str] = {}
+        with a2at_client_call("SendMessage", headers=headers) as call:
+            assert call.span is not None
+        assert "traceparent" in headers
+        assert exporter.get_finished_spans()

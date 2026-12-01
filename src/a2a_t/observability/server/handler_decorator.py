@@ -267,26 +267,45 @@ def _end_span_quietly(span: Any) -> None:
         logger.warning("a2at: failed to end span", exc_info=True)
 
 
+def _negotiation_span_attributes(
+    operation_name: str,
+    conversation_id: str | None,
+    info: EventInfo,
+) -> dict[str, Any]:
+    """Attribute snapshot for ``*-negotiation`` spans (F: span_filter + span write share it)."""
+    attrs: dict[str, Any] = {
+        ATTR_GEN_AI_OPERATION_NAME: operation_name,
+        ATTR_EXTENSION_NAME: NEGOTIATION_EXTENSION,
+    }
+    if conversation_id:
+        attrs[ATTR_GEN_AI_CONVERSATION_ID] = conversation_id
+    if info.task_id:
+        attrs[ATTR_TASK_ID] = info.task_id
+    for key, value in extract_negotiation_attributes(info.message_metadata or {}).items():
+        attrs[key] = value
+    return attrs
+
+
 def _emit_negotiation_span(
     operation_name: str,
     kind: Any,
     context: Any,
     conversation_id: str | None,
     info: EventInfo,
+    config: A2ATObservabilityConfig,
 ) -> None:
     """``*-negotiation`` span (v3 addendum): instant marker, PARENT via ``context``."""
     try:
+        span_name = f"{operation_name}{NEGOTIATION_SUFFIX}"
+        attrs = _negotiation_span_attributes(operation_name, conversation_id, info)
+        # F: pre-creation span_filter gate (SDK-created span; errors → default create).
+        if not config.invoke_span_filter(span_name, attrs):
+            return
         tracer: Any = _otel_compat.get_tracer()
-        span = tracer.start_span(f"{operation_name}{NEGOTIATION_SUFFIX}", kind=kind, context=context)
+        span = tracer.start_span(span_name, kind=kind, context=context)
         if span is None:
             return
-        span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, operation_name)
-        span.set_attribute(ATTR_EXTENSION_NAME, NEGOTIATION_EXTENSION)
-        if conversation_id:
-            span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, conversation_id)
-        if info.task_id:
-            span.set_attribute(ATTR_TASK_ID, info.task_id)
-        for key, value in extract_negotiation_attributes(info.message_metadata or {}).items():
+        for key, value in attrs.items():
             span.set_attribute(key, value)
         span.end()
     except Exception:  # noqa: BLE001
@@ -353,11 +372,28 @@ class _ObservabilityEventQueue:
         self._log_event_info(info)
 
     def _start_event_span(self, info: EventInfo) -> Any | None:
+        if not self._config.resolved_event_span_enabled:
+            # F: per-event span switch — event LOGS and entry/negotiation/push spans stay on.
+            return None
         if self._record.operation_name != _SEND_STREAMING_MESSAGE:
             # Sync SendMessage also routes through a queue (DefaultRequestHandler):
             # only the streaming operation gets per-event spans (no phantom spans).
             return None
         if not self._span_active():
+            return None
+        # F: attribute snapshot shared by the span_filter gate and the span write.
+        attrs: dict[str, Any] = {
+            ATTR_STREAMING_EVENT_KIND: info.kind,
+            ATTR_GEN_AI_OPERATION_NAME: _SEND_STREAMING_MESSAGE,
+        }
+        if info.task_id:
+            attrs[ATTR_TASK_ID] = info.task_id
+        if info.task_status:
+            attrs[ATTR_TASK_STATUS] = info.task_status
+        if self._record.conversation_id:
+            attrs[ATTR_GEN_AI_CONVERSATION_ID] = self._record.conversation_id
+        if not self._config.invoke_span_filter(_EVENT_SPAN_NAME, attrs):
+            # F: user filter dropped this span — business flow and event logs unaffected.
             return None
         try:
             tracer: Any = _otel_compat.get_tracer()
@@ -374,14 +410,8 @@ class _ObservabilityEventQueue:
             span = tracer.start_span(_EVENT_SPAN_NAME, **kwargs)
             if span is None:
                 return None
-            span.set_attribute(ATTR_STREAMING_EVENT_KIND, info.kind)
-            if info.task_id:
-                span.set_attribute(ATTR_TASK_ID, info.task_id)
-            if info.task_status:
-                span.set_attribute(ATTR_TASK_STATUS, info.task_status)
-            span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, _SEND_STREAMING_MESSAGE)
-            if self._record.conversation_id:
-                span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, self._record.conversation_id)
+            for key, value in attrs.items():
+                span.set_attribute(key, value)
             return span
         except Exception:
             logger.warning("a2at: failed to start stream event span", exc_info=True)
@@ -417,6 +447,7 @@ class _ObservabilityEventQueue:
             self._record.otel_context,
             self._record.conversation_id,
             info,
+            self._config,
         )
 
     def _log_negotiation(self, info: EventInfo) -> None:
@@ -633,6 +664,20 @@ class A2ATPushSenderDecorator:
         if not _otel_compat.is_trace_enabled() or not self._config.trace_enabled:
             return None
         try:
+            # F: attribute snapshot shared by the span_filter gate and the span write.
+            attrs: dict[str, Any] = {
+                ATTR_TASK_ID: task_id,
+                ATTR_STREAMING_EVENT_KIND: info.kind,
+            }
+            if isinstance(url, str) and url:
+                attrs[ATTR_PUSH_NOTIFICATION_URL] = url
+            if push_info is not None:
+                config_id = _safe_getattr(push_info, "id")
+                if isinstance(config_id, str) and config_id:
+                    attrs[ATTR_A2A_CONFIG_ID] = config_id
+            if not self._config.invoke_span_filter(_PUSH_SPAN_NAME, attrs):
+                # F: user filter dropped this push span — the push itself still fires.
+                return None
             record = _lookup_task_span_context(task_id)
             tracer: Any = _otel_compat.get_tracer()
             kwargs: dict[str, Any] = {"kind": _otel_compat.SpanKind.CLIENT}
@@ -642,14 +687,8 @@ class A2ATPushSenderDecorator:
             span = tracer.start_span(_PUSH_SPAN_NAME, **kwargs)
             if span is None:
                 return None
-            span.set_attribute(ATTR_TASK_ID, task_id)
-            span.set_attribute(ATTR_STREAMING_EVENT_KIND, info.kind)
-            if isinstance(url, str) and url:
-                span.set_attribute(ATTR_PUSH_NOTIFICATION_URL, url)
-            if push_info is not None:
-                config_id = _safe_getattr(push_info, "id")
-                if isinstance(config_id, str) and config_id:
-                    span.set_attribute(ATTR_A2A_CONFIG_ID, config_id)
+            for key, value in attrs.items():
+                span.set_attribute(key, value)
             return span
         except Exception:  # noqa: BLE001
             logger.warning("a2at: failed to start push notification span", exc_info=True)
@@ -783,6 +822,10 @@ class A2ATRequestHandlerDecorator:
             # Spec §8.1: trace off → no span; metrics/logs stay active.
             return None
         try:
+            # F: pre-creation span_filter gate with the request-attribute snapshot
+            # (SDK-created span only; filter errors → default create).
+            if not self._config.invoke_span_filter(name, extract_request_attributes(params, method=name)):
+                return None
             tracer: Any = _otel_compat.get_tracer()
             kwargs: dict[str, Any] = {"kind": _otel_compat.SpanKind.SERVER}
             parent_context = self._extract_parent_context(context)
@@ -972,6 +1015,7 @@ class A2ATRequestHandlerDecorator:
                         _context_with_span(span),
                         conversation_id,
                         info,
+                        self._config,
                     )
                 return
             if span is None:

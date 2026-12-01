@@ -23,6 +23,16 @@ They stay None-sentinels with lazily-resolved
 ``resolved_*`` properties so env changes remain monkeypatch-friendly after
 construction. The ``invoke_*`` methods keep the v2 guarded-invocation surface,
 now backed by the configured regexes.
+
+Data volume control (spec F), all opt-in / default = current behavior:
+``event_span_enabled`` (env A2AT_EVENT_SPAN_ENABLED, default true — gates ONLY
+per-event spans; entry/negotiation/push spans and event logs stay on),
+``span_filter`` (creation-time ``Callable[[str, Mapping[str, Any]], bool]``
+gate over SDK-created spans: False = skip the span; filter errors are
+swallowed with a WARN and default to creating the span), ``scope_allowlist``
+(instrumentation-scope allowlist, effective only for the SDK auto-installed
+TracerProvider via a sampler wrapper) and ``sampler`` (pass-through OTel
+Sampler for the SDK auto-installed provider).
 """
 
 from __future__ import annotations
@@ -76,6 +86,12 @@ class A2ATObservabilityConfig:
     parent_context_provider: Callable[[Any], Any] | None = None
     payload_redactor: Callable[[str], str] | None = None
 
+    # Data volume control (spec F) — all opt-in, default = current behavior.
+    event_span_enabled: bool | None = None
+    span_filter: Callable[[str, Mapping[str, Any]], bool] | None = None
+    scope_allowlist: tuple[str, ...] | None = None
+    sampler: Any | None = None
+
     def __post_init__(self) -> None:
         if self.enabled is None:
             self.enabled = _env_bool("A2AT_OBSERVABILITY_ENABLED", True)
@@ -118,6 +134,34 @@ class A2ATObservabilityConfig:
             return int(os.getenv("A2AT_LOGS_PAYLOAD_MAX_LENGTH", "4096"))
         except ValueError:
             return 4096
+
+    @property
+    def resolved_event_span_enabled(self) -> bool:
+        """F: per-event span switch (env A2AT_EVENT_SPAN_ENABLED, default true).
+
+        Gates ONLY per-event spans (``*-event``); entry/negotiation/push spans
+        and event logs are unaffected.
+        """
+        if self.event_span_enabled is not None:
+            return self.event_span_enabled
+        return _env_bool("A2AT_EVENT_SPAN_ENABLED", True)
+
+    def invoke_span_filter(self, span_name: str, attributes: Mapping[str, Any]) -> bool:
+        """F: creation-time gate over SDK-created spans; False = skip the span.
+
+        Called BEFORE ``start_span`` with the span name and a snapshot of the
+        attributes collected so far (a defensive copy — later mutation of the
+        caller's mapping never reaches the filter). Third-party spans are never
+        routed here. A raising filter is swallowed with a WARN and defaults to
+        CREATING the span: a broken filter must never silently drop telemetry.
+        """
+        if self.span_filter is None:
+            return True
+        try:
+            return bool(self.span_filter(span_name, dict(attributes)))
+        except Exception:  # noqa: BLE001 - a broken filter never drops spans
+            logger.warning("a2at: span_filter raised for %s; span created by default", span_name, exc_info=True)
+            return True
 
     def _invoke(self, name: str, provider: Callable[..., Any] | None, view: Mapping[str, Any]) -> Any:
         if provider is None:
