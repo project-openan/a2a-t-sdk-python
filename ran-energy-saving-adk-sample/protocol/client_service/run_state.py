@@ -1,6 +1,6 @@
 """Client application service: conversations, runs and negotiation audit.
 
-The Web UI, the CLI and the A2A gateway are inbound adapters over one application service. The
+The Web UI and the CLI are inbound adapters over one application service. The
 service owns the run lifecycle, conversation memory and persistence; it never depends on Starlette.
 
 This module started as the Web UI's ``RunState``/``RunManager`` pair. It now also:
@@ -163,7 +163,7 @@ class RunState:
         finished_at: monotonic time the terminal frame was broadcast, when it is known.
         conversation_id: client conversation owning this run.
         trace_id: Stable vendor-facing trace id; a retry can inherit it from the blocked run.
-        external_conversation_id: caller-side conversation id (for example Gemini Enterprise).
+        external_conversation_id: caller-side conversation id (for example a direct API caller).
         user_id: caller identity.
         idempotency_key: optional caller key preventing a duplicate run.
         conversation_context: rendered recent turns injected into prompts.
@@ -1093,7 +1093,7 @@ class RunState:
     def _note_downstream(self, detail: Mapping[str, object] | None) -> None:
         """Remember the downstream Task identity the server reports for this run.
 
-        An inbound gateway may forward one request to another A2A server. That far-side
+        A run may forward one request to another A2A server. That far-side
         Task/context is a different hop from the one this run owns, so it is recorded next to
         ``result.task_id``/``context_id`` instead of replacing them.
         """

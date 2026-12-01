@@ -801,8 +801,8 @@ class ClientRuntime:
                 set_request = getattr(self.provider, "set_user_request", None)
                 if callable(set_request):
                     set_request(request_text)
-                # The client decision basis belongs to the task, not the shared provider: the
-                # inbound gateway reuses one provider across concurrent requests.
+                # The client decision basis belongs to the task, not the shared provider:
+                # concurrent runs reuse one provider instance.
                 set_basis = getattr(self.provider, "set_decision_basis", None)
                 if callable(set_basis):
                     set_basis(decision_basis)

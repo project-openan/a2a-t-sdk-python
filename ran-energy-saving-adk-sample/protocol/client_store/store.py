@@ -7,8 +7,8 @@ The client and the RAN server are two systems with two databases:
   (this module).
 
 The client database is deliberately small and queryable: full transcripts and trace spans stay in
-the ``runs/<runId>/`` files, while this store keeps the rows the Web UI, the A2A gateway and a
-production console need to list, resume-by-inspection and audit a run.
+the ``runs/<runId>/`` files, while this store keeps the rows the Web UI and a production console
+need to list, resume-by-inspection and audit a run.
 
 The implementation uses the standard library only (WAL + busy timeout + one connection per
 operation), matching :class:`protocol.sqlite_task_store.SqliteTaskStore`. Persistence failures are
@@ -1132,8 +1132,8 @@ class SqliteClientStore:
     def _mark_running_interrupted(self) -> int:
         """Mark runs whose owning process is gone as ``interrupted``.
 
-        A live second client process (for example the Web UI while the A2A gateway is running) owns
-        its own runs; checking the recorded PID keeps its active runs untouched.
+        A live second client process (for example two UI processes) owns its own runs; checking
+        the recorded PID keeps its active runs untouched.
         """
         stamp = now_iso()
         with self._connection() as connection:

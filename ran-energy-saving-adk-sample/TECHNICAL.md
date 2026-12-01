@@ -9,12 +9,68 @@ the OSS proxy, MIE approval and the internal observation/review consoles.
 | Process | Module | Default port | Role |
 |---|---|---:|---|
 | Web UI | `demo.web.serve` | 8080 | presentation + `/tester` + `/status` |
-| Inbound gateway | `protocol.client_gateway` | 8001 | A2A caller (Gemini Enterprise) → client runs |
 | Local RAN server | `protocol.server_app` | 8000 | reference server for pre-lab runs |
-| Callback receiver | inside UI/gateway | 9000 / 9001 | NMS push notifications |
+| Callback receiver | inside UI | 9000 | NMS push notifications |
 
-A real-NMS deployment is `UI (+ optional gateway) → vendor NMS`. The gateway is a separate
-inbound surface; it does not proxy the Web UI.
+A real-NMS deployment is `UI → vendor NMS`. The UI process is the only long-lived client
+process; the local reference server is optional and only used for pre-lab runs.
+
+```mermaid
+flowchart LR
+    operator(["Engineer"])
+
+    subgraph UI["Web UI process — demo.web.serve :8080"]
+        presentation["Presentation / Run Explorer"]
+        tester["/tester acceptance console"]
+        status["/status (read-only)"]
+        receiver["Webhook receiver :9000"]
+        runtime["Client run (RunManager)<br/>intent agent → SDK slot extraction → Task-T<br/>client decision agent → negotiation replies"]
+        store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
+        presentation --> runtime
+        tester --> runtime
+        status -.->|"reads"| store
+        receiver --> runtime
+        runtime --> store
+    end
+
+    subgraph NMS["Vendor NMS"]
+        nms_a2a["A2A endpoint<br/>A2AT_SAMPLE_NMS_*"]
+        nms_token["Token endpoint"]
+    end
+
+    subgraph REF["Local RAN reference server — protocol.server_app :8000 (optional)"]
+        ref_a2a["A2A-T + standard A2A"]
+        ref_store[("runs/task-status.sqlite3")]
+        ref_a2a --> ref_store
+    end
+
+    langfuse["Langfuse (optional OTLP)"]
+
+    operator --> presentation
+    runtime -->|"A2A-T: Task-T + Negotiation-T"| nms_a2a
+    runtime -->|"standard A2A: message + INPUT_REQUIRED"| nms_a2a
+    runtime -->|"A2A-T or standard A2A"| ref_a2a
+    runtime -.->|"obtain token"| nms_token
+    nms_a2a -.->|"webhook push by taskId / contextId"| receiver
+    runtime -.->|"spans / metrics, best effort"| langfuse
+```
+
+How to read the diagram:
+
+- A run is created in the UI and executes the decision chain in the same process: the intent
+  agent, the SDK slot extraction/validation, the client decision agent and the deterministic
+  protocol rules.
+- The client talks to the vendor NMS with **either** A2A-T (Task-T + Negotiation-T) **or**
+  standard A2A (message + `TASK_STATE_INPUT_REQUIRED` continuation). The protocol is selected per
+  run; `--protocol both` exposes both forms on the same agent.
+- A real run receives updates through the UI webhook receiver. Pushes are attributed by
+  task/context id and never delivered to "the only run".
+- Without `--nms` the client talks to the local reference server instead; that server serves both
+  the A2A-T extension and standard A2A.
+- `runs/client-state.sqlite3` is the client source of truth (runs, negotiation events, workflow
+  roots, ADK sessions); `runs/<runId>/wire.jsonl` keeps the raw exchange of each run;
+  `runs/task-status.sqlite3` belongs to the local reference server.
+- Trace, Langfuse and metrics export is best-effort and never changes a protocol result.
 
 ## 2. Protocol paths
 
@@ -46,10 +102,6 @@ There is no offline or scripted decision provider in the product. Unit tests use
 - `runId`, `conversationId`, task/context ids and `traceparent` travel end to end.
 - Webhook pushes are attributed by task/context id; a push carrying an unknown identity is never
   delivered to "the only run".
-- The inbound gateway maps every message to one new Task; the caller identity comes from the
-  authenticated A2A call context.
-- The gateway card advertises the configured public URL and, when a token is configured, the
-  bearer security scheme.
 
 ## 5. Long-running Tasks
 
@@ -64,7 +116,6 @@ and report presence are compared.
 |---|---|
 | `runs/client-state.sqlite3` | conversations, turns, runs, negotiation events, workflow roots, ADK sessions |
 | `runs/task-status.sqlite3` | local server Tasks |
-| `runs/gateway-task-status.sqlite3` | inbound gateway Tasks |
 | `runs/<runId>/wire.jsonl` | raw NMS exchange |
 | `runs/<runId>/server-trace.jsonl` | local server spans |
 
@@ -77,17 +128,7 @@ and report presence are compared.
 - Langfuse OTLP export is optional and best-effort; without keys it is a no-op.
 - Trace, Langfuse and metrics failures never change a protocol result.
 
-## 8. Gateway contract
-
-- Input: a plain A2A message with at least one non-empty text part. Empty text is rejected.
-- One message = one inbound Task = one client run; same-Task follow-ups are not supported.
-- Downstream protocol: `a2a-t` (default) or `a2a`, configured by
-  `A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL`.
-- Callback receiver: `A2AT_SAMPLE_GATEWAY_WEBHOOK_PORT`, separate from the UI receiver.
-- Public URL: `A2AT_SAMPLE_GATEWAY_PUBLIC_URL`; TLS is terminated by the customer reverse proxy.
-- Auth: `A2AT_SAMPLE_AUTH_TOKEN`; the card declares the bearer scheme when it is set.
-
-## 9. Testing
+## 8. Testing
 
 - Unit tests: `pytest tests -q` with the test-only model/SDK doubles.
 - Acceptance: `/tester` against the real NMS, plus the eight business scenarios.

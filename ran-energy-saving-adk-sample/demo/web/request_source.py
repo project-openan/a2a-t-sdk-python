@@ -20,7 +20,6 @@ SOURCE_CHANNELS: Final[dict[str, str]] = {
     "presentation": "presentation-page",
     "explorer": "explorer-page",
     "tester": "tester-console",
-    "gateway": "a2a-gateway",
     "cli": "cli",
     "api": "http-api",
 }

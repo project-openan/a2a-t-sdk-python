@@ -5,8 +5,7 @@
 
 ## 第一次运行前
 
-1. 复制 `env.example` 为 `.env`：填写模型端点、`A2AT_SAMPLE_NMS_*`、回调公网 URL，以及使用
-   gateway 时的 gateway 公网 URL。
+1. 复制 `env.example` 为 `.env`：填写模型端点、`A2AT_SAMPLE_NMS_*` 与回调公网 URL。
 2. 保持 `A2AT_SAMPLE_LONG_TASK_TRACKING=1`；真机 Task 经常超过同步观察窗口。
 3. 干净重启：先 `python run_demo.py --stop`，再按目标模式启动。不要复用另一套配置启动的进程。
 
@@ -21,7 +20,6 @@
 
 | 症状 | 排查 |
 |---|---|
-| UI 起来了，gateway 没起来 | gateway 公网 URL 与 `--gateway-port` 是否可用 |
 | 收不到网管推送 | `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL`、防火墙/NAT、接收端口 |
 | run 在网管 Task 之前结束 | 长任务跟踪与轮询配额 |
 | Task-T 抽取被拦截 | 运维原文、`slot.*` 错误码、模型端点 |

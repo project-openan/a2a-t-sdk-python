@@ -21,7 +21,6 @@ from dotenv import dotenv_values
 
 from shared.run_constants import (
     LANGUAGE_ZH,
-    PROTOCOL_A2A_NAME,
     PROTOCOL_A2A_T,
     SERVER_PROTOCOL_MODES,
     SUPPORTED_LANGUAGES,
@@ -148,13 +147,6 @@ CLIENT_MEMORY_TURNS_ENV_KEY = "A2AT_SAMPLE_CLIENT_MEMORY_TURNS"
 ADK_SESSION_RETENTION_DAYS_ENV_KEY = "A2AT_SAMPLE_ADK_SESSION_RETENTION_DAYS"
 #: Lowest guaranteed throughput (Mbps) the client accepts without a human. Unset means no floor.
 CLIENT_MIN_THROUGHPUT_ENV_KEY = "A2AT_SAMPLE_CLIENT_MIN_THROUGHPUT_MBPS"
-GATEWAY_HOST_ENV_KEY = "A2AT_SAMPLE_GATEWAY_HOST"
-GATEWAY_PORT_ENV_KEY = "A2AT_SAMPLE_GATEWAY_PORT"
-GATEWAY_SCENARIO_ENV_KEY = "A2AT_SAMPLE_GATEWAY_SCENARIO"
-GATEWAY_TASK_DB_ENV_KEY = "A2AT_SAMPLE_GATEWAY_TASK_DB"
-GATEWAY_PUBLIC_URL_ENV_KEY = "A2AT_SAMPLE_GATEWAY_PUBLIC_URL"
-GATEWAY_WEBHOOK_PORT_ENV_KEY = "A2AT_SAMPLE_GATEWAY_WEBHOOK_PORT"
-GATEWAY_DOWNSTREAM_PROTOCOL_ENV_KEY = "A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL"
 AUTH_TOKEN_ENV_KEY = "A2AT_SAMPLE_AUTH_TOKEN"
 SERVER_AUTH_TOKEN_ENV_KEY = "A2AT_SAMPLE_SERVER_AUTH_TOKEN"
 #: Server-side protocol mode (``a2a-t`` / ``a2a`` / ``both``). The launcher also writes it into the
@@ -287,10 +279,6 @@ DEFAULT_CLIENT_MEMORY_TURNS = 6
 
 #: Days the client keeps a decision-agent session as an audit record before the sweep removes it.
 DEFAULT_ADK_SESSION_RETENTION_DAYS = 7
-
-#: A2A gateway defaults (the client agent's inbound A2A surface).
-DEFAULT_GATEWAY_PORT = 8001
-DEFAULT_GATEWAY_SCENARIO = "information"
 
 #: Vendor NMS defaults. The A2A stream sends heartbeat comments every 15 s; the client treats a
 #: two-minute window without a ``data:`` frame as idle and switches to task polling. The vendor
@@ -453,20 +441,6 @@ def _env_int(values: dict[str, str | None], key: str, default: int) -> int:
         return int(raw_value)
     except ValueError as exc:
         raise ValueError(f"Invalid integer value for {key}: {raw_value}") from exc
-
-
-def _optional_port(values: dict[str, str | None], key: str) -> int | None:
-    """Resolve one optional TCP port; an empty value means unset."""
-    raw_value = _env_value(values, key, "").strip()
-    if not raw_value:
-        return None
-    try:
-        port = int(raw_value)
-    except ValueError as exc:
-        raise ValueError(f"Invalid integer value for {key}: {raw_value}") from exc
-    if not 0 <= port <= 65535:
-        raise ValueError(f"Invalid port for {key}: {raw_value}")
-    return port
 
 
 def _env_float(values: dict[str, str | None], key: str, default: float) -> float:
@@ -640,15 +614,10 @@ class SampleConfig:
             the sweep removes it.
         client_min_throughput_mbps: Lowest guaranteed throughput the client accepts without a
             human; ``None`` means no floor.
-        gateway_host: bind host of the optional inbound A2A gateway.
-        gateway_port: bind port of the optional inbound A2A gateway.
-        gateway_scenario: scenario used for an inbound gateway request.
         runs_dir: directory of run transcripts, NMS wire logs and the UI history.
         pure_hop: hop of a standard A2A request (``direct`` local RAN Agent / ``nms`` vendor direct).
-        gateway_task_db_path: Absolute SQLite path of the inbound gateway Task store and its push
-            notification registrations; ``None`` keeps both in memory.
-        auth_token: bearer token required by the Web UI API and the inbound gateway; empty keeps
-            both open (loopback-only deployments).
+        auth_token: bearer token required by the Web UI API; empty keeps it open
+            (loopback-only deployments).
         server_auth_token: bearer token the client presents to the A2A server and the server
             requires on every route except its AgentCard and health endpoints; empty keeps the
             server open (loopback-only deployments).
@@ -744,16 +713,9 @@ class SampleConfig:
     client_memory_turns: int = DEFAULT_CLIENT_MEMORY_TURNS
     adk_session_retention_days: int = DEFAULT_ADK_SESSION_RETENTION_DAYS
     client_min_throughput_mbps: float | None = None
-    gateway_host: str = DEFAULT_HOST
-    gateway_port: int = DEFAULT_GATEWAY_PORT
-    gateway_scenario: str = DEFAULT_GATEWAY_SCENARIO
-    gateway_public_url: str = ""
-    gateway_webhook_port: int | None = None
-    gateway_downstream_protocol: str = PROTOCOL_A2A_T
     runs_dir: str = str(DEFAULT_RUNS_DIR)
     pure_hop: str = DEFAULT_PURE_HOP
     pure_message_mode: str = DEFAULT_PURE_MESSAGE_MODE
-    gateway_task_db_path: str | None = None
     auth_token: str = ""
     server_auth_token: str = ""
     protocol_mode: str = PROTOCOL_A2A_T
@@ -929,19 +891,6 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         if missing:
             raise ValueError(f"NMS discovery requires {', '.join(missing)}; set them in the .env used by the run")
 
-
-    # The scenario catalog is supplied by the composition root, so config only carries the name:
-    # validating it against the demo scenarios here would couple configuration to demo assets.
-    gateway_scenario = _env_value(values, GATEWAY_SCENARIO_ENV_KEY, DEFAULT_GATEWAY_SCENARIO)
-    gateway_downstream_protocol = _env_value(
-        values, GATEWAY_DOWNSTREAM_PROTOCOL_ENV_KEY, PROTOCOL_A2A_T
-    )
-    if gateway_downstream_protocol not in (PROTOCOL_A2A_T, PROTOCOL_A2A_NAME):
-        raise ValueError(
-            f"Unsupported {GATEWAY_DOWNSTREAM_PROTOCOL_ENV_KEY}: {gateway_downstream_protocol}; "
-            f"expected one of {(PROTOCOL_A2A_T, PROTOCOL_A2A_NAME)}"
-        )
-
     adk_model_name = _env_value(values, ADK_MODEL_NAME_ENV_KEY, DEFAULT_ADK_MODEL_NAME)
     adk_model_api_base = _env_value(values, ADK_MODEL_API_BASE_ENV_KEY, DEFAULT_ADK_MODEL_API_BASE)
     adk_model_api_key = _env_value(values, ADK_MODEL_API_KEY_ENV_KEY, DEFAULT_ADK_MODEL_API_KEY)
@@ -1009,16 +958,9 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
             values, ADK_SESSION_RETENTION_DAYS_ENV_KEY, DEFAULT_ADK_SESSION_RETENTION_DAYS
         ),
         client_min_throughput_mbps=_optional_positive_float(values, CLIENT_MIN_THROUGHPUT_ENV_KEY),
-        gateway_host=_env_value(values, GATEWAY_HOST_ENV_KEY, DEFAULT_HOST),
-        gateway_port=_env_int(values, GATEWAY_PORT_ENV_KEY, DEFAULT_GATEWAY_PORT),
-        gateway_scenario=gateway_scenario,
-        gateway_public_url=_env_value(values, GATEWAY_PUBLIC_URL_ENV_KEY, "").strip().rstrip("/"),
-        gateway_webhook_port=_optional_port(values, GATEWAY_WEBHOOK_PORT_ENV_KEY),
-        gateway_downstream_protocol=gateway_downstream_protocol,
         runs_dir=_resolved_dir(values, RUNS_DIR_ENV_KEY, DEFAULT_RUNS_DIR),
         pure_hop=pure_hop,
         pure_message_mode=_pure_message_mode(values),
-        gateway_task_db_path=_optional_absolute_path(values, GATEWAY_TASK_DB_ENV_KEY),
         auth_token=_env_value(values, AUTH_TOKEN_ENV_KEY, "").strip(),
         server_auth_token=_env_value(values, SERVER_AUTH_TOKEN_ENV_KEY, "").strip(),
         protocol_mode=protocol_mode,

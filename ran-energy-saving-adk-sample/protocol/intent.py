@@ -5,7 +5,7 @@ message leaves the client. That system understands the request, may show it to a
 route it to more than one downstream. This module keeps that seam explicit without depending on the
 sample's business fields:
 
-* :class:`OperatorRequest` is what the operator (or a gateway) supplied.
+* :class:`OperatorRequest` is what the operator supplied.
 * :class:`ProcessedIntent` is the business system's normalized reading of it.
 * :class:`IntentProcessor` is the pluggable understanding step.
 
@@ -36,7 +36,7 @@ class OperatorRequest:
         text: Raw operator text (Web UI, CLI ``--request`` or an inbound A2A message).
         language: Process-level language of the sample.
         scenario: Catalog scenario, when the caller started one.
-        source: ``ui`` / ``cli`` / ``gateway`` / ``test``; used for audit only.
+        source: ``ui`` / ``cli`` / ``test``; used for audit only.
         custom: Whether the text overrides the scenario's canned request.
     """
 
