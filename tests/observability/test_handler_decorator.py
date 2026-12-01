@@ -1429,7 +1429,7 @@ class TestPushOutboundTraceparent:
             expected_span_id = f"{span.get_span_context().span_id:016x}"
             assert req.headers["traceparent"].split("-")[2] == expected_span_id
 
-        # 已有 traceparent 不覆盖
-        req2 = httpx.Request("POST", "https://example.com/push", headers={"traceparent": "00-" + "a" * 32 + "-" + "b" * 16 + "-01"})
-        await hook(req2)
-        assert req2.headers["traceparent"] == "00-" + "a" * 32 + "-" + "b" * 16 + "-01"  # 未变
+            # 已有 traceparent 不覆盖（须在 span 激活期间验证，守卫才真正被测到）
+            req2 = httpx.Request("POST", "https://example.com/push", headers={"traceparent": "00-" + "a" * 32 + "-" + "b" * 16 + "-01"})
+            await hook(req2)
+            assert req2.headers["traceparent"] == "00-" + "a" * 32 + "-" + "b" * 16 + "-01"  # 未变
