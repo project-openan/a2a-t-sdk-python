@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -13,14 +12,9 @@ from protocol.client_store import (
     NegotiationEventRecord,
     RunAlreadyActiveError,
     SqliteClientStore,
-    TaskSnapshotRecord,
     WorkflowRootRecord,
     WorkflowTraceConflictError,
-    now_iso,
     read_client_run_detail,
-    read_client_run_summaries,
-    read_conversation_detail,
-    read_conversation_summaries,
 )
 
 
@@ -158,29 +152,6 @@ async def test_negotiation_events_and_task_snapshot(tmp_path: Path) -> None:
     assert [event.seq for event in events] == [1, 2]
     assert events[1].decision_action == "accept"
 
-    await store.save_task_snapshot(
-        TaskSnapshotRecord(
-            run_id="run-1",
-            task_id="task-1",
-            context_id="ctx-1",
-            state="TASK_STATE_WORKING",
-            payload={"kind": "status"},
-        )
-    )
-    await store.save_task_snapshot(
-        TaskSnapshotRecord(
-            run_id="run-1",
-            task_id="task-1",
-            context_id="ctx-1",
-            state="TASK_STATE_COMPLETED",
-            payload={"kind": "status", "state": "TASK_STATE_COMPLETED"},
-        )
-    )
-    snapshot = await store.get_task_snapshot("run-1")
-    assert snapshot is not None
-    assert snapshot.state == "TASK_STATE_COMPLETED"
-    assert snapshot.payload["state"] == "TASK_STATE_COMPLETED"
-
 
 async def test_a_run_round_trips_its_vendor_trace_id(tmp_path: Path) -> None:
     """The vendor-facing trace id survives a restart; falling back to run_id loses the linkage."""
@@ -230,98 +201,6 @@ async def test_claim_run_rejects_a_second_active_run(tmp_path: Path) -> None:
 
     assert conflict.value.run_id == "run-1"
     assert await store.get_run("run-2") is None
-
-
-def test_v2_migration_dedupes_active_runs(tmp_path: Path) -> None:
-    """A legacy database with duplicate running rows upgrades to the unique index."""
-    from protocol.client_store.store import _MIGRATIONS
-    from shared.sqlite import apply_migrations, connect, schema_version
-
-    path = tmp_path / "client.sqlite3"
-    stamp = now_iso()
-    with connect(path) as connection:
-        assert apply_migrations(connection, _MIGRATIONS[:1]) == 1
-        for run_id in ("older", "newer"):
-            connection.execute(
-                """
-                INSERT INTO runs
-                    (run_id, conversation_id, scenario, mode, transport, discovery,
-                     user_request, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    run_id,
-                    "conv-1",
-                    "information",
-                    "auto",
-                    "sse",
-                    "registry",
-                    "request",
-                    "running",
-                    stamp,
-                    stamp,
-                ),
-            )
-
-    # Constructing the store applies the remaining migrations.
-    SqliteClientStore(path)
-    with connect(path) as connection:
-        assert schema_version(connection) == len(_MIGRATIONS)
-        statuses = {
-            str(run_id): str(status)
-            for run_id, status in connection.execute("SELECT run_id, status FROM runs").fetchall()
-        }
-        protocols = {str(protocol) for (protocol,) in connection.execute("SELECT protocol FROM runs").fetchall()}
-        source_columns = {str(row[1]) for row in connection.execute("PRAGMA table_info(runs)")}
-        sources = connection.execute("SELECT source_kind, source_json FROM runs").fetchall()
-        downstream = connection.execute(
-            "SELECT downstream_task_id, downstream_context_id, downstream_hop FROM runs"
-        ).fetchall()
-        chains = connection.execute("SELECT chain_id, parent_run_id FROM runs").fetchall()
-        trace_ids = connection.execute("SELECT trace_id FROM runs").fetchall()
-        tables = {
-            str(row[0]) for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-        }
-    assert statuses == {"older": "interrupted", "newer": "running"}
-    # Rows written before the switch existed were A2A-T; the migration keeps that history.
-    assert protocols == {"a2a-t"}
-    # The request-origin columns are added to an existing database; old rows read as unknown.
-    assert {"source_kind", "source_json"} <= source_columns
-    assert set(sources) == {("", "{}")}
-    # The downstream identity columns exist too, and old rows carry no far-side Task.
-    assert {"downstream_task_id", "downstream_context_id", "downstream_hop"} <= source_columns
-    assert set(downstream) == {(None, None, "")}
-    # The correction-chain columns exist; a legacy row carries no chain yet.
-    assert {"chain_id", "parent_run_id"} <= source_columns
-    assert set(chains) == {("", "")}
-    # The vendor trace id column exists; a legacy row has no recorded value.
-    assert "trace_id" in source_columns
-    assert set(trace_ids) == {("",)}
-    # The chain-scoped workflow root table exists; legacy rows simply have no chain row.
-    assert "workflow_roots" in tables
-
-    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"):
-        with connect(path) as connection:
-            connection.execute(
-                """
-                INSERT INTO runs
-                    (run_id, conversation_id, scenario, mode, transport, discovery,
-                     user_request, status, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    "third",
-                    "conv-1",
-                    "information",
-                    "auto",
-                    "sse",
-                    "registry",
-                    "request",
-                    "running",
-                    stamp,
-                    stamp,
-                ),
-            )
 
 
 async def test_mark_running_interrupted(tmp_path: Path) -> None:
@@ -418,12 +297,9 @@ async def test_list_running_runs_and_mark_one_interrupted(tmp_path: Path) -> Non
     assert [record.run_id for record in running] == ["run-2"]
 
 
-async def test_read_only_helpers_and_missing_database(tmp_path: Path) -> None:
+async def test_read_only_detail_and_missing_database(tmp_path: Path) -> None:
     missing = tmp_path / "missing.sqlite3"
-    assert read_client_run_summaries(missing) == []
-    assert read_conversation_summaries(missing) == []
     assert read_client_run_detail(missing, "run-1") is None
-    assert read_conversation_detail(missing, "conv-1") is None
     assert not missing.exists()
 
     path = tmp_path / "client.sqlite3"
@@ -456,38 +332,19 @@ async def test_read_only_helpers_and_missing_database(tmp_path: Path) -> None:
             content={"content": "proposal"},
         )
     )
-    await store.save_task_snapshot(TaskSnapshotRecord(run_id="run-1", task_id="task-1", state="TASK_STATE_COMPLETED"))
-
-    summaries = read_client_run_summaries(path)
-    assert summaries[0]["runId"] == "run-1"
-    assert summaries[0]["turnCount"] == 1
     detail = read_client_run_detail(path, "run-1")
     assert detail is not None
     detail_turns = detail["turns"]
     detail_events = detail["negotiationEvents"]
-    detail_snapshot = detail["taskSnapshot"]
     assert isinstance(detail_turns, list) and isinstance(detail_turns[0], dict)
     assert isinstance(detail_events, list) and isinstance(detail_events[0], dict)
-    assert isinstance(detail_snapshot, dict)
     assert detail_turns[0]["content"] == "hello"
     assert detail_events[0]["performative"] == "PROPOSE"
-    assert detail_snapshot["state"] == "TASK_STATE_COMPLETED"
-
-    conversations = read_conversation_summaries(path)
-    assert conversations[0]["conversationId"] == "conv-1"
-    assert conversations[0]["runCount"] == 1
-    conversation = read_conversation_detail(path, "conv-1")
-    assert conversation is not None
-    conversation_turns = conversation["turns"]
-    conversation_runs = conversation["runs"]
-    assert isinstance(conversation_turns, list) and isinstance(conversation_turns[0], dict)
-    assert isinstance(conversation_runs, list) and isinstance(conversation_runs[0], dict)
-    assert conversation_turns[0]["content"] == "hello"
-    assert conversation_runs[0]["runId"] == "run-1"
+    assert "taskSnapshot" not in detail
 
 
-async def test_run_source_round_trips_and_filters_the_console_list(tmp_path: Path) -> None:
-    """The request origin is persisted and queryable; old runs keep an empty source."""
+async def test_run_source_round_trips_through_the_store(tmp_path: Path) -> None:
+    """The request origin is persisted with the run; old runs keep an empty source."""
     path = tmp_path / "client.sqlite3"
     store = SqliteClientStore(path)
     await store.ensure_conversation(conversation_id="conv-1")
@@ -522,10 +379,6 @@ async def test_run_source_round_trips_and_filters_the_console_list(tmp_path: Pat
     assert created.source_kind == "tester"
     assert created.source["caseId"] == "TC-001"
 
-    rows = read_client_run_summaries(path, source_kind="tester")
-    assert [row["runId"] for row in rows] == ["run-source"]
-    assert rows[0]["sourceKind"] == "tester"
-
     detail = read_client_run_detail(path, "run-source")
     assert detail is not None
     assert detail["source"]["caseId"] == "TC-001"
@@ -536,8 +389,8 @@ async def test_run_source_round_trips_and_filters_the_console_list(tmp_path: Pat
     assert legacy["source"] == {}
 
 
-async def test_downstream_identity_round_trips_and_is_searchable(tmp_path: Path) -> None:
-    """The far-side Task lives beside the server one and is reachable from the console search."""
+async def test_downstream_identity_round_trips_through_the_store(tmp_path: Path) -> None:
+    """The far-side Task lives beside the server one and is readable from the run detail."""
     path = tmp_path / "client.sqlite3"
     store = SqliteClientStore(path)
     await store.ensure_conversation(conversation_id="conv-1")
@@ -571,12 +424,6 @@ async def test_downstream_identity_round_trips_and_is_searchable(tmp_path: Path)
     assert run.downstream_task_id == "nms-task"
     assert run.downstream_context_id == "nms-ctx"
     assert run.downstream_hop == "nms"
-
-    for needle in ("nms-ctx", "nms-task", "outer-ctx", "outer-task"):
-        rows = read_client_run_summaries(path, query=needle)
-        assert [row["runId"] for row in rows] == ["run-1"], needle
-        assert rows[0]["downstreamContextId"] == "nms-ctx"
-        assert rows[0]["downstreamHop"] == "nms"
 
     detail = read_client_run_detail(path, "run-1")
     assert detail is not None
@@ -661,18 +508,14 @@ async def test_run_summaries_expose_the_trace_id_and_filter_by_it(tmp_path: Path
         )
     )
 
-    rows = read_client_run_summaries(path)
-    assert {str(row["runId"]): row["traceId"] for row in rows} == {
+    runs = {record.run_id: record for record in await store.list_runs(limit=10)}
+    assert {run_id: record.trace_id for run_id, record in runs.items()} == {
         "run-a": "a" * 32,
         "run-b": "b" * 32,
     }
-    by_run = {str(row["runId"]): row for row in rows}
-    assert by_run["run-a"]["caseId"] == "TC-001"
-    assert by_run["run-a"]["batchId"] == "batch-1"
-    assert by_run["run-b"]["caseId"] == ""
-
-    filtered = read_client_run_summaries(path, trace_id="b" * 32)
-    assert [str(row["runId"]) for row in filtered] == ["run-b"]
+    assert runs["run-a"].source["caseId"] == "TC-001"
+    assert runs["run-a"].source["batchId"] == "batch-1"
+    assert runs["run-b"].source == {}
 
 
 async def test_negotiation_events_carry_the_protocol_that_produced_them(
@@ -758,28 +601,3 @@ async def test_workflow_root_span_is_reserved_once(tmp_path: Path) -> None:
     assert first is not None and first.root_span_id == "1" * 16
     assert second is not None and second.root_span_id == "1" * 16
     assert second.root_run_id == "run-1"
-
-
-def test_the_protocol_migration_backfills_existing_events(tmp_path: Path) -> None:
-    """Rows written before the column existed are A2A-T by definition."""
-    from protocol.client_store.store import _MIGRATIONS
-    from shared.sqlite import apply_migrations, connect, schema_version
-
-    path = tmp_path / "client.sqlite3"
-    with connect(path) as connection:
-        assert apply_migrations(connection, _MIGRATIONS[:-1]) == len(_MIGRATIONS) - 1
-        connection.execute(
-            """
-            INSERT INTO negotiation_events
-                (event_id, run_id, seq, direction, actor, content_json, created_at)
-            VALUES ('event-1', 'run-1', 1, 'inbound', 'server', '{}', '2026-01-01T00:00:00Z')
-            """
-        )
-
-    SqliteClientStore(path)
-
-    with connect(path) as connection:
-        assert schema_version(connection) == len(_MIGRATIONS)
-        row = connection.execute("SELECT protocol FROM negotiation_events WHERE event_id='event-1'").fetchone()
-    assert row is not None
-    assert row[0] == "a2a-t"

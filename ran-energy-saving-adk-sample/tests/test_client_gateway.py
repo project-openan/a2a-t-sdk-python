@@ -337,7 +337,6 @@ async def test_gateway_uses_the_injected_persistent_task_store(
 
     assert isinstance(app.state.gateway_task_store, SqliteTaskStore)
     assert app.state.gateway_task_store.path == database
-    assert app.state.gateway_task_store.list_summaries() == []
 
 
 async def test_gateway_rejects_requests_without_the_token(

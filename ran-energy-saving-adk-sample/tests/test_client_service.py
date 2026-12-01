@@ -22,7 +22,6 @@ from protocol.client_store import (
     ClientRunRecord,
     SqliteClientStore,
     read_client_run_detail,
-    read_conversation_detail,
 )
 from protocol.decision_provider import CLIENT_APP_NAME, CLIENT_USER_ID, DecisionTimeoutError
 from shared.config import SampleConfig
@@ -309,11 +308,6 @@ async def test_run_persists_lifecycle_negotiation_and_task_snapshot(
     assert events[1].decision_action == "accept"
     assert {event.protocol for event in events} == {"a2a-t"}
 
-    snapshot = await store.get_task_snapshot(run.run_id)
-    assert snapshot is not None
-    assert snapshot.task_id == "task-1"
-    assert snapshot.state == "TASK_STATE_WORKING"
-
 
 async def test_a_pure_run_tags_its_negotiation_events(
     tmp_path: Path,
@@ -496,12 +490,10 @@ async def test_conversation_memory_is_injected_into_the_next_run(
     assert "assistant: The plan is applied." in runtimes[1].conversation_context
     assert "second request" not in runtimes[1].conversation_context
 
-    conversation = read_conversation_detail(store.path, "conv-1")
-    assert conversation is not None
-    turns = conversation["turns"]
-    runs = conversation["runs"]
-    assert isinstance(turns, list) and len(turns) == 4
-    assert isinstance(runs, list) and len(runs) == 2
+    turns = await store.list_turns("conv-1")
+    assert len(turns) == 4
+    runs = await store.list_runs(conversation_id="conv-1")
+    assert len(runs) == 2
 
 
 async def test_idempotency_key_reuses_the_existing_run(

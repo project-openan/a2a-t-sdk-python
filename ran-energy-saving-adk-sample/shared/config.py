@@ -164,7 +164,7 @@ PROTOCOL_MODE_ENV_KEY = "A2AT_SAMPLE_PROTOCOL_MODE"
 TRACE_URL_ENV_KEY = "A2AT_SAMPLE_TRACE_URL"
 TRACE_TOKEN_ENV_KEY = "A2AT_SAMPLE_TRACE_TOKEN"
 TRACE_DIR_ENV_KEY = "A2AT_SAMPLE_TRACE_DIR"
-#: Days a terminal downstream binding (and its outer Task) is kept before cleanup.
+#: Recovery window for a run left ``running`` by a dead process; an older snapshot is not resumed.
 TASK_RETENTION_DAYS_ENV_KEY = "A2AT_SAMPLE_TASK_RETENTION_DAYS"
 
 #: Langfuse observability of the client run (see :mod:`shared.langfuse_tracing`).
@@ -656,7 +656,8 @@ class SampleConfig:
         trace_url: cross-process trace endpoint of the server hop; empty disables HTTP tracing.
         trace_token: token the UI trace endpoint validates; empty disables authenticated tracing.
         trace_dir: CLI fallback: write ``<dir>/<runId>/server-trace.jsonl`` instead of HTTP.
-        task_retention_days: days a terminal downstream binding is kept before cleanup.
+        task_retention_days: recovery window of a ``running`` run whose owning process died; an
+            older snapshot is marked interrupted instead of being resumed.
         nms_a2a_base: full A2A surface URL of a vendor NMS (``.../a2a/json``); required by the
             ``nms`` discovery mode and used as the static AgentCard interface.
         nms_token_url: session/token endpoint of the vendor NMS.
