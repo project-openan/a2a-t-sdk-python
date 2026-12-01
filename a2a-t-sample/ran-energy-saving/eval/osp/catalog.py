@@ -1,8 +1,8 @@
 """Read-only catalog of the OSP energy-saving evaluation cases.
 
-The tester console lists the catalog, lets the operator filter it, and starts one batch item per
-(case, protocol). The YAML files are the single source of truth: every field, including the
-hand-authored expectations, lives in the case document and is read as-is.
+The tester console lists the catalog and starts one batch item per (case, protocol). The YAML files
+are the single source of truth: every field, including the hand-authored expectations, lives in the
+case document and is read as-is.
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ class _CatalogSnapshot:
 
 
 class CaseCatalog:
-    """Loaded OSP cases plus the filter the console applies.
+    """Loaded OSP cases and their summary rows.
 
     The YAML files stay the source of truth. ``reload()`` re-reads the directory and swaps the
     snapshot atomically; a failed reload raises :class:`CatalogReloadError` and keeps the previous
@@ -163,39 +163,6 @@ class CaseCatalog:
             loaded_at=_now_iso(),
             version=_version(signature),
         )
-
-    def filter(
-        self,
-        *,
-        query: str = "",
-        dimensions: tuple[str, ...] = (),
-        tags: tuple[str, ...] = (),
-        operations: tuple[str, ...] = (),
-        validates: tuple[str, ...] = (),
-        protocol: str | None = None,
-    ) -> list[CaseSummary]:
-        """Return the rows matching every supplied filter (tags match any selected tag)."""
-        text = query.strip().lower()
-        selected_tags = set(tags)
-        selected_validates = set(validates)
-        result: list[CaseSummary] = []
-        for summary in self.summaries():
-            if text and text not in summary.name.lower() and text not in str(summary.id):
-                continue
-            if dimensions and summary.dimension not in dimensions:
-                continue
-            if selected_tags and not selected_tags.intersection(summary.tags):
-                continue
-            if operations and summary.operation not in operations:
-                continue
-            if selected_validates:
-                marker = summary.validate or "unfilled"
-                if marker not in selected_validates:
-                    continue
-            if protocol is not None and protocol not in summary.protocols:
-                continue
-            result.append(summary)
-        return result
 
     @staticmethod
     def _summarize(document: dict[str, Any]) -> CaseSummary:

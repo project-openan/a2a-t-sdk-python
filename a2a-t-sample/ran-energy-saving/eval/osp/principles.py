@@ -68,8 +68,3 @@ def load_principles(
         text=text,
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
     )
-
-
-def available_versions(*, path: Path | None = None) -> tuple[str, ...]:
-    """Return the versions a caller may request from the committed asset."""
-    return (load_principles(path=path).version,)

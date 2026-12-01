@@ -35,7 +35,7 @@ from protocol.client_service import RunConflictError, RunManager
 from protocol.client_store import SqliteClientStore
 from protocol.gateway_push import validate_push_url
 from protocol.sqlite_push_config_store import SqlitePushNotificationConfigStore
-from protocol.sqlite_task_store import SqliteTaskStore, read_task_summaries
+from protocol.sqlite_task_store import SqliteTaskStore
 from shared.config import SampleConfig
 from shared.models import NegotiationDecision, NegotiationProposeView
 from shared.run_constants import PROTOCOL_A2A_T
@@ -337,7 +337,7 @@ async def test_gateway_uses_the_injected_persistent_task_store(
 
     assert isinstance(app.state.gateway_task_store, SqliteTaskStore)
     assert app.state.gateway_task_store.path == database
-    assert read_task_summaries(database) == []
+    assert app.state.gateway_task_store.list_summaries() == []
 
 
 async def test_gateway_rejects_requests_without_the_token(

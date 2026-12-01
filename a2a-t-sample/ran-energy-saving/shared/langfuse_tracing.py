@@ -150,12 +150,6 @@ def exported_span_kinds(level: str) -> frozenset[str] | None:
     return _ALWAYS_EXPORT_KINDS | _PHASE_EXPORT_KINDS
 
 
-def is_exported_kind(kind: str, level: str) -> bool:
-    """Return whether one span kind reaches Langfuse at ``level``."""
-    kinds = exported_span_kinds(level)
-    return kinds is None or kind in kinds
-
-
 #: Fields copied into the structural observation metadata.
 _STRUCTURAL_FIELDS: Final[tuple[str, ...]] = (
     "kind",

@@ -88,23 +88,6 @@ class ClientQualityObservation:
     structure_ok: bool | None = None
 
 
-#: Design alias: the client decision the quality checks observe.
-ObservedDecision = ClientQualityObservation
-
-
-@dataclass(frozen=True)
-class QualityCheck:
-    """One check's verdict and the reason shown in the report.
-
-    Attributes:
-        status: ``pass`` / ``fail`` / ``unjudged``.
-        reason: short explanation, empty when the check passed without comment.
-    """
-
-    status: str = CHECK_UNJUDGED
-    reason: str = ""
-
-
 @dataclass
 class QualityRound:
     """One (case, protocol, round) row of the quality appendix.

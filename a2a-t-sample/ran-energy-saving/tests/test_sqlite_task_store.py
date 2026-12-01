@@ -15,7 +15,7 @@ from a2a.types import (
     TaskStatus,
 )
 from protocol.messages import SAMPLE_RUN_ID_METADATA_KEY
-from protocol.sqlite_task_store import SqliteTaskStore, read_task_summaries
+from protocol.sqlite_task_store import SqliteTaskStore
 
 
 def _context() -> ServerCallContext:
@@ -128,10 +128,3 @@ async def test_concurrent_saves_do_not_lock(tmp_path: Path) -> None:
     assert len(store.list_summaries(limit=20)) == 12
 
 
-def test_read_task_summaries_is_empty_and_read_only_for_a_missing_database(
-    tmp_path: Path,
-) -> None:
-    path = tmp_path / "missing.sqlite3"
-
-    assert read_task_summaries(path) == []
-    assert not path.exists()

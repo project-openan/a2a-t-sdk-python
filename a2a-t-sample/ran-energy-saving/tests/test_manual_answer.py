@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from protocol.manual_answer import (
     missing_item_labels,
-    repeats_already_sent,
     requires_operator_decision,
     ungrounded_answer_fields,
 )
@@ -162,28 +161,6 @@ def test_a_limit_mention_without_an_alternative_is_not_a_decision() -> None:
     ) is False
 
 
-def test_an_answer_that_only_restates_a_sent_rate_is_a_repeat() -> None:
-    assert repeats_already_sent(
-        "Set the guaranteed throughput targets: {08:00~18:00,10Mbps}.",
-        ["Set the guaranteed throughput targets: {08:00~18:00,10.0Mbps}."],
-    )
-
-
-def test_an_answer_with_a_new_rate_is_not_a_repeat() -> None:
-    assert repeats_already_sent(
-        "Set the guaranteed throughput targets: {08:00~18:00,2Mbps}.",
-        ["Set the guaranteed throughput targets: {08:00~18:00,10Mbps}."],
-    ) is False
-
-
-def test_a_time_only_sentence_is_never_a_repeat() -> None:
-    """The vendor may ask for the window; restating it carries no rejected value."""
-    assert repeats_already_sent(
-        "Background event: Power outage from 08:00 to 18:00 on Day 2.",
-        ["Set the guaranteed throughput targets: {08:00~18:00,10Mbps}."],
-    ) is False
-
-
 def test_common_vendor_rejection_phrasings_require_the_operator() -> None:
     """The gate is a denylist of shapes; every known rejection phrasing must be covered."""
     for content in (
@@ -210,11 +187,3 @@ def test_a_vendor_unavailable_window_requires_the_operator() -> None:
     assert requires_operator_decision(
         "The activation time 00:00~06:00 is not available. Available test window: 00:00~24:00."
     ) is True
-
-
-def test_mbit_per_second_rates_are_compared_like_mbps() -> None:
-    """The OSP corpus spells rates as Mbit/s; the same number must count as already sent."""
-    assert repeats_already_sent(
-        "Set the guaranteed throughput targets: {08:00~18:00,10Mbps}.",
-        ["Set the guaranteed throughput targets: {08:00~18:00,10 Mbit/s}."],
-    )

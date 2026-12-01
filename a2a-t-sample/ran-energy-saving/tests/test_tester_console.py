@@ -26,7 +26,6 @@ from demo.web.tester.service import (
     MAX_CONCURRENCY,
     MAX_ROUNDS,
 )
-from eval.osp.intent_schema import OSP_INTENT_SCHEMA
 from eval.osp.runner import load_cases
 from openpyxl import load_workbook
 from protocol.client_flow import ClientFlowResult
@@ -164,11 +163,7 @@ class FakePromptClient:
         schema: Mapping[str, object],
         template_uri: str,
     ) -> object:
-        del prompt, template_uri
-        assert self._last_id is not None
-        case = CASES[self._last_id]
-        if schema is OSP_INTENT_SCHEMA:
-            return SimpleNamespace(data=dict(case["expect"]["intent"]))
+        del prompt, schema, template_uri
         return SimpleNamespace(data={})
 
 

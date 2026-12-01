@@ -57,12 +57,10 @@ INTENT_MODE_PROCESSED = "processed"
 INTENT_MODE_RAW = "raw"
 SUPPORTED_INTENT_MODES = (INTENT_MODE_PROCESSED, INTENT_MODE_RAW)
 
-#: Conversation fields of a pure A2A follow-up. The vendor may reject ``taskId``; the yellow-zone
-#: run can switch to ``context`` without a code change.
+#: Conversation fields a pure A2A follow-up carries.
 PURE_FOLLOWUP_BOTH = "both"
 PURE_FOLLOWUP_TASK = "task"
 PURE_FOLLOWUP_CONTEXT = "context"
-SUPPORTED_PURE_FOLLOWUPS = (PURE_FOLLOWUP_BOTH, PURE_FOLLOWUP_TASK, PURE_FOLLOWUP_CONTEXT)
 
 #: Hop a standard A2A (``pure``) client takes. ``direct`` calls the local RAN Agent; ``nms``
 #: calls the vendor directly so a plain Create/Modify/answer sequence addresses the vendor's own
@@ -125,10 +123,6 @@ SDK_OTLP_PROTOCOL_ENV_KEY = "A2AT_SAMPLE_SDK_OTLP_PROTOCOL"
 SUPPORTED_SDK_OTLP_PROTOCOLS = ("grpc", "http", "http/protobuf")
 #: Directory of the run transcripts, NMS wire logs and the UI/SQLite history.
 RUNS_DIR_ENV_KEY = "A2AT_SAMPLE_RUNS_DIR"
-#: Launcher-owned directory with the child-process logs (``ui.log``, ``server.log``, ...).
-RUN_DIR_ENV_KEY = "A2AT_SAMPLE_RUN_DIR"
-#: Which conversation fields a pure A2A follow-up carries (``both`` / ``task`` / ``context``).
-PURE_FOLLOWUP_ENV_KEY = "A2AT_SAMPLE_PURE_FOLLOWUP"
 #: Hop a standard A2A client takes: ``direct`` (local RAN Agent) or ``nms`` (vendor direct).
 PURE_HOP_ENV_KEY = "A2AT_SAMPLE_PURE_HOP"
 PURE_MESSAGE_MODE_ENV_KEY = "A2AT_SAMPLE_PURE_MESSAGE_MODE"
@@ -138,8 +132,6 @@ LLM_MAX_ATTEMPTS_ENV_KEY = "A2AT_SAMPLE_LLM_MAX_ATTEMPTS"
 #: Length of one local operator-decision window. The run keeps waiting after it expires; only an
 #: explicit decision sends a protocol message.
 MANUAL_DECISION_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_MANUAL_DECISION_TIMEOUT_SECONDS"
-#: Budget of the advisory decision recommendation before the page opens the manual surface.
-DECISION_RECOMMENDATION_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_DECISION_RECOMMENDATION_TIMEOUT_SECONDS"
 TASK_DB_ENV_KEY = "A2AT_SAMPLE_TASK_DB"
 #: Long-running OSS task tracking: ``auto`` enables it for the real NMS webhook hop.
 #: Seconds the OSS keeps the initial synchronous stream before handing the task to the pump.
@@ -286,10 +278,6 @@ DEFAULT_LLM_MAX_ATTEMPTS = 1
 #: One local operator-decision window. Expiry only updates the page; the run keeps waiting.
 DEFAULT_MANUAL_DECISION_TIMEOUT_SECONDS = 300.0
 
-#: Advisory recommendation budget. Shorter than the manual window so a slow model never hides the
-#: operator's decision surface; the operator can answer before it returns anyway.
-DEFAULT_DECISION_RECOMMENDATION_TIMEOUT_SECONDS = 120.0
-
 #: Inclusive bounds of ``A2AT_SAMPLE_LLM_MAX_ATTEMPTS`` (mirrors the SDK's clamping bounds).
 LLM_MAX_ATTEMPTS_LOWER_BOUND = 1
 LLM_MAX_ATTEMPTS_UPPER_BOUND = 10
@@ -376,28 +364,6 @@ def _resolved_dir(values: dict[str, str | None], key: str, default: Path) -> str
     if not path.is_absolute():
         path = SAMPLE_ROOT / path
     return str(path.resolve())
-
-
-def _optional_resolved_dir(values: dict[str, str | None], key: str) -> str:
-    """Resolve an optional directory key; empty means the feature is disabled."""
-    raw_value = _env_value(values, key, "").strip()
-    if not raw_value:
-        return ""
-    path = Path(raw_value).expanduser()
-    if not path.is_absolute():
-        path = SAMPLE_ROOT / path
-    return str(path.resolve())
-
-
-def _pure_followup(values: dict[str, str | None]) -> str:
-    """Resolve the pure follow-up field selection, rejecting an unsupported value."""
-    value = _env_value(values, PURE_FOLLOWUP_ENV_KEY, PURE_FOLLOWUP_BOTH).lower()
-    if value not in SUPPORTED_PURE_FOLLOWUPS:
-        raise ValueError(
-            f"Unsupported {PURE_FOLLOWUP_ENV_KEY}: {value}; "
-            f"expected one of {SUPPORTED_PURE_FOLLOWUPS}"
-        )
-    return value
 
 
 def _pure_hop(values: dict[str, str | None], discovery: str) -> str:
@@ -677,9 +643,6 @@ class SampleConfig:
         gateway_port: bind port of the optional inbound A2A gateway.
         gateway_scenario: scenario used for an inbound gateway request.
         runs_dir: directory of run transcripts, NMS wire logs and the UI history.
-        run_dir: launcher-owned directory with the child-process logs; empty disables the console's
-            process-log source.
-        pure_followup: conversation fields of a pure A2A follow-up (``both`` / ``task`` / ``context``).
         pure_hop: hop of a standard A2A request (``direct`` local RAN Agent / ``nms`` vendor direct).
         gateway_task_db_path: Absolute SQLite path of the inbound gateway Task store and its push
             notification registrations; ``None`` keeps both in memory.
@@ -774,7 +737,6 @@ class SampleConfig:
     llm_timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS
     llm_max_attempts: int = DEFAULT_LLM_MAX_ATTEMPTS
     manual_decision_timeout_seconds: float = DEFAULT_MANUAL_DECISION_TIMEOUT_SECONDS
-    decision_recommendation_timeout_seconds: float = DEFAULT_DECISION_RECOMMENDATION_TIMEOUT_SECONDS
     task_db_path: str | None = None
     client_db_path: str | None = None
     client_memory_turns: int = DEFAULT_CLIENT_MEMORY_TURNS
@@ -787,8 +749,6 @@ class SampleConfig:
     gateway_webhook_port: int | None = None
     gateway_downstream_protocol: str = PROTOCOL_A2A_T
     runs_dir: str = str(DEFAULT_RUNS_DIR)
-    run_dir: str = ""
-    pure_followup: str = PURE_FOLLOWUP_BOTH
     pure_hop: str = DEFAULT_PURE_HOP
     pure_message_mode: str = DEFAULT_PURE_MESSAGE_MODE
     gateway_task_db_path: str | None = None
@@ -1000,16 +960,6 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
     manual_decision_timeout = _positive_seconds(
         values, MANUAL_DECISION_TIMEOUT_ENV_KEY, DEFAULT_MANUAL_DECISION_TIMEOUT_SECONDS
     )
-    decision_recommendation_timeout = _positive_seconds(
-        values,
-        DECISION_RECOMMENDATION_TIMEOUT_ENV_KEY,
-        DEFAULT_DECISION_RECOMMENDATION_TIMEOUT_SECONDS,
-    )
-    if decision_recommendation_timeout >= manual_decision_timeout:
-        raise ValueError(
-            f"{DECISION_RECOMMENDATION_TIMEOUT_ENV_KEY} ({decision_recommendation_timeout:g}) must "
-            f"be shorter than {MANUAL_DECISION_TIMEOUT_ENV_KEY} ({manual_decision_timeout:g})"
-        )
 
     return SampleConfig(
         model_mode=model_mode,
@@ -1050,7 +1000,6 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         llm_timeout_seconds=_positive_seconds(values, LLM_TIMEOUT_ENV_KEY, DEFAULT_LLM_TIMEOUT_SECONDS),
         llm_max_attempts=_llm_max_attempts(values),
         manual_decision_timeout_seconds=manual_decision_timeout,
-        decision_recommendation_timeout_seconds=decision_recommendation_timeout,
         task_db_path=_optional_absolute_path(values, TASK_DB_ENV_KEY),
         client_db_path=_optional_absolute_path(values, CLIENT_DB_ENV_KEY),
         client_memory_turns=_non_negative_int(values, CLIENT_MEMORY_TURNS_ENV_KEY, DEFAULT_CLIENT_MEMORY_TURNS),
@@ -1065,8 +1014,6 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         gateway_webhook_port=_optional_port(values, GATEWAY_WEBHOOK_PORT_ENV_KEY),
         gateway_downstream_protocol=gateway_downstream_protocol,
         runs_dir=_resolved_dir(values, RUNS_DIR_ENV_KEY, DEFAULT_RUNS_DIR),
-        run_dir=_optional_resolved_dir(values, RUN_DIR_ENV_KEY),
-        pure_followup=_pure_followup(values),
         pure_hop=pure_hop,
         pure_message_mode=_pure_message_mode(values),
         gateway_task_db_path=_optional_absolute_path(values, GATEWAY_TASK_DB_ENV_KEY),
