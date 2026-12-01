@@ -77,6 +77,7 @@ from a2a_t.observability.attributes import (
     NEGOTIATION_EXTENSION,
     NEGOTIATION_SUFFIX,
     EventInfo,
+    _role_value,
     classify_event,
     extension_name_from_uri,
     extract_negotiation_attributes,
@@ -188,22 +189,6 @@ def _links_for(span_context: Any) -> list[Any] | None:
     except Exception:  # noqa: BLE001
         logger.warning("a2at: failed to build span link", exc_info=True)
         return None
-
-
-def _role_value(message: Any, role: Any) -> str:
-    """Resolve the wire role to its enum name (real proto enums surface as ints)."""
-    value = getattr(role, "value", role)
-    if isinstance(value, str) and value:
-        return value
-    if isinstance(value, int) and not isinstance(value, bool):
-        try:
-            enum_type = message.DESCRIPTOR.fields_by_name["role"].enum_type
-            name = str(enum_type.values_by_number[value].name)
-            if name:
-                return name
-        except Exception:  # noqa: BLE001 - structural access must never raise
-            logger.debug("a2at: role enum name resolution failed", exc_info=True)
-    return str(value)
 
 
 class A2ATClientTransportDecorator:

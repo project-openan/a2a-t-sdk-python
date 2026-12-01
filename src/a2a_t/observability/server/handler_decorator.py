@@ -83,6 +83,7 @@ from a2a_t.observability.attributes import (
     NEGOTIATION_EXTENSION,
     NEGOTIATION_SUFFIX,
     EventInfo,
+    _role_value,
     classify_event,
     extension_name_from_uri,
     extract_negotiation_attributes,
@@ -975,7 +976,7 @@ class A2ATRequestHandlerDecorator:
             span.set_attribute(ATTR_A2A_MESSAGE_ID, message_id)
         role = _safe_getattr(message, "role")
         if role is not None:
-            span.set_attribute(ATTR_A2A_ROLE, str(role))
+            span.set_attribute(ATTR_A2A_ROLE, _role_value(message, role))
         extensions = _safe_getattr(message, "extensions")
         if isinstance(extensions, (list, tuple)) and extensions:
             joined = ",".join(str(extension) for extension in extensions)

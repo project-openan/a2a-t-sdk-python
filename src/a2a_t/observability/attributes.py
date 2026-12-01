@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 from collections.abc import Mapping
 from typing import Any, cast
+
+logger = logging.getLogger("a2at.observability")
 
 AttributeValue = str | int | bool
 
@@ -296,6 +299,27 @@ def _enum_field_name(message: Any, field_name: str, value: Any) -> str | None:
         return cast("str | None", enum_type.values_by_number[value].name)
     except Exception:  # noqa: BLE001
         return None
+
+
+def _role_value(message: Any, role: Any) -> str:
+    """Resolve the wire role to its enum name (real proto enums surface as ints).
+
+    Shared by the client and server decorators: real a2a-sdk ``Message.role``
+    is a proto int enum (``Role.ROLE_USER == 1``), so ``str(role)`` would
+    write ``"1"`` — the name is resolved via structural DESCRIPTOR access.
+    """
+    value = getattr(role, "value", role)
+    if isinstance(value, str) and value:
+        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        try:
+            enum_type = message.DESCRIPTOR.fields_by_name["role"].enum_type
+            name = str(enum_type.values_by_number[value].name)
+            if name:
+                return name
+        except Exception:  # noqa: BLE001 - structural access must never raise
+            logger.debug("a2at: role enum name resolution failed", exc_info=True)
+    return str(value)
 
 
 def _normalize_state_name(enum_name: str | None) -> str | None:

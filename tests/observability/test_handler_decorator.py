@@ -51,7 +51,11 @@ from a2a_t.observability.server.handler_decorator import (
     A2ATRequestHandlerDecorator,
 )
 from tests.observability.stubs import (
+    FakeDescriptor,
+    FakeEnumType,
+    FakeEnumValue,
     FakeEventQueue,
+    FakeFieldDescriptor,
     FakeMessage,
     FakeRequestContext,
     FakeRequestHandler,
@@ -1657,6 +1661,22 @@ async def test_server_role_absent_when_none(exporter: InMemorySpanExporter) -> N
 
     attrs = exporter.get_finished_spans()[0].attributes or {}
     assert ATTR_A2A_ROLE not in attrs
+
+
+async def test_server_role_proto_int_resolves_to_enum_name(exporter: InMemorySpanExporter) -> None:
+    """G: 真实 a2a-sdk 的 Message.role 是 proto int（Role.ROLE_USER == 1）→ 经 DESCRIPTOR 解析为枚举名。"""
+    params = make_send_request({}, task_id="T75", context_id="C75")
+    params.message.role = 1
+    params.message.DESCRIPTOR = FakeDescriptor(
+        {"role": FakeFieldDescriptor(FakeEnumType({1: FakeEnumValue("ROLE_USER")}))}
+    )
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2A_ROLE] == "ROLE_USER"
 
 
 async def test_transport_attribute_from_context_state(exporter: InMemorySpanExporter) -> None:
