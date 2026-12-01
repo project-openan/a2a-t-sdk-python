@@ -415,7 +415,12 @@ def test_otlp_headers_explicit_beats_env(monkeypatch) -> None:
 
 
 def test_http_exporters_receive_headers_on_all_three_signals() -> None:
-    """E1: real OTLP http exporters — trace/metric/log constructors all get the headers."""
+    """E1: real OTLP http exporters — trace/metric/log constructors all get the headers.
+
+    Skipped when the OTLP http exporter package is absent (CI default sync
+    has only the dev group; the exporters live in the observability extra).
+    """
+    pytest.importorskip("opentelemetry.exporter.otlp.proto.http.trace_exporter")
     setup_module = importlib.import_module("a2a_t.observability.setup")
 
     exporters = setup_module._build_http_exporters(
@@ -609,7 +614,12 @@ def test_shutdown_leaves_user_provider_functional() -> None:
 
 
 def test_grpc_exporters_receive_headers_on_all_three_signals() -> None:
-    """E1: real OTLP grpc exporters — trace/metric/log constructors all get the headers."""
+    """E1: real OTLP grpc exporters — trace/metric/log constructors all get the headers.
+
+    Skipped when the OTLP grpc exporter package is absent (CI default sync
+    has only the dev group; the exporters live in the observability extra).
+    """
+    pytest.importorskip("opentelemetry.exporter.otlp.proto.grpc.trace_exporter")
     setup_module = importlib.import_module("a2a_t.observability.setup")
 
     exporters = setup_module._build_grpc_exporters(
