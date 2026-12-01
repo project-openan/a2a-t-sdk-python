@@ -225,7 +225,13 @@ async def _drive_negotiation(
                 title="Pure A2A question left unanswered",
                 round_number=rounds + 1,
                 context_id=_text(pending.get("context_id")),
-                detail={"reason": result.error},
+                detail={
+                    "reason": result.error,
+                    # An empty answer is honest, but the trace must still show the question and
+                    # what the guard dropped; otherwise the round is undiagnosable after the fact.
+                    "question": _text(pending.get("text")) or "",
+                    "skipReason": str(getattr(answer, "last_skip_reason", "") or ""),
+                },
             )
             break
         if on_answer is not None:

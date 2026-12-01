@@ -381,13 +381,8 @@ def _configure_pure_answer(
             setter(value)
 
 
-def _announce_pure_proposals(
-    answer: Callable[[dict[str, object]], str | Awaitable[str]],
-    on_decision_requested: Callable[[NegotiationProposeView, NegotiationContext], None],
-    max_rounds: int,
-    on_decision_made: DecisionMadeCallback | None = None,
-) -> Callable[[dict[str, object]], Awaitable[str]]:
-    """Wrap a plain pure answer so every relayed question is reported to the run.
+class _AnnouncingPureAnswer:
+    """Wrap a plain pure answer so every relayed question and decision is reported to the run.
 
     ``PureConfirmationAnswer`` already publishes through ``set_proposal_sink`` and
     ``set_decision_sink``. Scripted and policy answers do not, which left ``run.proposals`` empty
@@ -397,32 +392,58 @@ def _announce_pure_proposals(
     A pure answer supplies the information the downstream asked for, so it is recorded as an
     ``accept`` decision. That routes through the same decision span and ``negotiation_events``
     writer the A2A-T side uses, which keeps both protocols comparable.
+
+    The wrapper also mirrors the inner answer's ``last_skip_reason``: the flow reads the wrapper,
+    so an empty answer keeps the reason the guard dropped it.
     """
 
-    rounds = 0
+    def __init__(
+        self,
+        answer: Callable[[dict[str, object]], str | Awaitable[str]],
+        on_decision_requested: Callable[[NegotiationProposeView, NegotiationContext], None],
+        max_rounds: int,
+        on_decision_made: DecisionMadeCallback | None = None,
+    ) -> None:
+        """Wrap one plain answer callback."""
+        self._answer = answer
+        self._on_decision_requested = on_decision_requested
+        self._max_rounds = max_rounds
+        self._on_decision_made = on_decision_made
+        self._rounds = 0
+        #: Why the inner answer was empty, empty when it answered.
+        self.last_skip_reason = ""
 
-    async def announce(event: dict[str, object]) -> str:
-        nonlocal rounds
-        rounds += 1
+    async def __call__(self, event: Mapping[str, object]) -> str:
+        """Record the question, delegate the answer and publish the decision it caused."""
+        self._rounds += 1
         propose, session = pure_proposal_view(
             event,
-            default_max_rounds=max_rounds,
-            fallback_round=rounds,
+            default_max_rounds=self._max_rounds,
+            fallback_round=self._rounds,
         )
-        on_decision_requested(propose, session)
-        result = answer(event)
+        self._on_decision_requested(propose, session)
+        result = self._answer(dict(event))
         if inspect.isawaitable(result):
             result = await result
         text = result if isinstance(result, str) else ""
-        if on_decision_made is not None and text.strip():
-            on_decision_made(
+        self.last_skip_reason = str(getattr(self._answer, "last_skip_reason", "") or "")
+        if self._on_decision_made is not None and text.strip():
+            self._on_decision_made(
                 NegotiationDecision(action="accept", rationale=text),
                 propose,
                 session,
             )
-        return result
+        return text
 
-    return announce
+
+def _announce_pure_proposals(
+    answer: Callable[[dict[str, object]], str | Awaitable[str]],
+    on_decision_requested: Callable[[NegotiationProposeView, NegotiationContext], None],
+    max_rounds: int,
+    on_decision_made: DecisionMadeCallback | None = None,
+) -> _AnnouncingPureAnswer:
+    """Wrap a plain pure answer with :class:`_AnnouncingPureAnswer`."""
+    return _AnnouncingPureAnswer(answer, on_decision_requested, max_rounds, on_decision_made)
 
 
 @dataclass

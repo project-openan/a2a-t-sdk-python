@@ -4015,3 +4015,55 @@ async def test_metadata_normalizations_are_recorded_in_the_trace() -> None:
 
     detail = next(span["detail"] for span in spans if span["kind"] == "decision_requested")
     assert "decode.embedded" in detail["metadataNormalizations"]
+
+
+class _ReaskThenGroundedProvider:
+    """Ungrounded on the first ask of each round, grounded on the corrective ask."""
+
+    requires_grounding = True
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def respond(
+        self, propose: NegotiationProposeView, session: NegotiationContext
+    ) -> NegotiationDecision:
+        del propose, session
+        self.calls += 1
+        target = "{00:00~07:00,99Mbps}" if self.calls % 2 else "{00:00~07:00,2Mbps}"
+        return NegotiationDecision(
+            action="accept",
+            rationale="accept",
+            filled_params={"guaranteedThroughputTarget": target},
+        )
+
+
+async def test_each_grounding_reask_keeps_its_own_span_id() -> None:
+    """Two negotiation rounds re-ask once each; both rows must survive the run dedupe."""
+    spans: list[dict[str, object]] = []
+    transport = ScriptedTransport(
+        [
+            [propose_event("information", 1)],
+            [propose_event("information", 2)],
+            [end_event()],
+        ]
+    )
+
+    result = await run_client_flow(
+        prompt_client=FakePromptClient(),
+        transport=transport,
+        user_request="The area is Songshanhu Administration Committee. {00:00~07:00,2Mbps}",
+        provider=_ReaskThenGroundedProvider(),
+        language="en-US",
+        intent_fields={
+            "operationType": "Create",
+            "region": "Songshanhu Administration Committee",
+            "guaranteedThroughputTarget": "{00:00~07:00,2Mbps}",
+        },
+        trace_sink=spans.append,
+    )
+
+    assert result.final_state == FINAL_STATE_NEGOTIATION_ENDED
+    reasks = [span for span in spans if span["kind"] == "decision_reask"]
+    assert len(reasks) == 2
+    assert len({span["spanId"] for span in reasks}) == 2

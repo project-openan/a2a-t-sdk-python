@@ -388,3 +388,32 @@ async def test_an_ungrounded_accept_without_a_named_item_sends_nothing() -> None
     text = await answer(_event("Please confirm."))
 
     assert text == ""
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_accept_records_why_nothing_was_sent() -> None:
+    """An empty answer must still explain what the model returned and what grounding dropped."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="accept",
+            rationale="answer",
+            filled_params={"region": "A2ATestRegion"},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request("Create an energy saving task.")
+
+    text = await answer(_event("Not feasible, please confirm."))
+
+    assert text == ""
+    assert "accept" in answer.last_skip_reason
+    assert "region" in answer.last_skip_reason
+
+    provider.decision = NegotiationDecision(
+        action="accept",
+        rationale="answer",
+        filled_params={"region": "A2ATestRegion"},
+    )
+    answer.set_user_request("Create an energy saving task for A2ATestRegion.")
+    assert await answer(_event("Which region?")) == "The region is A2ATestRegion."
+    assert answer.last_skip_reason == ""
