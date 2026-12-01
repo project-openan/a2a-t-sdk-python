@@ -56,15 +56,26 @@ _A2A_IMPORT_EXEMPT = {
     "server/handler_decorator.py",
 }
 
-#: spec §5.1: 12 APIs + 17 A2A-T constants + 6 GenAI constants.
+#: spec §5.1: 12 APIs + 17 A2A-T constants + 6 GenAI constants; batch-1 adds 5
+#: (a2at_client_call + traceparent interop, spec §3.1 A1 / B1 / B2); batch-3 adds
+#: 6 (flush/shutdown lifecycle + otel_status diagnostics, spec E3+E4; wrap_client
+#: + instrument_httpx, spec A2+D2) → 45 names.
 EXPECTED_EXPORTS: frozenset[str] = frozenset(
     {
         # OTel configuration
         "setup",
         "is_otel_configured",
+        # Lifecycle + status diagnostics (batch-3, spec E3+E4)
+        "flush",
+        "shutdown",
+        "otel_status",
+        "OtelStatus",
         # Integration
         "register_client_factory",
         "A2ATRequestHandlerDecorator",
+        # Integration helpers (batch-3, spec A2+D2)
+        "wrap_client",
+        "instrument_httpx",
         # Current span
         "current_span",
         "A2ATCurrentSpan",
@@ -76,6 +87,13 @@ EXPECTED_EXPORTS: frozenset[str] = frozenset(
         "inject_traceparent",
         "extract_trace_context",
         "TRACEPARENT_HEADER",
+        # W3C traceparent interop (batch-1)
+        "span_context_from_traceparent",
+        "traceparent_from_span_context",
+        "context_from_traceparent",
+        # Transport-agnostic client call (batch-1)
+        "a2at_client_call",
+        "A2ATClientCall",
         # Configuration
         "A2ATObservabilityConfig",
         # A2A-T attribute constants (17)
@@ -159,7 +177,7 @@ def test_package_imports_without_a2a_sdk() -> None:
         "import sys\n"
         "sys.modules['a2a'] = None\n"  # None entry → any a2a import raises ImportError
         "import a2a_t.observability as obs\n"
-        "assert len(obs.__all__) == 34, obs.__all__\n"
+        "assert len(obs.__all__) == 45, obs.__all__\n"
         "assert obs.setup is not None and obs.current_span() is None\n"
         "print('a2a-blocked import ok')\n"
     )

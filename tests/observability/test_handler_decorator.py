@@ -38,11 +38,16 @@ from opentelemetry.trace import SpanKind, StatusCode
 from a2a_t.observability import _otel_compat
 from a2a_t.observability.attributes import (
     ATTR_A2A_CONTEXT_ID,
+    ATTR_A2A_MESSAGE_ID,
     ATTR_A2A_OPERATION_NAME,
     ATTR_A2A_PARTS_NUMBER,
     ATTR_A2A_REQUEST,
     ATTR_A2A_RESPONSE,
+    ATTR_A2A_ROLE,
     ATTR_A2A_TASK_ID,
+    ATTR_A2A_TRANSPORT,
+    ATTR_A2AT_NEGOTIATION_TYPE,
+    ATTR_A2AT_TEMPLATE_URI,
     ATTR_EXTENSION_NAME,
     ATTR_GEN_AI_CONVERSATION_ID,
     ATTR_GEN_AI_OPERATION_NAME,
@@ -63,7 +68,11 @@ from a2a_t.observability.server.handler_decorator import (
     A2ATRequestHandlerDecorator,
 )
 from tests.observability.stubs import (
+    FakeDescriptor,
+    FakeEnumType,
+    FakeEnumValue,
     FakeEventQueue,
+    FakeFieldDescriptor,
     FakeMessage,
     FakeRequestContext,
     FakeRequestHandler,
@@ -1170,3 +1179,725 @@ async def test_metric_config_disabled_records_no_metrics_but_spans(
     assert len(collected) == 2
     assert [span for span in exporter.get_finished_spans() if span.name == "SendStreamingMessage"]
     assert _metric_names(metric_reader) == set()
+
+
+class TestParentContextProvider:
+    """C1: three-tier parent resolution — headers > state[a2at.parent_traceparent] > provider > ambient."""
+
+    async def test_state_carrier_parent(self, exporter: InMemorySpanExporter) -> None:
+        """非 HTTP 入站：适配层在 state 写 a2at.parent_traceparent → server span 挂到该 traceparent"""
+        parent = _make_traceparent()
+        ctx = FakeServerCallContext(state={"a2at.parent_traceparent": parent[0]})
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T40", context_id="C40"))
+        decorator = A2ATRequestHandlerDecorator(inner)
+        await decorator.on_message_send(make_send_request({}, task_id="T40", context_id="C40"), ctx)
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == parent[1].span_id
+
+    async def test_call_context_state_carrier(self, exporter: InMemorySpanExporter) -> None:
+        """RequestContext 形态：call_context.state 写载体也能取到"""
+        parent = _make_traceparent()
+        ctx = FakeServerCallContext(state={})
+        ctx.call_context = SimpleNamespace(state={"a2at.parent_traceparent": parent[0]})
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T41", context_id="C41"))
+        decorator = A2ATRequestHandlerDecorator(inner)
+        await decorator.on_message_send(make_send_request({}, task_id="T41", context_id="C41"), ctx)
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == parent[1].span_id
+
+    async def test_provider_returns_traceparent_string(self, exporter: InMemorySpanExporter) -> None:
+        """provider 返回 traceparent 字符串 → 统一转换 → parent"""
+        parent = _make_traceparent()
+
+        def provider(ctx: Any) -> str:
+            return parent[0]
+
+        config = A2ATObservabilityConfig(parent_context_provider=provider)
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T42", context_id="C42"))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+        await decorator.on_message_send(make_send_request({}, task_id="T42", context_id="C42"), FakeServerCallContext())
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == parent[1].span_id
+
+    async def test_provider_returns_span_context(self, exporter: InMemorySpanExporter) -> None:
+        """provider 返回 SpanContext → 统一转换 → parent"""
+        parent = _make_traceparent()
+
+        def provider(ctx: Any) -> Any:
+            return parent[1]
+
+        config = A2ATObservabilityConfig(parent_context_provider=provider)
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T43", context_id="C43"))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+        await decorator.on_message_send(make_send_request({}, task_id="T43", context_id="C43"), FakeServerCallContext())
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == parent[1].span_id
+
+    async def test_provider_raises_swallows_and_falls_back(self, exporter: InMemorySpanExporter) -> None:
+        """provider 抛异常 → 吞掉 + WARN → 回落 ambient（新根）"""
+
+        def bad_provider(ctx: Any) -> Any:
+            raise RuntimeError("provider boom")
+
+        config = A2ATObservabilityConfig(parent_context_provider=bad_provider)
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T44", context_id="C44"))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+        await decorator.on_message_send(make_send_request({}, task_id="T44", context_id="C44"), FakeServerCallContext())
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is None
+
+    async def test_header_beats_state_carrier_beats_provider(self, exporter: InMemorySpanExporter) -> None:
+        """优先级：headers > state 载体 > provider"""
+        tp_header, sc_header = _make_traceparent()
+        tp_state, sc_state = _make_traceparent()
+        tp_provider, _ = _make_traceparent()
+
+        def provider(ctx: Any) -> str:
+            return tp_provider
+
+        config = A2ATObservabilityConfig(parent_context_provider=provider)
+        ctx = FakeServerCallContext(
+            state={"a2at.parent_traceparent": tp_state},
+            headers={"traceparent": tp_header},
+        )
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T45", context_id="C45"))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+        await decorator.on_message_send(make_send_request({}, task_id="T45", context_id="C45"), ctx)
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == sc_header.span_id  # headers 最高
+
+        # 去掉 headers → state 载体胜
+        ctx2 = FakeServerCallContext(state={"a2at.parent_traceparent": tp_state})
+        inner2 = FakeSimpleHandler(result=FakeMessage({}, task_id="T46", context_id="C46"))
+        decorator2 = A2ATRequestHandlerDecorator(inner2, config=config)
+        await decorator2.on_message_send(make_send_request({}, task_id="T46", context_id="C46"), ctx2)
+        span2 = next(s for s in exporter.get_finished_spans() if s.attributes.get("gen_ai.agent.a2at.task.id") == "T46")
+        assert span2.parent is not None
+        assert span2.parent.span_id == sc_state.span_id
+
+    async def test_no_config_no_change(self, exporter: InMemorySpanExporter) -> None:
+        """不配置 provider/state → 行为与批次一一致"""
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T47", context_id="C47"))
+        decorator = A2ATRequestHandlerDecorator(inner)
+        await decorator.on_message_send(make_send_request({}, task_id="T47", context_id="C47"), FakeServerCallContext())
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is None
+
+
+class TestPushDeliveryOutcome:
+    """D1: push 投递结果 + config_id（a2a-java #1229 parity）。"""
+
+    async def test_dispatch_true_sets_ok(self, exporter: InMemorySpanExporter) -> None:
+        """a2a-python _dispatch_notification 返回 True → set_status(OK)"""
+        push_sender = FakeDispatchPushSender(urls=["https://example.com/push"])
+        events = [make_status_event("T50", "TASK_STATE_WORKING")]
+        executor = FakeExecutor(events=events)
+        inner = FakeStreamingHandler(executor)
+        inner._push_sender = push_sender
+        decorator = A2ATRequestHandlerDecorator(inner)
+        params = make_send_request({}, task_id="T50", context_id="C50")
+
+        async for _ in decorator.on_message_send_stream(params, FakeServerCallContext()):
+            pass
+        await inner._push_sender.send_notification("T50", make_status_event("T50", "TASK_STATE_WORKING"))
+
+        push_spans = [s for s in exporter.get_finished_spans() if s.name == "SendMessage-pushNotification"]
+        assert len(push_spans) >= 1
+        for span in push_spans:
+            assert span.status.status_code == StatusCode.OK
+
+    async def test_dispatch_false_sets_error(self, exporter: InMemorySpanExporter) -> None:
+        """dispatch 返回 False → set_status(ERROR, 'push delivery failed')"""
+        push_sender: Any = _FailingDispatchPushSender(urls=["https://example.com/push"])
+        events = [make_status_event("T51", "TASK_STATE_WORKING")]
+        executor = FakeExecutor(events=events)
+        inner = FakeStreamingHandler(executor)
+        inner._push_sender = push_sender
+        decorator = A2ATRequestHandlerDecorator(inner)
+        params = make_send_request({}, task_id="T51", context_id="C51")
+
+        async for _ in decorator.on_message_send_stream(params, FakeServerCallContext()):
+            pass
+        await inner._push_sender.send_notification("T51", make_status_event("T51", "TASK_STATE_WORKING"))
+
+        push_spans = [s for s in exporter.get_finished_spans() if s.name == "SendMessage-pushNotification"]
+        assert len(push_spans) >= 1
+        for span in push_spans:
+            assert span.status.status_code == StatusCode.ERROR
+            assert span.status.description == "push delivery failed"
+
+    async def test_config_id_attribute(self, exporter: InMemorySpanExporter) -> None:
+        """push span 携带 gen_ai.agent.a2a.config_id = push_info.id"""
+        push_sender = _ConfigIdDispatchPushSender(urls=["https://example.com/push"], config_id="cfg-123")
+        events = [make_status_event("T52", "TASK_STATE_WORKING")]
+        executor = FakeExecutor(events=events)
+        inner = FakeStreamingHandler(executor)
+        inner._push_sender = push_sender
+        decorator = A2ATRequestHandlerDecorator(inner)
+        params = make_send_request({}, task_id="T52", context_id="C52")
+
+        async for _ in decorator.on_message_send_stream(params, FakeServerCallContext()):
+            pass
+        await inner._push_sender.send_notification("T52", make_status_event("T52", "TASK_STATE_WORKING"))
+
+        push_spans = [s for s in exporter.get_finished_spans() if s.name == "SendMessage-pushNotification"]
+        assert len(push_spans) >= 1
+        attrs = push_spans[0].attributes or {}
+        assert attrs.get("gen_ai.agent.a2a.config_id") == "cfg-123"
+
+
+class _FailingDispatchPushSender(FakeDispatchPushSender):
+    """Simulates a2a-python swallowing a business exception → returns False."""
+
+    async def _dispatch_notification(self, event: Any, push_info: Any, task_id: str) -> bool:
+        return False
+
+
+class _ConfigIdDispatchPushSender(FakeDispatchPushSender):
+    """TaskPushNotificationConfig shape: push_info.id exists before dispatch (a2a-python
+    fetches the config from the store; it is never mutated during dispatch)."""
+
+    def __init__(self, urls: list[str], config_id: str) -> None:
+        super().__init__(urls)
+        for push_info in self.push_infos:
+            push_info.id = config_id
+
+
+class TestPushOutboundTraceparent:
+    """D1: push 出站 traceparent 注入（httpx client event hook）。"""
+
+    def test_hook_installed_and_idempotent(self):
+        """_install_push_traceparent_hook 装上 request hook；二次安装幂等"""
+        import httpx
+
+        class HookTestSender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(event_hooks={"request": []})
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        sender = HookTestSender()
+        decorator = A2ATPushSenderDecorator(sender)
+        assert decorator._install_push_traceparent_hook() is True
+        hooks = sender._client._event_hooks.get("request", [])
+        assert len(hooks) == 1
+        assert getattr(hooks[0], "_a2at_push_hook", False) is True
+        # 幂等
+        assert decorator._install_push_traceparent_hook() is True
+        assert len(sender._client._event_hooks.get("request", [])) == 1
+
+    def test_no_client_returns_false(self):
+        """sender 无 _client → False，不抛异常"""
+        class NoClientSender:
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        decorator = A2ATPushSenderDecorator(NoClientSender())
+        assert decorator._install_push_traceparent_hook() is False
+
+    async def test_existing_hooks_preserved(self):
+        """已有 event_hooks 保留（追加不替换）"""
+        import httpx
+
+        async def existing_hook(request: Any) -> None:
+            pass
+
+        class Sender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(event_hooks={"request": [existing_hook]})
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        sender = Sender()
+        decorator = A2ATPushSenderDecorator(sender)
+        assert decorator._install_push_traceparent_hook() is True
+        hooks = sender._client._event_hooks.get("request", [])
+        assert len(hooks) == 2  # existing + ours
+        assert hooks[0] is existing_hook  # 保留在前面
+
+    async def test_injects_when_span_active(self):
+        """有活跃 push span 时出站请求头写入 traceparent；不覆盖已有 traceparent"""
+        import httpx
+
+        class RecordingSender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(event_hooks={"request": []})
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        sender = RecordingSender()
+        decorator = A2ATPushSenderDecorator(sender)
+        decorator._install_push_traceparent_hook()
+
+        # 模拟：在 push span 激活期间发起 httpx 请求
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+        exporter = InMemorySpanExporter()
+        trace.set_tracer_provider(TracerProvider())
+        trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(exporter))
+
+        with trace.get_tracer("t").start_as_current_span("push-span") as span:
+            # 构造 httpx Request，调用 hook
+            req = httpx.Request("POST", "https://example.com/push", headers={})
+            hook = sender._client._event_hooks["request"][0]
+            await hook(req)
+            assert "traceparent" in req.headers
+            expected_span_id = f"{span.get_span_context().span_id:016x}"
+            assert req.headers["traceparent"].split("-")[2] == expected_span_id
+
+            # 已有 traceparent 不覆盖（须在 span 激活期间验证，守卫才真正被测到）
+            req2 = httpx.Request("POST", "https://example.com/push", headers={"traceparent": "00-" + "a" * 32 + "-" + "b" * 16 + "-01"})
+            await hook(req2)
+            assert req2.headers["traceparent"] == "00-" + "a" * 32 + "-" + "b" * 16 + "-01"  # 未变
+
+    async def test_injects_task_id_header_during_dispatch(self, exporter: InMemorySpanExporter) -> None:
+        """D1: 出站 push 请求同时传播 a2at-task-id——wrapped _dispatch_notification 期间发出的
+        httpx 请求头带上 task_id（receiver 侧任务关联），与 traceparent 同在。"""
+        import httpx
+
+        captured: dict[str, str] = {}
+
+        def transport_handler(request: httpx.Request) -> httpx.Response:
+            for key in ("traceparent", "a2at-task-id"):
+                if key in request.headers:
+                    captured[key] = request.headers[key]
+            return httpx.Response(200)
+
+        class HttpxDispatchSender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(
+                    transport=httpx.MockTransport(transport_handler),
+                    event_hooks={"request": []},
+                )
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+            async def _dispatch_notification(self, event: Any, push_info: Any, task_id: str) -> bool:
+                await self._client.post(push_info.url)
+                return True
+
+        sender = HttpxDispatchSender()
+        decorator = A2ATPushSenderDecorator(sender)
+        assert decorator.install_dispatch_wrapper() is True
+
+        await sender._dispatch_notification(SimpleNamespace(), FakePushInfo("https://example.com/push"), "T-D1")
+
+        # push span 激活期间：traceparent 与 a2at-task-id 同时注入
+        assert captured["a2at-task-id"] == "T-D1"
+        assert "traceparent" in captured
+        push_spans = [s for s in exporter.get_finished_spans() if s.name == "SendMessage-pushNotification"]
+        assert len(push_spans) == 1
+        assert (push_spans[0].attributes or {}).get(ATTR_TASK_ID) == "T-D1"
+
+    async def test_task_id_header_never_overwritten_and_reset_after_dispatch(self) -> None:
+        """D1: 已有 a2at-task-id 不覆盖；dispatch 结束后 contextvar 复位（后续请求不误带旧 task_id）。"""
+        import httpx
+
+        class HookOnlySender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(event_hooks={"request": []})
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        sender = HookOnlySender()
+        decorator = A2ATPushSenderDecorator(sender)
+        decorator._install_push_traceparent_hook()
+        hook = sender._client._event_hooks["request"][0]
+
+        token = handler_decorator._PUSH_TASK_ID.set("T-current")
+        try:
+            req = httpx.Request("POST", "https://example.com/push", headers={"a2at-task-id": "preset"})
+            await hook(req)
+            assert req.headers["a2at-task-id"] == "preset"  # 已有值不覆盖
+        finally:
+            handler_decorator._PUSH_TASK_ID.reset(token)
+
+        # 无 task_id 上下文（contextvar 已复位/未设置）→ 不注入
+        req2 = httpx.Request("POST", "https://example.com/push")
+        await hook(req2)
+        assert "a2at-task-id" not in req2.headers
+
+
+# --------------------------------------------------------------------------------------
+# F: data volume control — event_span_enabled + span_filter（默认 = 现行为，全部 opt-in）
+# --------------------------------------------------------------------------------------
+
+
+async def _collect_stream(decorator: A2ATRequestHandlerDecorator, task_id: str, context_id: str) -> None:
+    _ = [
+        event
+        async for event in decorator.on_message_send_stream(
+            make_send_request({}, task_id=task_id, context_id=context_id), FakeServerCallContext()
+        )
+    ]
+
+
+class TestEventSpanGate:
+    """F: event span 开关与 span_filter 只减 span 不减日志；entry/negotiation/push 不受影响。"""
+
+    async def test_event_span_disabled_no_event_spans(self, exporter: InMemorySpanExporter) -> None:
+        config = A2ATObservabilityConfig(event_span_enabled=False)
+        events = [make_status_event("T60", "TASK_STATE_WORKING"), make_final_event("T60")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T60", "C60")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names  # entry span 存在
+        assert "SendStreamingMessage-event" not in names  # event span 不存在
+
+    async def test_event_span_disabled_logs_still_fire(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """F: gate 只控制 span——event log 照常（channel 2 不动）。"""
+        config = A2ATObservabilityConfig(event_span_enabled=False)
+        events = [make_status_event("T61", "TASK_STATE_WORKING"), make_final_event("T61")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        with caplog.at_level(logging.INFO, logger="a2at.observability"):
+            await _collect_stream(decorator, "T61", "C61")
+
+        assert "SendStreamingMessage-event" not in [s.name for s in exporter.get_finished_spans()]
+        assert any("task.status_changed" in record.getMessage() for record in caplog.records)
+
+    async def test_event_span_disabled_via_env(self, exporter: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch) -> None:
+        """F: A2AT_EVENT_SPAN_ENABLED=false（无显式 config 字段）同样生效。"""
+        monkeypatch.setenv("A2AT_EVENT_SPAN_ENABLED", "false")
+        events = [make_status_event("T62", "TASK_STATE_WORKING"), make_final_event("T62")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner)  # 内部 config 走 env 懒解析
+
+        await _collect_stream(decorator, "T62", "C62")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-event" not in names
+
+    async def test_span_filter_drops_matching(self, exporter: InMemorySpanExporter) -> None:
+        """F: filter 返回 False 的 span 不创建；entry span 照常。"""
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: not name.endswith("-event"))
+        events = [make_status_event("T63", "TASK_STATE_WORKING"), make_final_event("T63")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T63", "C63")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-event" not in names
+
+    async def test_span_filter_receives_name_and_attribute_snapshot(self, exporter: InMemorySpanExporter) -> None:
+        """F: filter 收到（span 名, 属性快照）——事件 span 至少含 kind/task_id。"""
+        seen: list[tuple[str, dict[str, Any]]] = []
+
+        def record_filter(name: str, attrs: dict[str, Any]) -> bool:
+            seen.append((name, dict(attrs)))
+            return True
+
+        config = A2ATObservabilityConfig(span_filter=record_filter)
+        events = [make_status_event("T64", "TASK_STATE_WORKING")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T64", "C64")
+
+        event_calls = [(n, a) for n, a in seen if n == "SendStreamingMessage-event"]
+        assert len(event_calls) == 1
+        assert event_calls[0][1][ATTR_STREAMING_EVENT_KIND] == "status"
+        assert event_calls[0][1][ATTR_TASK_ID] == "T64"
+
+    async def test_span_filter_exception_still_creates(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """F: filter 抛异常 → 吞掉 + WARN + 默认创建（不因 filter 挂掉而丢 span）。"""
+
+        def bad_filter(name: str, attrs: object) -> bool:
+            raise RuntimeError("filter boom")
+
+        config = A2ATObservabilityConfig(span_filter=bad_filter)
+        events = [make_status_event("T65", "TASK_STATE_WORKING"), make_final_event("T65")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        with caplog.at_level(logging.WARNING, logger="a2at.observability"):
+            await _collect_stream(decorator, "T65", "C65")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-event" in names
+        assert any("span_filter" in record.getMessage() for record in caplog.records)
+
+    async def test_span_filter_drops_entry_span(self, exporter: InMemorySpanExporter) -> None:
+        """F: entry span 也走 filter（返回 False → 不创建，业务与指标照常）。"""
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: name != "SendStreamingMessage")
+        events = [make_status_event("T66", "TASK_STATE_WORKING")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T66", "C66")  # 业务流不受影响
+
+        assert "SendStreamingMessage" not in [s.name for s in exporter.get_finished_spans()]
+
+    async def test_span_filter_drops_negotiation_span(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """F: 协商 span 走 filter；协商日志照常。"""
+        config = A2ATObservabilityConfig(span_filter=lambda name, attrs: not name.endswith("-negotiation"))
+        message = FakeMessage(
+            {
+                _NEGOTIATION_T_URI: "counter-offer",
+                "negotiationContext": {"id": "N60", "round": 3, "maxRounds": 5, "performative": "ACCEPT"},
+            },
+            task_id="T67",
+            context_id="C67",
+        )
+        inner = FakeStreamingHandler(FakeExecutor(events=[message]))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        with caplog.at_level(logging.DEBUG, logger="a2at.observability"):
+            await _collect_stream(decorator, "T67", "C67")
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendStreamingMessage-negotiation" not in names
+        assert any("negotiation.message" in record.getMessage() for record in caplog.records)
+
+    async def test_span_filter_drops_push_span(self, exporter: InMemorySpanExporter) -> None:
+        """F: push span 走 filter（返回 False → 不创建，推送业务照常）。"""
+        config = A2ATObservabilityConfig(
+            span_filter=lambda name, attrs: name != "SendMessage-pushNotification"
+        )
+        executor = FakeExecutor(events=[make_status_event("T68", "TASK_STATE_WORKING")])
+        inner = FakeStreamingHandler(executor)
+        sender = FakeDispatchPushSender(["https://hook-one"])
+        inner._push_sender = sender
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await _collect_stream(decorator, "T68", "C68")
+        await inner._push_sender.send_notification("T68", make_status_event("T68", "TASK_STATE_WORKING"))
+
+        names = [span.name for span in exporter.get_finished_spans()]
+        assert "SendStreamingMessage" in names
+        assert "SendMessage-pushNotification" not in names
+        assert sender.dispatched == [("T68", "https://hook-one")]  # 推送本身不受影响
+
+    async def test_no_filter_event_spans_unchanged(self, exporter: InMemorySpanExporter) -> None:
+        """F 控制组：默认配置下 event span 数量与现行为一致（默认 = 现行为）。"""
+        events = [make_status_event("T69", "TASK_STATE_WORKING"), make_final_event("T69")]
+        inner = FakeStreamingHandler(FakeExecutor(events=events))
+        decorator = A2ATRequestHandlerDecorator(inner)
+
+        await _collect_stream(decorator, "T69", "C69")
+
+        assert len([s for s in exporter.get_finished_spans() if s.name == "SendStreamingMessage-event"]) == 2
+
+
+# --------------------------------------------------------------------------------------
+# G: 语义属性补齐 — server-side message_id/role + transport + template.uri + negotiation.type
+# --------------------------------------------------------------------------------------
+
+
+async def test_server_message_id_and_role_attributes(exporter: InMemorySpanExporter) -> None:
+    """G: 服务端补写 message_id/role（a2a-java 已核实写入，原 client-only 是对齐遗漏）。"""
+    params = make_send_request({}, task_id="T70", context_id="C70", message_id="M70")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2A_MESSAGE_ID] == "M70"
+    assert attrs[ATTR_A2A_ROLE] == "ROLE_USER"
+
+
+async def test_server_message_id_absent_when_unset(exporter: InMemorySpanExporter) -> None:
+    """G: message_id 为空（未设/零值）→ 不写属性。"""
+    params = make_send_request({}, task_id="T71", context_id="C71")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert ATTR_A2A_MESSAGE_ID not in attrs
+
+
+async def test_server_role_absent_when_none(exporter: InMemorySpanExporter) -> None:
+    """G: role 为 None → 不写属性（结构访问永不抛）。"""
+    params = make_send_request({}, task_id="T72", context_id="C72")
+    params.message.role = None
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert ATTR_A2A_ROLE not in attrs
+
+
+async def test_server_role_proto_int_resolves_to_enum_name(exporter: InMemorySpanExporter) -> None:
+    """G: 真实 a2a-sdk 的 Message.role 是 proto int（Role.ROLE_USER == 1）→ 经 DESCRIPTOR 解析为枚举名。"""
+    params = make_send_request({}, task_id="T75", context_id="C75")
+    params.message.role = 1
+    params.message.DESCRIPTOR = FakeDescriptor(
+        {"role": FakeFieldDescriptor(FakeEnumType({1: FakeEnumValue("ROLE_USER")}))}
+    )
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2A_ROLE] == "ROLE_USER"
+
+
+async def test_transport_attribute_from_context_state(exporter: InMemorySpanExporter) -> None:
+    """G: gen_ai.agent.a2a.transport ← ServerCallContext.state['transport']（a2a-java parity）。"""
+    params = make_send_request({}, task_id="T73", context_id="C73")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext(state={"transport": "grpc"}))
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2A_TRANSPORT] == "grpc"
+
+
+async def test_transport_attribute_call_context_fallback(exporter: InMemorySpanExporter) -> None:
+    """G: RequestContext 形状时从 call_context.state 兜底（与 _extract_headers 同一查找范围）。"""
+    params = make_send_request({}, task_id="T74", context_id="C74")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+    context = SimpleNamespace(call_context=FakeServerCallContext(state={"transport": "http_json"}))
+
+    await decorator.on_message_send(params, context)
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2A_TRANSPORT] == "http_json"
+
+
+async def test_transport_attribute_absent_without_state_value(exporter: InMemorySpanExporter) -> None:
+    """G: state 无 transport 值 → 不写属性（默认路径行为不变）。"""
+    params = make_send_request({}, task_id="T75", context_id="C75")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert ATTR_A2A_TRANSPORT not in attrs
+
+
+@pytest.mark.parametrize(
+    ("template_uri", "expected_type"),
+    [
+        ("Negotiation-T/information-negotiation/propose/v1", "INFORMATION"),
+        ("Negotiation-T/target-negotiation/accept-reject/v1", "TARGET"),
+        ("Negotiation-T/feasibility-negotiation/propose/v1", "FEASIBILITY"),
+    ],
+)
+async def test_template_uri_and_negotiation_type_attributes(
+    exporter: InMemorySpanExporter, template_uri: str, expected_type: str
+) -> None:
+    """G: templateUri 元数据 → template.uri；协商模板 URI → negotiation.type。"""
+    params = make_send_request(
+        {_NEGOTIATION_T_URI: "offer", "templateUri": template_uri},
+        task_id="T76",
+        context_id="C76",
+    )
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2AT_TEMPLATE_URI] == template_uri
+    assert attrs[ATTR_A2AT_NEGOTIATION_TYPE] == expected_type
+
+
+async def test_template_uri_without_negotiation_type(exporter: InMemorySpanExporter) -> None:
+    """G: 非协商模板 → 只写 template.uri，不写 negotiation.type。"""
+    params = make_send_request(
+        {_TASK_T_URI: "prompt", "templateUri": "Task-T/network-layer/ran-energy-saving/v1"},
+        task_id="T77",
+        context_id="C77",
+    )
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2AT_TEMPLATE_URI] == "Task-T/network-layer/ran-energy-saving/v1"
+    assert ATTR_A2AT_NEGOTIATION_TYPE not in attrs
+
+
+async def test_template_attributes_absent_without_template_uri(exporter: InMemorySpanExporter) -> None:
+    """G: metadata 无 templateUri → 两个属性都不写（默认行为不变）。"""
+    params = make_send_request({}, task_id="T78", context_id="C78")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert ATTR_A2AT_TEMPLATE_URI not in attrs
+    assert ATTR_A2AT_NEGOTIATION_TYPE not in attrs
+
+
+class TestAttributeProviderG:
+    """G: attribute_provider — 用户扩展属性（不暴露原始 span）。"""
+
+    async def test_extra_attributes_written(self, exporter: InMemorySpanExporter) -> None:
+        """G: provider 收到（span 名, 属性快照），返回的 Mapping 写入 entry span。"""
+        seen: list[tuple[str, dict[str, Any]]] = []
+
+        def provider(name: str, attrs: dict[str, Any]) -> dict[str, str]:
+            seen.append((name, dict(attrs)))
+            return {"custom.attribute": "custom-value"}
+
+        config = A2ATObservabilityConfig(attribute_provider=provider)
+        params = make_send_request({}, task_id="T79", context_id="C79")
+        inner = FakeSimpleHandler()
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await decorator.on_message_send(params, FakeServerCallContext())
+
+        attrs = exporter.get_finished_spans()[0].attributes or {}
+        assert attrs["custom.attribute"] == "custom-value"
+        assert seen[0][0] == "SendMessage"
+        assert seen[0][1][ATTR_TASK_ID] == "T79"  # 快照含请求属性
+
+    async def test_provider_raises_omits_and_warns(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """G: provider 抛异常 → 吞掉 + WARN，业务与 span 照常。"""
+
+        def boom(name: str, attrs: object) -> dict[str, str]:
+            raise RuntimeError("provider boom")
+
+        config = A2ATObservabilityConfig(attribute_provider=boom)
+        params = make_send_request({}, task_id="T80", context_id="C80")
+        inner = FakeSimpleHandler()
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        with caplog.at_level(logging.WARNING, logger="a2at.observability"):
+            await decorator.on_message_send(params, FakeServerCallContext())
+
+        assert [span.name for span in exporter.get_finished_spans()] == ["SendMessage"]
+        assert any("attribute_provider" in record.getMessage() for record in caplog.records)
+

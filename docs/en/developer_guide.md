@@ -1446,12 +1446,26 @@ All observability configuration items are read from OS environment variables (no
 | `OTEL_SERVICE_NAME` (or `A2AT_SERVICE_NAME`) | `a2a-t-agent` | Service name |
 | `A2AT_AGENT_ROLE` | unset | Process role marker (such as `client` / `server`), written into the resource attribute `agent.role` |
 | `A2AT_EXPORTER_PROTOCOL` | `grpc` | Export protocol; `http/protobuf` is also supported |
+| `OTEL_EXPORTER_OTLP_HEADERS` | unset | OTLP exporter authentication headers for authenticated collectors, standard `key1=value1,key2=value2` format; an explicit `otlp_headers` config value takes precedence |
+| `A2AT_EVENT_SPAN_ENABLED` | `true` | Per-event span switch; `false` turns off only the one-record-per-streaming-event spans — entry / negotiation / push records and the event logs stay on (see 1.7.10) |
 | `A2AT_EXTRACT_REQUEST` / `A2AT_EXTRACT_RESPONSE` | `false` | Whether to write the request/response message payload into the attributes of the trace records (JSON, truncated per the same rule as the payload logs) |
 | `A2AT_LOGS_PAYLOAD_ENABLED` | `false` | Whether to include the message payload in the structured logs |
 | `A2AT_LOGS_PAYLOAD_MAX_LENGTH` | `4096` | Maximum length (characters) of one payload entry; the excess is truncated and marked with `[truncated]` |
 | `OTEL_INSTRUMENTATION_A2AT_SDK_ENABLED` | `true` | Hard switch; `false` disables all observability logic at module load time |
 
 > Risk warning: with `A2AT_EXTRACT_REQUEST` / `A2AT_EXTRACT_RESPONSE` or `A2AT_LOGS_PAYLOAD_ENABLED` enabled, the request and response payloads (including the prompt content) enter the trace attributes or the logs and may contain sensitive information — use them only during joint debugging and keep them off in production; long payloads also increase the data volume significantly, so control them with `A2AT_LOGS_PAYLOAD_MAX_LENGTH`. For redaction, pass a custom `payload_redactor` function when constructing `A2ATObservabilityConfig` (redaction runs before truncation), and pass the config through `register_client_factory(factory, config=...)` or `A2ATRequestHandlerDecorator(handler, config=...)`.
+
+Beyond environment variables, fine-grained code-level control is passed through `A2ATObservabilityConfig` constructor arguments (explicit arguments > env vars > defaults) — via `register_client_factory(factory, config=...)`, `A2ATRequestHandlerDecorator(handler, config=...)`, `wrap_client(client, config=...)`, or `a2at_client_call(..., config=...)`. The fields added by the observability integration layer (existing fields such as the per-data-type switches and `payload_redactor` are covered above):
+
+| Field | Description |
+| --- | --- |
+| `otlp_headers` | OTLP exporter authentication headers (such as `{"authorization": "Bearer ..."}`) for authenticated collectors; excluded from `repr` so secrets never leak into logs or exception traces; an explicit value beats the `OTEL_EXPORTER_OTLP_HEADERS` env var |
+| `parent_context_provider` | Server-side parent-context callback `Callable[[context], Context \| SpanContext \| str \| None]` — called per request, so it must be fast and non-blocking; see 1.7.8 |
+| `event_span_enabled` | Per-event span switch, the code-level counterpart of `A2AT_EVENT_SPAN_ENABLED`; see 1.7.10 |
+| `span_filter` | Creation-time SDK-span filter `(span_name, attributes) -> bool`; `False` skips the span; see 1.7.10 |
+| `scope_allowlist` | Instrumentation-scope allowlist, honored only for the SDK auto-installed providers; see 1.7.10 |
+| `sampler` | Pass-through OTel `Sampler`, honored only for the SDK auto-installed providers; see 1.7.10 |
+| `attribute_provider` | Extra server entry-record attributes `(span_name, attribute_snapshot) -> Mapping`; see 1.7.12 |
 
 ### 1.7.5 Adding Observability Data in Business Code (Optional)
 
@@ -1496,6 +1510,161 @@ client = trace_facade(A2ATClient(env_path=Path("package_data/.env")))
 ```
 
 > The entry points above automatically become no-ops (producing no records) when the observability dependencies are not installed or the master switch is off, so the business code needs no extra checks.
+
+### 1.7.6 Transport-Agnostic Client Call
+
+Requests that do NOT travel through the official a2a-sdk client — a hand-rolled httpx transport, a vendor SDK, or a message queue — get one-line wrapping via `a2at_client_call`: the call produces the same client entry record as the official client (operation name, identifiers, extension / negotiation attributes, dual duration metrics, status set by outcome) and has `traceparent` injected into the outgoing headers. The context manager yields `A2ATClientCall(span, headers)`:
+
+```python
+import httpx
+from a2a_t.observability import a2at_client_call
+
+with a2at_client_call(
+    "SendMessage",                              # span / operation name
+    headers={"Authorization": "Bearer ..."},    # a FRESH dict per call
+    task_id="task-42",
+    context_id="ctx-7",
+    protocol="http/json",
+) as call:
+    resp = httpx.post(url, json=payload, headers=call.headers)
+    # "traceparent" has been injected into call.headers;
+    # call.span is this step's record (None when observability is off)
+```
+
+Parameters: `operation` (span name); `headers` (the request headers dict, injected in place); `task_id` / `context_id` / `message_id` (identifiers written onto the record); `role` (message role); `message_metadata` (message metadata mapping — `extension.name`, `negotiation.*` and the regex business attributes are extracted from it); `extensions` (A2A-T extension URIs); `parts_count` (message part count); `protocol` (transport protocol name); `attributes` (extra attributes merged onto the record); `config` (optional `A2ATObservabilityConfig` override).
+
+| Aspect | Behavior |
+| --- | --- |
+| Parent resolution order | An existing `traceparent` in `headers` (the call joins that trace) → the current ambient context → a new root |
+| Degradation | Observability dependencies missing, master switch off, or trace off → no-op: `call.span` is `None` and `headers` is unchanged; with only trace off, the duration metrics still record |
+| Headers reuse | Pass a FRESH dict per call: reusing a dict leaves the previous call's `traceparent` inside, and the next call silently becomes its child |
+
+### 1.7.7 Traceparent Continuation (Async Callback Recovery)
+
+Async callbacks, late push notifications, and process restarts cannot rely on the ambient context — by the time the follow-up work runs, the original step is long gone. The continuation convention:
+
+| Scenario | API | Trace relationship |
+| --- | --- | --- |
+| Synchronous continuation — the new step is a child of the original one | `A2ATSpan("step", parent_traceparent=tp)` | PARENT |
+| Async / late / restarted continuation — an independent branch of the same trace | `A2ATSpan("step", link_traceparents=(tp,))` | LINK (NOT parent) |
+
+The distinction matters: a LINK keeps the two records correlated without making the late step the parent of unrelated later work. Extract the traceparent mid-processing via `current_span().traceparent` (or the `traceparent` property of a manual `A2ATSpan`); attach a link to an already-started span with `add_link_traceparent(tp)`. Invalid traceparent strings are silently ignored, never raised:
+
+```python
+from a2a_t.observability import A2ATSpan, current_span
+
+# At request time: capture the trace identity of the in-flight step
+span = current_span()
+tp = span.traceparent if span is not None else None
+mq.publish(request_body, properties={"traceparent": tp})
+
+# Later, possibly in another process:
+
+with A2ATSpan("on_task_completed", parent_traceparent=tp):   # sync follow-up → child
+    notify_upstream()
+
+with A2ATSpan("push_notification", link_traceparents=(tp,)):  # async / late → LINK
+    send_push()
+```
+
+Interop helpers convert between the traceparent string and OTel objects: `span_context_from_traceparent` (string → `SpanContext`, `None` on invalid input), `traceparent_from_span_context` (the reverse), and `context_from_traceparent` (string → a `Context` usable as `start_span(context=...)`). For plain header propagation keep using `inject_traceparent(headers)` / `extract_trace_context(headers)` and the `TRACEPARENT_HEADER` constant.
+
+### 1.7.8 Server Parent Resolution (Non-HTTP Inbound)
+
+The server entry record resolves its parent trace in a fixed order: **request headers (`traceparent`) → the `state["a2at.parent_traceparent"]` carrier → the configured `parent_context_provider` → the ambient context**. The last two tiers serve inbound paths without HTTP headers (message-queue adapters, internal RPC):
+
+1. **State carrier**: before handing a message to the request handler, write the upstream traceparent into the call context state — the lookup covers both `context.state` and `context.call_context.state`.
+2. **`parent_context_provider`**: a config callback `Callable[[context], Context | SpanContext | str | None]`, called per request — it must be fast and non-blocking, and returning a plain traceparent string is accepted. Provider exceptions are swallowed with a WARN and the next tier applies.
+
+```python
+from a2a.server.request_handlers import DefaultRequestHandler
+from a2a_t.observability import A2ATObservabilityConfig, A2ATRequestHandlerDecorator
+
+def parent_from_envelope(context):
+    # MQ adapter: the upstream traceparent rides on the call context
+    return getattr(context, "envelope_traceparent", None)  # a str is accepted
+
+config = A2ATObservabilityConfig(parent_context_provider=parent_from_envelope)
+request_handler = A2ATRequestHandlerDecorator(
+    DefaultRequestHandler(agent_executor=executor, task_store=store, agent_card=card),
+    config=config,
+)
+```
+
+The state-carrier variant, on the adapter side:
+
+```python
+# MQ adapter: stash the upstream traceparent before the handler runs
+context.state["a2at.parent_traceparent"] = message.properties["traceparent"]
+```
+
+### 1.7.9 Lifecycle and Diagnostics
+
+- `flush(timeout_seconds=5)`: flush the trace / metric / log providers installed by the SDK auto-config (user-installed providers are never touched). Call it before a quick process exit to avoid losing buffered records; one provider's flush failure is logged and does not block the others.
+- `shutdown()`: shut down the SDK-installed providers (pending records are flushed); idempotent — safe to call from both atexit and tests; user-installed providers untouched.
+- `otel_status() -> OtelStatus(configured, reason, provider_owner)`: three-state diagnostics answering "why is my telemetry not flowing" — `provider_owner` is `"none"` (OTel not installed, or nothing configured yet), `"user"` (a user-installed provider made the auto-config skip), or `"sdk"` (auto-configured by this SDK).
+- `setup(endpoint, service_name, protocol)`: gains a `protocol` parameter taking the same values as `A2AT_EXPORTER_PROTOCOL` (`grpc` / `http/protobuf`; invalid values fall back to `grpc` with a warning).
+
+```python
+from a2a_t.observability import otel_status, setup, shutdown
+
+setup(endpoint="http://collector:4318", service_name="my-agent", protocol="http/protobuf")
+# ... at process exit:
+print(otel_status())  # OtelStatus(configured=True, reason='sdk auto-configured', provider_owner='sdk')
+shutdown()            # idempotent
+```
+
+### 1.7.10 Data Volume Control
+
+Four opt-in knobs on `A2ATObservabilityConfig` trim the record volume; the defaults keep the current behavior:
+
+| Field | Level | Behavior |
+| --- | --- | --- |
+| `event_span_enabled` (env `A2AT_EVENT_SPAN_ENABLED`, default `true`) | Per-event records | `false` turns off ONLY the one-record-per-streaming-event spans; entry / negotiation / push records and the event logs stay on |
+| `span_filter` | Creation time | `(span_name, attributes) -> bool`; `False` skips the SDK-created record before it starts; a raising filter defaults to creating it |
+| `scope_allowlist` | Instrumentation scope | Records from instrumentation scopes outside the allowlist are dropped; effective only for the SDK auto-installed TracerProvider |
+| `sampler` | Sampling | Pass-through OTel `Sampler` for the SDK auto-installed provider; combine with `scope_allowlist` to drop third-party instrumentation noise |
+
+```python
+from a2a_t.observability import A2ATObservabilityConfig
+
+config = A2ATObservabilityConfig(
+    event_span_enabled=False,                                   # stop per-event records
+    span_filter=lambda name, attrs: not name.endswith("-event"),
+    scope_allowlist=("a2a_t.observability",),                   # keep only SDK instrumentation
+)
+```
+
+### 1.7.11 Integration Utilities
+
+Two one-line helpers cover the remaining integration gaps:
+
+- `wrap_client(client, config=None)`: retrofits observability onto an a2a-sdk client that was built before `register_client_factory` (or hand-constructed) — its `_transport` is replaced in place with the observability decorator. The client is returned so the call can chain onto a construction expression; idempotent; a client without `_transport` is returned as-is.
+- `instrument_httpx(client, header_name="traceparent")`: appends a request event hook to an httpx `AsyncClient`-shaped object that injects the current span's W3C `traceparent` into every outbound request — A2A and non-A2A alike. Existing headers (including a caller-set `traceparent`) are never overwritten, prior event hooks are preserved, and the call is idempotent.
+
+```python
+import httpx
+from a2a_t.observability import instrument_httpx, wrap_client
+
+a2a_client = wrap_client(factory.create(agent_card))  # retrofit an already-built client
+http = instrument_httpx(httpx.AsyncClient())         # outbound traceparent for ALL its requests
+```
+
+### 1.7.12 Semantic Attributes
+
+The server entry record now also carries `message_id` and `role` (a2a-java parity; previously client-only), plus the transport marker `gen_ai.agent.a2a.transport` (read from the call context state), and — extracted from the message metadata — `gen_ai.agent.a2at.template.uri` and `gen_ai.agent.a2at.negotiation.type` (INFORMATION / TARGET / FEASIBILITY), naming the task template and the negotiation flavor of the interaction.
+
+For business fields beyond the built-in set, the `attribute_provider` config field is the extension point: a `Callable[[span_name, attribute_snapshot], Mapping]` invoked when the server entry record writes its attributes; the items of the returned mapping are merged onto the record. The raw span object is never handed out, and a raising provider only loses its extra attributes (WARN) without touching the business flow:
+
+```python
+from a2a_t.observability import A2ATObservabilityConfig
+
+config = A2ATObservabilityConfig(
+    attribute_provider=lambda name, attrs: {
+        "biz.tenant": attrs.get("gen_ai.conversation.id", "-").split(":")[0],
+    },
+)
+```
 
 ## 1.8 Configuration Reference
 
