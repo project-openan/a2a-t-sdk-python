@@ -89,7 +89,7 @@ def build_tester_routes(
     page_html = (TESTER_DIR / "index.html").read_text(encoding="utf-8").replace(
         "__A2AT_LANGUAGE__", resolved_language
     )
-    resolved_catalog = catalog or CaseCatalog()
+    resolved_catalog = catalog or CaseCatalog(language=resolved_language)
     batches = EvalBatchManager(
         runs=runs,
         catalog=resolved_catalog,
