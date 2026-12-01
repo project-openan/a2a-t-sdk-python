@@ -40,12 +40,18 @@ _A2A_IMPORT_EXEMPT = {
 }
 
 #: spec §5.1: 12 APIs + 17 A2A-T constants + 6 GenAI constants; batch-1 adds 5
-#: (a2at_client_call + traceparent interop, spec §3.1 A1 / B1 / B2) → 39 names.
+#: (a2at_client_call + traceparent interop, spec §3.1 A1 / B1 / B2); batch-3 adds
+#: 4 (flush/shutdown lifecycle + otel_status diagnostics, spec E3+E4) → 43 names.
 EXPECTED_EXPORTS: frozenset[str] = frozenset(
     {
         # OTel configuration
         "setup",
         "is_otel_configured",
+        # Lifecycle + status diagnostics (batch-3, spec E3+E4)
+        "flush",
+        "shutdown",
+        "otel_status",
+        "OtelStatus",
         # Integration
         "register_client_factory",
         "A2ATRequestHandlerDecorator",
@@ -150,7 +156,7 @@ def test_package_imports_without_a2a_sdk() -> None:
         "import sys\n"
         "sys.modules['a2a'] = None\n"  # None entry → any a2a import raises ImportError
         "import a2a_t.observability as obs\n"
-        "assert len(obs.__all__) == 39, obs.__all__\n"
+        "assert len(obs.__all__) == 43, obs.__all__\n"
         "assert obs.setup is not None and obs.current_span() is None\n"
         "print('a2a-blocked import ok')\n"
     )

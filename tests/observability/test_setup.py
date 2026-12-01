@@ -10,8 +10,12 @@ from opentelemetry.sdk.trace import TracerProvider
 
 
 @pytest.fixture(autouse=True)
-def _reset_otel_globals() -> Iterator[None]:
-    """Reset OTel globals before and after each test (mirrors conftest)."""
+def _reset_setup_module_globals() -> Iterator[None]:
+    """Reset setup.py module globals before and after each test.
+
+    Named differently from the conftest fixture (same-name would SHADOW it for
+    every test in this file, silently dropping the registry/OTel-API resets).
+    """
     import opentelemetry.metrics as metrics_api
     import opentelemetry.trace as trace_api
     from opentelemetry.metrics._internal import (
@@ -412,6 +416,188 @@ def test_http_exporters_receive_headers_on_all_three_signals() -> None:
     assert len(exporters) == 3
     for exporter in exporters:
         assert dict(getattr(exporter, "_headers", None) or {}) == {"Authorization": "Bearer x"}
+
+
+def _setup_with_console_sink(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the real ``setup()`` with Console exporters bound to an in-memory sink.
+
+    Console exporters must not write to real stdout: a stdout-bound console
+    provider flushes at interpreter shutdown when pytest's stdout is already
+    closed ("ValueError: I/O operation on closed file" noise). Mirrors
+    ``test_setup_creates_providers_with_console``.
+    """
+    import io
+
+    from opentelemetry.sdk._logs.export import ConsoleLogExporter
+    from opentelemetry.sdk.metrics.export import ConsoleMetricExporter
+    from opentelemetry.sdk.trace.export import ConsoleSpanExporter
+
+    from a2a_t.observability import setup
+
+    sink = io.StringIO()
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+    monkeypatch.setattr(
+        setup_module,
+        "_build_console_exporters",
+        lambda: (ConsoleSpanExporter(out=sink), ConsoleMetricExporter(out=sink), ConsoleLogExporter(out=sink)),
+    )
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    setup()
+
+
+# --------------------------------------------------------------------------------------
+# E4: otel_status diagnostics (not_installed / skipped / configured)
+# --------------------------------------------------------------------------------------
+
+
+def test_otel_status_not_yet_configured() -> None:
+    """E4: OTel installed, nobody configured anything → 'not yet configured', owner 'none'."""
+    from a2a_t.observability.setup import OtelStatus, otel_status
+
+    status = otel_status()
+    assert isinstance(status, OtelStatus)
+    assert status.configured is False
+    assert status.provider_owner == "none"
+    assert status.reason == "not yet configured"
+
+
+def test_otel_status_configured_after_setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """E4: after SDK auto-config → configured=True, provider_owner='sdk'."""
+    from a2a_t.observability.setup import otel_status
+
+    _setup_with_console_sink(monkeypatch)
+    status = otel_status()
+    assert status.configured is True
+    assert status.provider_owner == "sdk"
+    assert status.reason == "sdk auto-configured"
+
+
+def test_otel_status_user_provider_detected() -> None:
+    """E4: user-installed TracerProvider (auto-config skipped) → provider_owner='user'."""
+    from a2a_t.observability.setup import otel_status
+
+    trace.set_tracer_provider(TracerProvider())
+    status = otel_status()
+    assert status.configured is False
+    assert status.provider_owner == "user"
+    assert status.reason == "user-installed provider detected; auto-config skipped"
+
+
+def test_otel_status_otel_not_installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """E4: OTel absent → configured=False, provider_owner='none'."""
+    import a2a_t.observability._otel_compat as compat
+    from a2a_t.observability.setup import otel_status
+
+    monkeypatch.setattr(compat, "otel_installed", False)
+    status = otel_status()
+    assert status.configured is False
+    assert status.provider_owner == "none"
+    assert status.reason == "opentelemetry not installed"
+
+
+# --------------------------------------------------------------------------------------
+# E3: flush/shutdown lifecycle (SDK-installed providers only; idempotent)
+# --------------------------------------------------------------------------------------
+
+
+class _FlushSpy:
+    """Wrap a provider's ``force_flush``, recording the timeout it was called with."""
+
+    def __init__(self, provider: object) -> None:
+        self._original = provider.force_flush  # type: ignore[attr-defined]
+        self.calls: list[int | None] = []
+
+    def __call__(self, timeout_millis: int | None = None) -> object:
+        self.calls.append(timeout_millis)
+        return self._original(timeout_millis=timeout_millis)
+
+
+class _ShutdownSpy:
+    """Wrap a provider's ``shutdown``, counting invocations (call-through)."""
+
+    def __init__(self, provider: object) -> None:
+        self._original = provider.shutdown  # type: ignore[attr-defined]
+        self.calls = 0
+
+    def __call__(self) -> object:
+        self.calls += 1
+        return self._original()
+
+
+def test_flush_force_flushes_all_sdk_installed_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """E3: flush() force-flushes every SDK-installed provider (trace/meter/log), millis-converted."""
+    _setup_with_console_sink(monkeypatch)
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+    from a2a_t.observability.setup import flush
+
+    installed = list(setup_module._INSTALLED_PROVIDERS)
+    assert len(installed) == 3  # trace + meter + log
+
+    spies: list[_FlushSpy] = []
+    for provider in installed:
+        spy = _FlushSpy(provider)
+        monkeypatch.setattr(provider, "force_flush", spy)
+        spies.append(spy)
+
+    flush(timeout_seconds=3)
+    assert [spy.calls for spy in spies] == [[3000], [3000], [3000]]
+
+
+def test_flush_noop_without_sdk_providers_and_user_untouched(monkeypatch: pytest.MonkeyPatch) -> None:
+    """E3: with no SDK-installed providers flush() is a no-op; a user provider is never flushed."""
+    from a2a_t.observability.setup import flush
+
+    user_tp = TracerProvider()
+    spy = _FlushSpy(user_tp)
+    monkeypatch.setattr(user_tp, "force_flush", spy)
+    trace.set_tracer_provider(user_tp)
+
+    flush(timeout_seconds=1)
+
+    assert spy.calls == []
+
+
+def test_shutdown_closes_each_provider_once_and_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """E3: shutdown() closes every SDK-installed provider exactly once; second call is a no-op."""
+    _setup_with_console_sink(monkeypatch)
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+    from a2a_t.observability.setup import shutdown
+
+    spies: list[_ShutdownSpy] = []
+    for provider in list(setup_module._INSTALLED_PROVIDERS):
+        spy = _ShutdownSpy(provider)
+        monkeypatch.setattr(provider, "shutdown", spy)
+        spies.append(spy)
+
+    shutdown()
+    assert [spy.calls for spy in spies] == [1, 1, 1]
+    assert setup_module._INSTALLED_PROVIDERS == []
+
+    shutdown()  # idempotent: registry already empty → nothing closed a second time
+    assert [spy.calls for spy in spies] == [1, 1, 1]
+
+
+def test_shutdown_leaves_user_provider_functional() -> None:
+    """E3: shutdown() never touches a user-installed TracerProvider — it keeps exporting."""
+    import io
+
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
+
+    from a2a_t.observability.setup import shutdown
+
+    sink = io.StringIO()
+    user_tp = TracerProvider()
+    user_tp.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter(out=sink)))
+    trace.set_tracer_provider(user_tp)  # also makes SDK auto-config skip
+
+    shutdown()
+    shutdown()  # idempotent
+
+    with user_tp.get_tracer("user").start_as_current_span("user-span") as span:
+        span.set_attribute("user.alive", "yes")
+    assert user_tp.force_flush() is True  # a shut-down provider flushes to False and drops spans
+    assert "user-span" in sink.getvalue()
 
 
 def test_grpc_exporters_receive_headers_on_all_three_signals() -> None:

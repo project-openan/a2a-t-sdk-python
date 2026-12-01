@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from a2a_t.observability import _otel_compat
@@ -21,6 +22,24 @@ logger = logging.getLogger("a2at.observability")
 _otel_configured = False
 _OTLP_LOG_HANDLER_ATTACHED = False
 _SDK_AVAILABLE: bool | None = None
+# Providers installed by THIS module (spec E3): flush()/shutdown() consume this
+# registry only — user-installed providers are never touched, and shutdown()
+# clearing it makes the lifecycle idempotent.
+_INSTALLED_PROVIDERS: list[Any] = []
+
+
+@dataclass
+class OtelStatus:
+    """Diagnostics for the observability auto-config (spec E4): why telemetry is (not) flowing.
+
+    Three states via ``provider_owner``: ``"none"`` (OTel missing or nothing
+    configured yet), ``"user"`` (a user-installed provider made auto-config skip),
+    ``"sdk"`` (the SDK auto-configured this process).
+    """
+
+    configured: bool
+    reason: str
+    provider_owner: str  # "sdk" | "user" | "none"
 
 
 def _sdk_available() -> bool:
@@ -38,6 +57,24 @@ def _sdk_available() -> bool:
 
 def is_otel_configured() -> bool:
     return _otel_configured
+
+
+def otel_status() -> OtelStatus:
+    """Return auto-config diagnostics (spec E4): not_installed / skipped(reason) / configured."""
+    if not _otel_compat.otel_installed:
+        return OtelStatus(configured=False, reason="opentelemetry not installed", provider_owner="none")
+    if _otel_configured:
+        return OtelStatus(configured=True, reason="sdk auto-configured", provider_owner="sdk")
+    # OTel installed but not configured by us — check whether the user set a provider.
+    from opentelemetry import trace as trace_api
+
+    if not isinstance(trace_api.get_tracer_provider(), trace_api.ProxyTracerProvider):
+        return OtelStatus(
+            configured=False,
+            reason="user-installed provider detected; auto-config skipped",
+            provider_owner="user",
+        )
+    return OtelStatus(configured=False, reason="not yet configured", provider_owner="none")
 
 
 def _normalize_protocol(raw: str | None) -> str:
@@ -93,6 +130,31 @@ def setup(
     _do_setup(endpoint=endpoint, service_name=service_name, protocol=protocol)
 
 
+def flush(timeout_seconds: int = 5) -> None:
+    """Flush all SDK-installed providers (trace/meter/log); user-installed untouched.
+
+    Failure to flush one provider is logged and does not block the others —
+    flush must never break an application's shutdown path.
+    """
+    for provider in _INSTALLED_PROVIDERS:
+        try:
+            if hasattr(provider, "force_flush"):
+                provider.force_flush(timeout_millis=timeout_seconds * 1000)
+        except Exception:  # noqa: BLE001 - one failed provider must not block the rest
+            logger.warning("a2at: flush failed", exc_info=True)
+
+
+def shutdown() -> None:
+    """Shut down all SDK-installed providers; idempotent; user-installed untouched."""
+    for provider in list(_INSTALLED_PROVIDERS):
+        try:
+            if hasattr(provider, "shutdown"):
+                provider.shutdown()
+        except Exception:  # noqa: BLE001 - one failed provider must not block the rest
+            logger.warning("a2at: shutdown failed", exc_info=True)
+    _INSTALLED_PROVIDERS.clear()
+
+
 def _resolve_otlp_headers(explicit: Mapping[str, str] | None = None) -> dict[str, str] | None:
     """OTLP header priority: explicit config > ``OTEL_EXPORTER_OTLP_HEADERS`` env > None.
 
@@ -140,17 +202,19 @@ def _do_setup(
             resolved_endpoint, resolved_protocol, headers=resolved_headers
         )
 
-        # Step 3: Providers (per-signal)
+        # Step 3: Providers (per-signal) — each install lands in the registry so
+        # flush()/shutdown() manage exactly what WE installed (spec E3).
         if span_exporter is not None and _otel_compat.is_trace_enabled():
             tp = TracerProvider(resource=resource)
             tp.add_span_processor(_build_span_processor(span_exporter))
             trace_api.set_tracer_provider(tp)
+            _INSTALLED_PROVIDERS.append(tp)
 
         if metric_exporter is not None and _otel_compat.is_metric_enabled():
-            _setup_meter_provider(resource, metric_exporter)
+            _INSTALLED_PROVIDERS.append(_setup_meter_provider(resource, metric_exporter))
 
         if log_exporter is not None and _otel_compat.is_log_enabled():
-            _setup_logger_provider(resource, log_exporter)
+            _INSTALLED_PROVIDERS.append(_setup_logger_provider(resource, log_exporter))
 
         _otel_configured = True
         if resolved_endpoint is None and span_exporter is not None:
@@ -251,16 +315,18 @@ def _build_span_processor(exporter: Any) -> Any:
     return BatchSpanProcessor(exporter)
 
 
-def _setup_meter_provider(resource: Any, exporter: Any) -> None:
+def _setup_meter_provider(resource: Any, exporter: Any) -> Any:
     from opentelemetry import metrics as metrics_api
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 
     reader = PeriodicExportingMetricReader(exporter)
-    metrics_api.set_meter_provider(MeterProvider(resource=resource, metric_readers=[reader]))
+    mp = MeterProvider(resource=resource, metric_readers=[reader])
+    metrics_api.set_meter_provider(mp)
+    return mp
 
 
-def _setup_logger_provider(resource: Any, exporter: Any) -> None:
+def _setup_logger_provider(resource: Any, exporter: Any) -> Any:
     global _OTLP_LOG_HANDLER_ATTACHED
     from opentelemetry._logs import set_logger_provider
     from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
@@ -274,3 +340,4 @@ def _setup_logger_provider(resource: Any, exporter: Any) -> None:
         handler = LoggingHandler(level=logging.DEBUG, logger_provider=lp)
         logging.getLogger("a2at.observability").addHandler(handler)
         _OTLP_LOG_HANDLER_ATTACHED = True
+    return lp

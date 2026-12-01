@@ -7,7 +7,8 @@ wrap a2a objects structurally (guarded getattr/setattr against the inner
 handler/transport/queue), and OpenTelemetry imports are lazy inside functions
 (see ``_otel_compat``). The public exports below are the spec §5.1 set plus
 five batch-1 additions (traceparent interop + transport-agnostic client call,
-see the integration guide); the surface is enforced by
+see the integration guide) and four batch-3 additions (flush/shutdown lifecycle
++ otel_status diagnostics, spec E3+E4); the surface is enforced by
 ``tests/observability/test_public_api.py``.
 """
 
@@ -49,13 +50,18 @@ from a2a_t.observability.propagation import (
 )
 from a2a_t.observability.sdk_trace import trace_facade
 from a2a_t.observability.server.handler_decorator import A2ATRequestHandlerDecorator
-from a2a_t.observability.setup import is_otel_configured, setup
+from a2a_t.observability.setup import OtelStatus, flush, is_otel_configured, otel_status, setup, shutdown
 from a2a_t.observability.span import A2ATSpan
 
 __all__ = [
     # OTel configuration (§5.1 Exporter-自动配置)
     "setup",
     "is_otel_configured",
+    # Provider lifecycle + status diagnostics (batch-3, spec E3+E4)
+    "flush",
+    "shutdown",
+    "otel_status",
+    "OtelStatus",
     # Integration (§5.1 Trace-集成)
     "register_client_factory",
     "A2ATRequestHandlerDecorator",
