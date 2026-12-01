@@ -40,6 +40,7 @@ but metrics and logs keep working.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import logging
 import time
@@ -107,6 +108,12 @@ _SEND_MESSAGE = "SendMessage"
 _SEND_STREAMING_MESSAGE = "SendStreamingMessage"
 _EVENT_SPAN_NAME = "SendStreamingMessage-event"
 _PUSH_SPAN_NAME = "SendMessage-pushNotification"
+#: D1: outbound header carrying ``a2at.task.id`` for receiver-side task correlation.
+_PUSH_TASK_ID_HEADER = "a2at-task-id"
+#: D1: task_id carrier from the wrapped ``_dispatch_notification`` to the httpx
+#: request hook (set around ``dispatch()``; the hook reads it to inject the
+#: ``a2at-task-id`` header alongside ``traceparent``).
+_PUSH_TASK_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("a2at_push_task_id", default=None)
 
 
 class PushDeliveryError(Exception):
@@ -273,6 +280,18 @@ def _end_span_quietly(span: Any) -> None:
         span.end()
     except Exception:  # noqa: BLE001
         logger.warning("a2at: failed to end span", exc_info=True)
+
+
+def _reset_push_task_id_quietly(token: contextvars.Token[Any]) -> None:
+    """D1: restore the previous a2at-task-id context value; never raises.
+
+    ``ContextVar.reset`` raises ValueError when the token was created in a
+    different (mutated) context — the reset must never break span teardown.
+    """
+    try:
+        _PUSH_TASK_ID.reset(token)
+    except Exception:  # noqa: BLE001
+        logger.debug("a2at: push task-id contextvar reset failed", exc_info=True)
 
 
 def _negotiation_span_attributes(
@@ -566,6 +585,10 @@ class A2ATPushSenderDecorator:
             self._log_push(task_id, info)
             span = self._start_push_span_for_url(task_id, info, _safe_getattr(push_info, "url"), push_info)
             cm: Any = _safe_use_span(span)
+            # D1: the httpx request hook fires inside dispatch() and reads this
+            # contextvar to also inject the a2at-task-id header (span may be None
+            # with trace off — the task-id propagation is span-independent).
+            task_id_token = _PUSH_TASK_ID.set(task_id)
             try:
                 with cm:
                     result = await dispatch(event, push_info, task_id)
@@ -587,6 +610,7 @@ class A2ATPushSenderDecorator:
                     set_call_status(span, exc)
                 raise
             finally:
+                _reset_push_task_id_quietly(task_id_token)
                 if span is not None:
                     _end_span_quietly(span)
 
@@ -603,12 +627,15 @@ class A2ATPushSenderDecorator:
             return False
 
     def _install_push_traceparent_hook(self) -> bool:
-        """Inject traceparent into outbound push HTTP requests (spec D1).
+        """Inject traceparent + a2at-task-id into outbound push HTTP requests (spec D1).
 
         Hooks the push sender's internal httpx.AsyncClient via event_hooks.
         The push span's traceparent is written to request headers when a
-        valid span is current; existing headers (including traceparent and
-        X-A2A-Notification-Token) are never overwritten. Idempotent.
+        valid span is current, alongside the ``a2at-task-id`` header carried
+        from the wrapped ``_dispatch_notification`` via a contextvar — both
+        feed receiver-side task correlation. Existing headers (including
+        traceparent, a2at-task-id and X-A2A-Notification-Token) are never
+        overwritten. Idempotent.
         """
         client = _safe_getattr(self._inner, "_client")
         if client is None:
@@ -633,6 +660,11 @@ class A2ATPushSenderDecorator:
                         tp = traceparent_from_span_context(ctx)
                         if tp is not None and "traceparent" not in request.headers:
                             request.headers["traceparent"] = tp
+                    # D1: also propagate a2at.task.id — the wrapped
+                    # _dispatch_notification sets the carrier before dispatch.
+                    task_id = _PUSH_TASK_ID.get()
+                    if task_id and _PUSH_TASK_ID_HEADER not in request.headers:
+                        request.headers[_PUSH_TASK_ID_HEADER] = task_id
                 except Exception:  # noqa: BLE001
                     logger.warning("a2at: push traceparent injection failed", exc_info=True)
 

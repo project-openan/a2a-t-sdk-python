@@ -316,6 +316,25 @@ def test_config_protocol_invalid_falls_back_to_grpc_with_warning(monkeypatch, ca
     assert any("thrift" in record.message for record in caplog.records)
 
 
+def test_get_protocol_otel_env_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """E2: 协议 env 优先级 A2AT_EXPORTER_PROTOCOL > OTEL_EXPORTER_OTLP_PROTOCOL（标准
+    OTel 变量）> 默认 grpc——A2AT 变量未设时不再忽略标准 OTel 配置。"""
+    from a2a_t.observability.setup import get_protocol
+
+    monkeypatch.delenv("A2AT_EXPORTER_PROTOCOL", raising=False)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+    assert get_protocol() == "http/protobuf"
+
+    # A2AT 专属变量优先于标准 OTel 变量
+    monkeypatch.setenv("A2AT_EXPORTER_PROTOCOL", "grpc")
+    assert get_protocol() == "grpc"
+
+    # 两者皆未设 → 默认 grpc
+    monkeypatch.delenv("A2AT_EXPORTER_PROTOCOL", raising=False)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_PROTOCOL", raising=False)
+    assert get_protocol() == "grpc"
+
+
 # --------------------------------------------------------------------------------------
 # E1+E2: otlp_headers wiring (explicit config > env > None) + setup(protocol=...)
 # --------------------------------------------------------------------------------------
@@ -968,3 +987,31 @@ class TestSamplerAndScope:
 
         assert is_otel_configured() is False
         assert trace.get_tracer_provider() is user_tp
+
+    def test_scope_allowlist_get_tracer_old_sdk_compat(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """OTel 版本兼容：SDK <1.34（pyproject 下界 1.33）的 get_tracer 无 attributes 形参——
+        TypeError 必须被兜住并回退到无 attributes 调用，而非让所有信号静默死亡。"""
+        from opentelemetry.sdk.resources import Resource
+
+        setup_module = importlib.import_module("a2a_t.observability.setup")
+
+        provider = setup_module._build_scope_allowlist_provider(
+            Resource.create({}), None, ("a2at-observability",)
+        )
+
+        # 模拟旧版 SDK 签名：get_tracer(name, version, schema_url) —— 无 attributes 形参
+        real_get_tracer = TracerProvider.get_tracer
+
+        def old_sdk_get_tracer(
+            self: Any, name: str, version: str | None = None, schema_url: str | None = None
+        ) -> Any:
+            return real_get_tracer(self, name, version, schema_url)
+
+        monkeypatch.setattr(TracerProvider, "get_tracer", old_sdk_get_tracer)
+
+        # 4 个位置实参（含 attributes）→ TypeError → 回退重试成功，scope 包装照常生效
+        tracer = provider.get_tracer("a2at-observability", "1.0", None, {"k": "v"})
+        assert tracer is not None
+        assert getattr(tracer.sampler, "_scope_name", None) == "a2at-observability"
+        # 无 attributes 调用在同一（旧版）签名下也正常
+        assert provider.get_tracer("a2at-observability", "1.0") is not None

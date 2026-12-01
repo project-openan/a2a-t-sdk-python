@@ -1443,6 +1443,75 @@ class TestPushOutboundTraceparent:
             await hook(req2)
             assert req2.headers["traceparent"] == "00-" + "a" * 32 + "-" + "b" * 16 + "-01"  # 未变
 
+    async def test_injects_task_id_header_during_dispatch(self, exporter: InMemorySpanExporter) -> None:
+        """D1: 出站 push 请求同时传播 a2at-task-id——wrapped _dispatch_notification 期间发出的
+        httpx 请求头带上 task_id（receiver 侧任务关联），与 traceparent 同在。"""
+        import httpx
+
+        captured: dict[str, str] = {}
+
+        def transport_handler(request: httpx.Request) -> httpx.Response:
+            for key in ("traceparent", "a2at-task-id"):
+                if key in request.headers:
+                    captured[key] = request.headers[key]
+            return httpx.Response(200)
+
+        class HttpxDispatchSender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(
+                    transport=httpx.MockTransport(transport_handler),
+                    event_hooks={"request": []},
+                )
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+            async def _dispatch_notification(self, event: Any, push_info: Any, task_id: str) -> bool:
+                await self._client.post(push_info.url)
+                return True
+
+        sender = HttpxDispatchSender()
+        decorator = A2ATPushSenderDecorator(sender)
+        assert decorator.install_dispatch_wrapper() is True
+
+        await sender._dispatch_notification(SimpleNamespace(), FakePushInfo("https://example.com/push"), "T-D1")
+
+        # push span 激活期间：traceparent 与 a2at-task-id 同时注入
+        assert captured["a2at-task-id"] == "T-D1"
+        assert "traceparent" in captured
+        push_spans = [s for s in exporter.get_finished_spans() if s.name == "SendMessage-pushNotification"]
+        assert len(push_spans) == 1
+        assert (push_spans[0].attributes or {}).get(ATTR_TASK_ID) == "T-D1"
+
+    async def test_task_id_header_never_overwritten_and_reset_after_dispatch(self) -> None:
+        """D1: 已有 a2at-task-id 不覆盖；dispatch 结束后 contextvar 复位（后续请求不误带旧 task_id）。"""
+        import httpx
+
+        class HookOnlySender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(event_hooks={"request": []})
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        sender = HookOnlySender()
+        decorator = A2ATPushSenderDecorator(sender)
+        decorator._install_push_traceparent_hook()
+        hook = sender._client._event_hooks["request"][0]
+
+        token = handler_decorator._PUSH_TASK_ID.set("T-current")
+        try:
+            req = httpx.Request("POST", "https://example.com/push", headers={"a2at-task-id": "preset"})
+            await hook(req)
+            assert req.headers["a2at-task-id"] == "preset"  # 已有值不覆盖
+        finally:
+            handler_decorator._PUSH_TASK_ID.reset(token)
+
+        # 无 task_id 上下文（contextvar 已复位/未设置）→ 不注入
+        req2 = httpx.Request("POST", "https://example.com/push")
+        await hook(req2)
+        assert "a2at-task-id" not in req2.headers
+
 
 # --------------------------------------------------------------------------------------
 # F: data volume control — event_span_enabled + span_filter（默认 = 现行为，全部 opt-in）

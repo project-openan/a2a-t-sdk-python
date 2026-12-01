@@ -16,6 +16,7 @@ def test_public_fields_defaults(monkeypatch) -> None:
     monkeypatch.delenv("A2AT_LOG_ENABLED", raising=False)
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
     monkeypatch.delenv("A2AT_EXPORTER_PROTOCOL", raising=False)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_PROTOCOL", raising=False)
     monkeypatch.delenv("OTEL_SERVICE_NAME", raising=False)
     c = A2ATObservabilityConfig()
     assert c.enabled is True
@@ -49,6 +50,19 @@ def test_explicit_beats_env(monkeypatch) -> None:
     monkeypatch.setenv("A2AT_OBSERVABILITY_ENABLED", "true")
     c = A2ATObservabilityConfig(enabled=False)
     assert c.enabled is False
+
+
+def test_protocol_otel_env_fallback(monkeypatch) -> None:
+    """E2: A2AT_EXPORTER_PROTOCOL 未设 → 回退标准 OTel 变量 OTEL_EXPORTER_OTLP_PROTOCOL；
+    两者都设时 A2AT 专属变量优先。"""
+    from a2a_t.observability.config import A2ATObservabilityConfig
+
+    monkeypatch.delenv("A2AT_EXPORTER_PROTOCOL", raising=False)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+    assert A2ATObservabilityConfig().protocol == "http/protobuf"
+
+    monkeypatch.setenv("A2AT_EXPORTER_PROTOCOL", "grpc")
+    assert A2ATObservabilityConfig().protocol == "grpc"
 
 
 def test_internal_regex_fields() -> None:

@@ -104,8 +104,13 @@ def _normalize_protocol(raw: str | None) -> str:
 
 
 def get_protocol() -> str:
-    """Return the OTLP protocol ('grpc' or 'http/protobuf'); invalid values fall back to grpc."""
-    return _normalize_protocol(os.getenv("A2AT_EXPORTER_PROTOCOL", "grpc"))
+    """Return the OTLP protocol ('grpc' or 'http/protobuf'); invalid values fall back to grpc.
+
+    E2: env priority ``A2AT_EXPORTER_PROTOCOL`` > ``OTEL_EXPORTER_OTLP_PROTOCOL``
+    (the standard OTel variable) > default ``grpc``.
+    """
+    raw = os.getenv("A2AT_EXPORTER_PROTOCOL") or os.getenv("OTEL_EXPORTER_OTLP_PROTOCOL")
+    return _normalize_protocol(raw)
 
 
 def ensure_otel_configured(config: A2ATObservabilityConfig | None = None) -> None:
@@ -416,9 +421,18 @@ def _build_scope_allowlist_provider(
             schema_url: str | None = None,
             attributes: Any = None,
         ) -> Any:
-            tracer: Any = super().get_tracer(
-                instrumenting_module_name, instrumenting_library_version, schema_url, attributes
-            )
+            tracer: Any
+            try:
+                # OTel SDK >=1.34 carries per-scope ``attributes`` metadata.
+                tracer = super().get_tracer(
+                    instrumenting_module_name, instrumenting_library_version, schema_url, attributes
+                )
+            except TypeError:
+                # OTel SDK <1.34 (pyproject lower bound: 1.33) has no ``attributes``
+                # parameter — dropping the optional metadata beats a TypeError that
+                # would silently kill every span routed through this provider.
+                logger.warning("a2at: OTel get_tracer lacks the attributes param; retrying without it")
+                tracer = super().get_tracer(instrumenting_module_name, instrumenting_library_version)
             try:
                 inner = getattr(tracer, "sampler", None)
                 if inner is None or isinstance(inner, _ScopeAllowlistSampler):

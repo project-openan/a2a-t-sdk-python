@@ -4,7 +4,8 @@ Public fields (7): ``enabled`` (env A2AT_OBSERVABILITY_ENABLED, default true),
 ``trace_enabled`` / ``metric_enabled`` / ``log_enabled`` (env A2AT_TRACE_ENABLED /
 A2AT_METRIC_ENABLED / A2AT_LOG_ENABLED, default true), ``endpoint`` (env
 OTEL_EXPORTER_OTLP_ENDPOINT, None → Console fallback), ``protocol`` (env
-A2AT_EXPORTER_PROTOCOL, default "grpc") and ``service_name`` (env OTEL_SERVICE_NAME,
+A2AT_EXPORTER_PROTOCOL > OTEL_EXPORTER_OTLP_PROTOCOL, default "grpc") and
+``service_name`` (env OTEL_SERVICE_NAME,
 None → "a2a-t-agent" at use site). Explicit constructor arguments always beat env;
 unset fields are resolved from env in ``__post_init__`` so attribute access always
 yields a concrete value.
@@ -117,7 +118,13 @@ class A2ATObservabilityConfig:
         if self.endpoint is None:
             self.endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or None
         if self.protocol is None:
-            self.protocol = os.getenv("A2AT_EXPORTER_PROTOCOL", "").strip() or "grpc"
+            # E2: A2AT_EXPORTER_PROTOCOL > OTEL_EXPORTER_OTLP_PROTOCOL (standard
+            # OTel variable) > default grpc.
+            self.protocol = (
+                os.getenv("A2AT_EXPORTER_PROTOCOL", "").strip()
+                or os.getenv("OTEL_EXPORTER_OTLP_PROTOCOL", "").strip()
+                or "grpc"
+            )
         if self.service_name is None:
             self.service_name = os.getenv("OTEL_SERVICE_NAME") or None
 
