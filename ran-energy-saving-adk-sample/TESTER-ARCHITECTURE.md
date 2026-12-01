@@ -1,58 +1,72 @@
-# Tester 架构（交付剖面）
+# Tester architecture (delivery profile)
 
-**一句话**：被测方是即将上线的真机网管；客户端 agent 作为真实客户端驱动它；测试台只提供输入、
-采集证据并判定。主判定是网管验收，客户端决策质量单独一张表。
+**In one sentence**: the system under test is the vendor NMS that is about to go live; the client
+agent drives it as a real client; the tester only supplies inputs, collects evidence and judges.
+The primary verdict is NMS acceptance; client decision quality gets a separate sheet.
 
-## 1. 角色
+## 1. Roles
 
-| 方 | 组成 | 说明 |
+| Party | Composition | Note |
 |---|---|---|
-| 测试台 `/tester` | 用例目录、批次执行、阶段判定、xlsx 报告 | 只负责驱动与取证 |
-| 客户端 agent | client agent、协议层、slot 抽取门 | 我们的产品；既驱动被测方，也单独评估决策质量 |
-| 真机网管 | 厂商实现 | 被测系统 |
+| Tester `/tester` | case catalog, batch execution, stage verdicts, xlsx report | drives and collects evidence only |
+| Client agent | client agent, protocol layer, slot-extraction gate | our product; both drives the SUT and is assessed on decision quality |
+| Real NMS | vendor implementation | system under test |
 
-## 2. 执行链
+## 2. Execution chain
 
 ```
-选择用例/协议 → 创建批次 → 逐项启动 client run
-  → SDK slot 抽取 / Task-T 生成（send 前；slot.* 失败即拦截）
-  → A2A-T / 标准 A2A 协商（client agent 作答）
-  → accepted / working / final 观察
-  → 采集 wire、trace、阶段结论 → xlsx 报告
+select cases / protocol → create batch → start one client run per case
+  → SDK slot extraction / Task-T generation (before send; a slot.* failure blocks)
+  → A2A-T / standard A2A negotiation (answered by the client agent)
+  → accepted / working / final observation
+  → collect wire, trace, stage verdicts → xlsx report
 ```
 
-- 客户端决策模式固定为 live；Q/P 列只作为期望参考，不参与回放。
-- 每个阶段按用例的 `expect` 判定；拦截命中会记录原始请求（record-only），不继续下发。
-- 真机验收必须对准真机网管；本地参考服务端只用于进场前演练。
+- The client decision mode is always `live`; the Q/P columns are expectation reference only and are
+  never replayed.
+- Every stage is judged against the case's `expect`; an interception hit records the original
+  request (record-only) and does not dispatch it.
+- Acceptance must target the real NMS; the local reference server is for pre-lab rehearsal only.
 
-## 3. 报告
+## 3. Report
 
-xlsx 包含：用例结果、阶段明细、意图对比、客户端决策质量表、拦截证据、批次计划（环境/模型/
-原则版本/NMS 版本）与跨轮稳定性。报告中的 wire 证据必须逐帧原文，不得截断。
+The xlsx contains: case results, stage details, intent comparison, the client decision-quality
+sheet, interception evidence, the batch plan (environment / model / principles version / NMS
+version) and cross-round stability. Wire evidence in the report must be verbatim, frame by frame,
+never truncated.
 
-- 「交互报文」列整列是一个 JSON 文档（`runId` / `frameCount` / `sources` / `frames[]`），每帧保留
-  记录的全部字段（请求行、头、body、每条 SSE、webhook 推送与 SDK 拒收帧）；轨迹列是逐帧摘要。
-  超过 Excel 单元格上限时该单元格改为 JSON 指针，完整逐帧 JSON 写入「交互报文」工作表（一行一帧，
-  单帧超限才分段）。
-- 「客户端是否拦截」「拦截比对」「SDK拦截报错」三列来自 run 的 `task_validation` 证据，不依赖
-  Langfuse：比对以**原用例**的期望为准（拦截后的补充请求允许通过，但原请求必须被拦截）；
-  「SDK拦截报错」同时给出原请求与下发请求两次 gate 的 verdict/code 与逐槽位错误。
-- 意图列为「期望意图」+「意图结构」+「answer与reference差异点」三列：结构列递归比较键集合、层级
-  与值类型（忽略取值、键顺序、数组顺序），语义一致但结构不同显示「语义一致·结构不同」。
-- 配置了 Langfuse 时，表尾追加五列指标（输入token/输入缓存token/是否触发协商/协商时延/客户端
-  拦截次数）；与表内其它列重复的输出token、总token、协商轮次、端到端时延已删除。未配置或抓取
-  失败时留空并在备注说明。
-- Task-T 与用例期望不一致只记为 warning；用例结论以服务端 `serverIntent` 为准。
+- The "interaction frames" column is one JSON document per row (`runId` / `frameCount` / `sources`
+  / `frames[]`); every frame keeps all recorded fields (request line, headers, body, each SSE
+  event, webhook pushes and SDK-rejected frames), while the trace column stays a per-frame summary.
+  When a cell exceeds the Excel limit it becomes a JSON pointer and the complete frame-by-frame JSON
+  moves to the "interaction frames" sheet (one frame per row, split only for a single oversized
+  frame).
+- The "client intercepted" / "interception comparison" / "SDK interception error" columns come
+  from the run's `task_validation` evidence, not from Langfuse: the comparison uses the **original
+  case's** expectation (a follow-up request after interception may pass, but the original request
+  must be intercepted); "SDK interception error" shows the verdict/code of both gates, original and
+  dispatched, plus the per-slot errors.
+- Intent columns are "expected intent" + "intent structure" + "differences between answer and
+  reference": the structure column compares key sets, hierarchy and value types recursively
+  (ignoring values, key order and array order); a semantically equal but structurally different
+  result is shown as "semantically equal, structurally different".
+- When Langfuse is configured, five metric columns are appended at the end (input tokens / cached
+  input tokens / negotiation triggered / negotiation latency / client interception count); the
+  output tokens, total tokens, negotiation rounds and end-to-end latency that duplicate other
+  columns were removed. Without configuration or when fetching fails they stay blank with a note.
+- A Task-T that differs from the case expectation is a warning only; the case verdict follows the
+  server's `serverIntent`.
 
-## 4. 状态与重跑
+## 4. State and reruns
 
-- `/status`（`/api/status`）是跨浏览器的只读视图：运行中的批次、SDK 池占用、持有远端 Task 的 run、
-  detached run 与进程启动时间。它不提供取消操作。
-- 批次运行中可以对已结束的单条用例重跑；重跑与主轮共享 `batch.concurrency` 槽位，不会重复执行
-  未结束的行。
+- `/status` (`/api/status`) is a cross-browser read-only view: running batches, SDK pool usage,
+  runs holding a remote Task, detached runs and the process start time. It offers no cancellation.
+- While a batch is running, a case that already finished can be rerun; reruns share the batch's
+  `batch.concurrency` slots and never re-execute an unfinished row.
 
-## 5. 边界
+## 5. Boundaries
 
-- 测试台不修改用例语料，不改写运维原文。
-- 测试台不替客户端做协议决策；判定只比较观察结果与期望。
-- 审核/标注/对比控制台不在交付范围内。
+- The tester does not modify the case corpus and does not rewrite the operator's text.
+- The tester does not make protocol decisions for the client; it only compares observed results
+  with expectations.
+- The review / annotation / comparison consoles are not part of the delivery.
