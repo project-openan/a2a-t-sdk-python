@@ -108,6 +108,9 @@ class AutoPureAnswer:
         self._history: list[tuple[str, str]] = []
         self._proposal_sink: Callable[..., None] | None = None
         self._decision_sink: Callable[..., None] | None = None
+        #: Why the last question was left unanswered, empty when an answer was sent. The flow
+        #: copies it into the ``answer_unavailable`` trace row so a silent round stays diagnosable.
+        self.last_skip_reason: str = ""
 
     def set_user_request(self, request_text: str | None) -> None:
         """Keep the operator request the runtime is executing."""
@@ -146,6 +149,7 @@ class AutoPureAnswer:
 
     async def __call__(self, event: Mapping[str, object]) -> str:
         """Return the free-text answer of one pure-A2A question."""
+        self.last_skip_reason = ""
         propose, session = pure_proposal_view(event)
         if self._proposal_sink is not None:
             self._proposal_sink(propose, session)
@@ -171,7 +175,7 @@ class AutoPureAnswer:
                 return plan.text
         self._set_provider_context()
         decision = await self._provider.respond(propose, session)
-        grounded, _notes = sanitize_pure_decision(
+        grounded, notes = sanitize_pure_decision(
             decision,
             request_text=request_text,
             propose=propose,
@@ -185,7 +189,7 @@ class AutoPureAnswer:
             text = _render(grounded)
             self._remember(propose, text)
             return text
-        text = self._ask_or_reject(propose, session, decision)
+        text = self._ask_or_reject(propose, session, decision, notes)
         self._remember(propose, text)
         return text
 
@@ -204,6 +208,7 @@ class AutoPureAnswer:
         propose: Any,
         session: Any,
         decision: NegotiationDecision,
+        notes: list[str],
     ) -> str:
         """Ask the server for the missing value, or refuse after the ask budget.
 
@@ -227,6 +232,12 @@ class AutoPureAnswer:
                     )
                 return text
             # An ungrounded accept/counter with no named missing item has nothing to ask for.
+            # Sending nothing is honest, but the reason must survive into the trace.
+            reason = "; ".join(note for note in notes if note)
+            self.last_skip_reason = (
+                f"the model returned {decision.action} and no answer could be sent"
+                + (f": {reason}" if reason else "")
+            )
             return ""
         self._server_asks += 1
         if self._server_asks < self._max_server_asks:

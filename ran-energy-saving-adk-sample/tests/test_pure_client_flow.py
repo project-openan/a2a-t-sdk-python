@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest
+from protocol.client_service.run_state import RunState
 from protocol.pure_client_flow import (
     is_empty_vendor_question,
     pure_proposal_view,
     run_pure_client_flow,
 )
+from protocol.transcript import NegotiationTranscript
 from shared.run_constants import (
     FINAL_STATE_INCOMPLETE,
     FINAL_STATE_NEGOTIATION_ENDED,
@@ -569,3 +573,68 @@ def test_an_information_question_without_metadata_stays_information() -> None:
 
     assert propose.kind == "information"
     assert propose.parameters is None
+
+
+def _run_state(tmp_path: Path) -> RunState:
+    """One in-memory run that applies the same dedupe the Web UI and tester do."""
+    run = RunState(run_id="run-pure", scenario="information", mode="auto", transport="sse")
+    run.transcript = NegotiationTranscript(
+        scenario="information",
+        language="en-US",
+        model_mode="live",
+        mode="auto",
+        transport="sse",
+        runs_dir=tmp_path,
+    )
+    return run
+
+
+async def test_each_sent_pure_message_keeps_its_own_trace_row(tmp_path: Path) -> None:
+    """Three sends must survive the dedupe by span id: the Exchanges tab reads these rows."""
+    spans: list[dict[str, object]] = []
+    transport = _FakeTransport(
+        [[_input_required(round_number=1)], [_input_required(round_number=2)], [_completed()]]
+    )
+
+    await run_pure_client_flow(
+        transport=transport,  # type: ignore[arg-type]
+        user_request="Save energy in Region A from 00:00 to 07:00 at 2 Mbps.",
+        answer=lambda event: "The area is Region A.",
+        trace_sink=spans.append,
+    )
+
+    sent = [span for span in spans if span["kind"] == "message_sent"]
+    assert len(sent) == 3
+    assert len({span["spanId"] for span in sent}) == 3
+
+    run = _run_state(tmp_path)
+    for span in spans:
+        run.record_trace(span)
+    kept = [span for span in run.traces if span["kind"] == "message_sent"]
+    assert len(kept) == 3
+
+
+async def test_an_unanswered_question_records_what_was_asked_and_why() -> None:
+    class _SilentAnswer:
+        last_skip_reason = "the model returned accept and no grounded value is left"
+
+        def __call__(self, event: dict[str, object]) -> str:
+            del event
+            return ""
+
+    spans: list[dict[str, object]] = []
+    transport = _FakeTransport([[_input_required(round_number=1)]])
+
+    await run_pure_client_flow(
+        transport=transport,  # type: ignore[arg-type]
+        user_request="Save energy.",
+        answer=_SilentAnswer(),
+        trace_sink=spans.append,
+    )
+
+    note = next(span for span in spans if span["kind"] == "answer_unavailable")
+    detail = note["detail"]
+    assert isinstance(detail, dict)
+    assert detail["question"] == "Please provide the target."
+    assert detail["skipReason"] == "the model returned accept and no grounded value is left"
+    assert "第 1 轮" in str(detail["reason"])
