@@ -35,7 +35,7 @@ from a2a_t.observability.attributes import (
     NEGOTIATION_SUFFIX,
     is_negotiation_message,
 )
-from a2a_t.observability.client import transport_decorator
+from a2a_t.observability.call_core import _METRICS as _CALL_CORE_METRICS
 from a2a_t.observability.client.transport_decorator import A2ATClientTransportDecorator
 from a2a_t.observability.config import A2ATObservabilityConfig
 from a2a_t.observability.llm_stash import LLMUsageStash, clear_llm_usage, get_llm_usage, set_llm_usage
@@ -103,13 +103,14 @@ def exporter() -> InMemorySpanExporter:
 def _isolated_meter_provider() -> Iterator[InMemoryMetricReader]:
     """Give every test a fresh MeterProvider (set_meter_provider is once-per-test).
 
-    Isolates the decorator's lazily-created histograms from any meter provider left
-    global by test_setup (an OTLP reader pointed at a fake collector) — otherwise they
-    export there at shutdown and litter stderr with dial failures.
+    Isolates the lazily-created histograms (cached in call_core._METRICS since the
+    transport decorator delegates metric recording there) from any meter provider
+    left global by test_setup (an OTLP reader pointed at a fake collector) —
+    otherwise they export there at shutdown and litter stderr with dial failures.
     """
     reader = InMemoryMetricReader()
     metrics_api.set_meter_provider(MeterProvider(metric_readers=[reader]))
-    transport_decorator._METRIC_INSTRUMENTS.clear()
+    _CALL_CORE_METRICS.clear()
     yield reader
 
 

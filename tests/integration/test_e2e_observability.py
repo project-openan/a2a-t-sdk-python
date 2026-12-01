@@ -279,11 +279,11 @@ def _reset_otel_globals() -> Iterator[None]:
                     setattr(lock, attr, False)  # type: ignore[attr-defined]
     from a2a_t.observability import negotiation_metrics
     from a2a_t.observability import setup as obs_setup
-    from a2a_t.observability.client import transport_decorator
+    from a2a_t.observability.call_core import _METRICS as _CALL_CORE_METRICS
     from a2a_t.observability.llm_stash import clear_llm_usage
     from a2a_t.observability.server import handler_decorator
 
-    transport_decorator._METRIC_INSTRUMENTS.clear()
+    _CALL_CORE_METRICS.clear()
     handler_decorator._METRIC_INSTRUMENTS.clear()
     negotiation_metrics._METRIC_INSTRUMENTS.clear()
     handler_decorator._TASK_SPAN_REGISTRY.clear()

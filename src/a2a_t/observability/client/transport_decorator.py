@@ -65,7 +65,6 @@ from a2a_t.observability.attributes import (
     ATTR_NEGOTIATION_PERFORMATIVE,
     ATTR_NEGOTIATION_ROUND,
     ATTR_NOTIFICATION_TOPIC,
-    ATTR_SPAN_SIDE,
     ATTR_STREAMING_EVENT_KIND,
     ATTR_TASK_ID,
     ATTR_TASK_STATUS,
@@ -85,11 +84,16 @@ from a2a_t.observability.attributes import (
     normalize_metadata,
     unwrap_stream_response,
 )
+from a2a_t.observability.call_core import (
+    inject_traceparent_from_span,
+    record_client_call_metrics,
+    set_call_status,
+)
 from a2a_t.observability.config import A2ATObservabilityConfig
 from a2a_t.observability.llm_stash import clear_llm_usage, get_llm_usage
 from a2a_t.observability.logs import log_event
 from a2a_t.observability.payload import extract_payload, prepare_payload
-from a2a_t.observability.propagation import extract_trace_context, inject_traceparent
+from a2a_t.observability.propagation import extract_trace_context
 from a2a_t.observability.setup import ensure_otel_configured
 
 logger = logging.getLogger("a2at.observability")
@@ -101,10 +105,6 @@ _NEGOTIATION_SUFFIX = NEGOTIATION_SUFFIX
 _EVENT_SPAN_NAME = "SendStreamingMessage-event"
 _ERROR_SPAN_NAME = "SendStreamingMessage-error"
 _NEGOTIATION_EXTENSION = NEGOTIATION_EXTENSION
-
-_METRIC_GEN_AI_DURATION = "gen_ai.client.operation.duration"
-_METRIC_TASK_DURATION = "a2at.task.request.duration"
-_METRIC_INSTRUMENTS: dict[str, Any] = {}
 
 #: Non-send ClientTransport methods (span name per spec 3.1). ``send_message`` /
 #: ``send_message_streaming`` / ``close`` are defined explicitly; ``list_tasks`` and
@@ -188,16 +188,6 @@ def _links_for(span_context: Any) -> list[Any] | None:
     except Exception:  # noqa: BLE001
         logger.warning("a2at: failed to build span link", exc_info=True)
         return None
-
-
-def _metric_histogram(name: str, unit: str, description: str) -> Any | None:
-    """Lazily create and cache one histogram per metric name (v2 metrics.py pattern)."""
-    instrument = _METRIC_INSTRUMENTS.get(name)
-    if instrument is None:
-        meter: Any = _otel_compat.get_meter()
-        instrument = meter.create_histogram(name, unit=unit, description=description)
-        _METRIC_INSTRUMENTS[name] = instrument
-    return instrument
 
 
 def _role_value(message: Any, role: Any) -> str:
@@ -421,10 +411,7 @@ class A2ATClientTransportDecorator:
             service_parameters = _safe_getattr(context, "service_parameters")
             if not isinstance(service_parameters, MutableMapping):
                 return
-            span_context = _context_with_span(span)
-            if span_context is None:
-                return
-            inject_traceparent(service_parameters, context=span_context)
+            inject_traceparent_from_span(service_parameters, span)
         except Exception:  # noqa: BLE001
             logger.warning("a2at: traceparent injection failed", exc_info=True)
 
@@ -640,28 +627,7 @@ class A2ATClientTransportDecorator:
 
     def _record_operation_metrics(self, method: str, started: float) -> None:
         """L1 + L3 duration histograms with client-side attribution (spec 5.5)."""
-        try:
-            # Dual gate (trace/log parity): global env switch AND the instance-level
-            # config switch must both allow metrics.
-            if not _otel_compat.is_metric_enabled() or not self._config.metric_enabled:
-                return
-            duration = time.perf_counter() - started
-            attributes = {ATTR_GEN_AI_OPERATION_NAME: method}
-            gen_ai_histogram = _metric_histogram(
-                _METRIC_GEN_AI_DURATION, "s", "GenAI client operation duration"
-            )
-            if gen_ai_histogram is not None:
-                gen_ai_histogram.record(duration, attributes=attributes)
-            # Side dimension separates the client/server populations of the
-            # dual-recorded a2at histogram (spans use SpanKind; metrics have no kind).
-            task_attributes = {**attributes, ATTR_SPAN_SIDE: "client"}
-            task_histogram = _metric_histogram(
-                _METRIC_TASK_DURATION, "s", "A2A-T task request duration"
-            )
-            if task_histogram is not None:
-                task_histogram.record(duration, attributes=task_attributes)
-        except Exception:  # noqa: BLE001
-            logger.warning("a2at: failed to record client metrics", exc_info=True)
+        record_client_call_metrics(method, started, self._config)
 
     def _finish_entry_span(
         self,
@@ -672,32 +638,15 @@ class A2ATClientTransportDecorator:
         error: BaseException | None = None,
         final_event: Any = None,
     ) -> None:
-        """End the span (when present) and always record metrics + response log (鎼?.1)."""
-        try:
-            if span is not None:
-                if isinstance(error, GeneratorExit):
-                    # Consumer-initiated abort (break + aclose) is a normal
-                    # shutdown path, not a business failure: keep the status
-                    # UNSET (neither OK nor ERROR) and record nothing - OTel
-                    # itself excludes BaseException from exception recording.
-                    pass
-                elif isinstance(error, asyncio.CancelledError):
-                    # Cancellation is not success either: ERROR + "cancelled"
-                    # keeps aborted requests out of success-rate statistics.
-                    status_error = getattr(_otel_compat.StatusCode, "ERROR", None)
-                    if status_error is not None:
-                        span.set_status(status_error, "cancelled")
-                elif error is not None:
-                    span.record_exception(error)
-                    status_error = getattr(_otel_compat.StatusCode, "ERROR", None)
-                    if status_error is not None:
-                        span.set_status(status_error, str(error))
-                else:
-                    status_ok = getattr(_otel_compat.StatusCode, "OK", None)
-                    if status_ok is not None:
-                        span.set_status(status_ok)
-        except Exception:  # noqa: BLE001
-            logger.warning("a2at: failed to set entry span status", exc_info=True)
+        """End the span (when present) and always record metrics + response log (§8.1)."""
+        if span is not None:
+            # M1 status semantics (GeneratorExit/CancelledError/Exception/OK) are the
+            # shared call_core contract (spec §3.1) - identical to the previous inline
+            # status chain; guarded inside call_core.
+            try:
+                set_call_status(span, error)
+            except Exception:  # noqa: BLE001
+                logger.warning("a2at: failed to set entry span status", exc_info=True)
         self._capture_response_payload(span, final_event)
         if span is not None:
             try:
