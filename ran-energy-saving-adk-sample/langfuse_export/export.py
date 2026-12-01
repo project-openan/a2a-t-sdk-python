@@ -30,14 +30,6 @@ from .normalize import (
 )
 
 TRACE_ID_RE = re.compile(r"^[0-9A-Za-z_-]{1,128}$")
-ROUND_MODES = ("legacy", "decision")
-
-
-def _round_mode(value: str) -> str:
-    """Validate a round mode before it reaches the metrics builder."""
-    if value not in ROUND_MODES:
-        raise ValueError(f"round_mode must be one of {', '.join(ROUND_MODES)}: {value!r}")
-    return value
 
 
 def parse_trace_input(value: str) -> tuple[str, str | None]:
@@ -167,7 +159,6 @@ def export_metrics(
     trace_id: str,
     *,
     run_id: str | None = None,
-    round_mode: str = "legacy",
     expand_metadata: list[str] | None = None,
 ) -> dict[str, Any]:
     """Return ``{"metrics": ..., "warnings": [...]}`` without writing or printing.
@@ -175,7 +166,6 @@ def export_metrics(
     A failure to find the trace raises; the tester treats that as an empty cell and
     appends the warning to the report row.
     """
-    round_mode = _round_mode(round_mode)
     trace_id, url_host = parse_trace_input(trace_id)
     collected = _collect(
         trace_id,
@@ -190,7 +180,6 @@ def export_metrics(
                 trace_id=trace_id,
                 summary=collected.summary,
                 run_id=run_id or select_run_id(collected.rows),
-                round_mode=round_mode,
             ),
             "warnings": collected.warnings,
         }

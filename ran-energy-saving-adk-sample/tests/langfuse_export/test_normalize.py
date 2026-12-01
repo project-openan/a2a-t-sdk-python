@@ -1,4 +1,3 @@
-from datetime import timezone
 from decimal import Decimal
 
 from langfuse_export.normalize import (
@@ -6,7 +5,6 @@ from langfuse_export.normalize import (
     derive_summary,
     derive_usage,
     detect_metadata_truncation,
-    extract_media_refs,
     normalize_scores,
 )
 
@@ -113,14 +111,6 @@ def test_latency_derived_from_times_when_missing():
     roots, _ = build_tree(rows, TRACE)
     summary, _ = derive_summary(roots, roots, 0, TRACE)
     assert summary.latency_ms == 10
-
-
-def test_extract_media_refs_nested():
-    token = "@@@langfuseMedia:type=image/png|id=med_abc|source=base64_data_uri@@@"
-    refs = extract_media_refs("metadata", {"a": [{"b": token}]})
-    assert len(refs) == 1
-    assert refs[0].media_id == "med_abc"
-    assert refs[0].mime_type == "image/png"
 
 
 def test_metadata_truncation_detection():

@@ -1,4 +1,3 @@
-import pathlib
 import warnings as warnings_module
 
 import pytest
@@ -6,7 +5,7 @@ import requests
 from urllib3.exceptions import InsecureRequestWarning
 
 from langfuse_export import client as client_module
-from langfuse_export.client import ApiError, AuthError, LangfuseClient, NetworkError
+from langfuse_export.client import AuthError, LangfuseClient, NetworkError
 from net_support import PROXY_SECRET, FakeResponse
 
 
