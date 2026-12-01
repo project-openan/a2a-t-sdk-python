@@ -49,6 +49,7 @@ from typing import Any
 
 from a2a_t.observability import _otel_compat
 from a2a_t.observability.attributes import (
+    ATTR_A2A_CONFIG_ID,
     ATTR_A2A_CONTEXT_ID,
     ATTR_A2A_EXTENSIONS,
     ATTR_A2A_OPERATION_NAME,
@@ -85,6 +86,7 @@ from a2a_t.observability.attributes import (
     normalize_metadata,
     unwrap_stream_response,
 )
+from a2a_t.observability.call_core import set_call_status
 from a2a_t.observability.config import A2ATObservabilityConfig
 from a2a_t.observability.logs import log_event
 from a2a_t.observability.payload import extract_payload, prepare_payload
@@ -97,6 +99,13 @@ _SEND_MESSAGE = "SendMessage"
 _SEND_STREAMING_MESSAGE = "SendStreamingMessage"
 _EVENT_SPAN_NAME = "SendStreamingMessage-event"
 _PUSH_SPAN_NAME = "SendMessage-pushNotification"
+
+
+class PushDeliveryError(Exception):
+    """Sentinel for push delivery failure (a2a-python swallows the business exception → False)."""
+
+    def __str__(self) -> str:
+        return "push delivery failed"
 
 _METRIC_TASK_DURATION = "a2at.task.request.duration"
 _METRIC_INSTRUMENTS: dict[str, Any] = {}
@@ -516,11 +525,28 @@ class A2ATPushSenderDecorator:
         async def _dispatch_with_span(event: Any, push_info: Any, task_id: str) -> Any:
             info = classify_event(_unwrap(event))
             self._log_push(task_id, info)
-            span = self._start_push_span_for_url(task_id, info, _safe_getattr(push_info, "url"))
+            span = self._start_push_span_for_url(task_id, info, _safe_getattr(push_info, "url"), push_info)
             cm: Any = _safe_use_span(span)
             try:
                 with cm:
-                    return await dispatch(event, push_info, task_id)
+                    result = await dispatch(event, push_info, task_id)
+                    # D1 delivery outcome: True → OK; False → ERROR sentinel.
+                    # a2a-python's BasePushNotificationSender swallows business
+                    # exceptions inside _dispatch_notification and returns False,
+                    # so False IS the failure signal (business exceptions are
+                    # unreachable at this wrapper layer).
+                    if span is not None and result is not None:
+                        if result is True:
+                            set_call_status(span, None)
+                        elif result is False:
+                            set_call_status(span, PushDeliveryError())
+                    return result
+            except BaseException as exc:
+                # Only wrapper-layer exceptions land here (e.g. cancellation,
+                # span-context failures); business errors already became False.
+                if span is not None:
+                    set_call_status(span, exc)
+                raise
             finally:
                 if span is not None:
                     _end_span_quietly(span)
@@ -558,7 +584,7 @@ class A2ATPushSenderDecorator:
             if span is not None:
                 _end_span_quietly(span)
 
-    def _start_push_span_for_url(self, task_id: str, info: EventInfo, url: Any) -> Any | None:
+    def _start_push_span_for_url(self, task_id: str, info: EventInfo, url: Any, push_info: Any = None) -> Any | None:
         if not _otel_compat.is_trace_enabled() or not self._config.trace_enabled:
             return None
         try:
@@ -575,6 +601,10 @@ class A2ATPushSenderDecorator:
             span.set_attribute(ATTR_STREAMING_EVENT_KIND, info.kind)
             if isinstance(url, str) and url:
                 span.set_attribute(ATTR_PUSH_NOTIFICATION_URL, url)
+            if push_info is not None:
+                config_id = _safe_getattr(push_info, "id")
+                if isinstance(config_id, str) and config_id:
+                    span.set_attribute(ATTR_A2A_CONFIG_ID, config_id)
             return span
         except Exception:  # noqa: BLE001
             logger.warning("a2at: failed to start push notification span", exc_info=True)

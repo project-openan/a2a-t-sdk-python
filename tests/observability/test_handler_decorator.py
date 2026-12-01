@@ -1261,3 +1261,82 @@ class TestParentContextProvider:
         await decorator.on_message_send(make_send_request({}, task_id="T47", context_id="C47"), FakeServerCallContext())
         span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
         assert span.parent is None
+
+
+class TestPushDeliveryOutcome:
+    """D1: push 投递结果 + config_id（a2a-java #1229 parity）。"""
+
+    async def test_dispatch_true_sets_ok(self, exporter: InMemorySpanExporter) -> None:
+        """a2a-python _dispatch_notification 返回 True → set_status(OK)"""
+        push_sender = FakeDispatchPushSender(urls=["https://example.com/push"])
+        events = [make_status_event("T50", "TASK_STATE_WORKING")]
+        executor = FakeExecutor(events=events)
+        inner = FakeStreamingHandler(executor)
+        inner._push_sender = push_sender
+        decorator = A2ATRequestHandlerDecorator(inner)
+        params = make_send_request({}, task_id="T50", context_id="C50")
+
+        async for _ in decorator.on_message_send_stream(params, FakeServerCallContext()):
+            pass
+        await inner._push_sender.send_notification("T50", make_status_event("T50", "TASK_STATE_WORKING"))
+
+        push_spans = [s for s in exporter.get_finished_spans() if s.name == "SendMessage-pushNotification"]
+        assert len(push_spans) >= 1
+        for span in push_spans:
+            assert span.status.status_code == StatusCode.OK
+
+    async def test_dispatch_false_sets_error(self, exporter: InMemorySpanExporter) -> None:
+        """dispatch 返回 False → set_status(ERROR, 'push delivery failed')"""
+        push_sender: Any = _FailingDispatchPushSender(urls=["https://example.com/push"])
+        events = [make_status_event("T51", "TASK_STATE_WORKING")]
+        executor = FakeExecutor(events=events)
+        inner = FakeStreamingHandler(executor)
+        inner._push_sender = push_sender
+        decorator = A2ATRequestHandlerDecorator(inner)
+        params = make_send_request({}, task_id="T51", context_id="C51")
+
+        async for _ in decorator.on_message_send_stream(params, FakeServerCallContext()):
+            pass
+        await inner._push_sender.send_notification("T51", make_status_event("T51", "TASK_STATE_WORKING"))
+
+        push_spans = [s for s in exporter.get_finished_spans() if s.name == "SendMessage-pushNotification"]
+        assert len(push_spans) >= 1
+        for span in push_spans:
+            assert span.status.status_code == StatusCode.ERROR
+            assert span.status.description == "push delivery failed"
+
+    async def test_config_id_attribute(self, exporter: InMemorySpanExporter) -> None:
+        """push span 携带 gen_ai.agent.a2a.config_id = push_info.id"""
+        push_sender = _ConfigIdDispatchPushSender(urls=["https://example.com/push"], config_id="cfg-123")
+        events = [make_status_event("T52", "TASK_STATE_WORKING")]
+        executor = FakeExecutor(events=events)
+        inner = FakeStreamingHandler(executor)
+        inner._push_sender = push_sender
+        decorator = A2ATRequestHandlerDecorator(inner)
+        params = make_send_request({}, task_id="T52", context_id="C52")
+
+        async for _ in decorator.on_message_send_stream(params, FakeServerCallContext()):
+            pass
+        await inner._push_sender.send_notification("T52", make_status_event("T52", "TASK_STATE_WORKING"))
+
+        push_spans = [s for s in exporter.get_finished_spans() if s.name == "SendMessage-pushNotification"]
+        assert len(push_spans) >= 1
+        attrs = push_spans[0].attributes or {}
+        assert attrs.get("gen_ai.agent.a2a.config_id") == "cfg-123"
+
+
+class _FailingDispatchPushSender(FakeDispatchPushSender):
+    """Simulates a2a-python swallowing a business exception → returns False."""
+
+    async def _dispatch_notification(self, event: Any, push_info: Any, task_id: str) -> bool:
+        return False
+
+
+class _ConfigIdDispatchPushSender(FakeDispatchPushSender):
+    """TaskPushNotificationConfig shape: push_info.id exists before dispatch (a2a-python
+    fetches the config from the store; it is never mutated during dispatch)."""
+
+    def __init__(self, urls: list[str], config_id: str) -> None:
+        super().__init__(urls)
+        for push_info in self.push_infos:
+            push_info.id = config_id
