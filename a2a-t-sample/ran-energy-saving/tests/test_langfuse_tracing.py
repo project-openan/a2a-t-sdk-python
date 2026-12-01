@@ -607,7 +607,7 @@ def test_phase_level_keeps_every_round_and_hides_transport(offline_config: Sampl
 def test_phase_level_exports_the_decision_request_as_the_oss_notification(
     offline_config: SampleConfig,
 ) -> None:
-    """AK: the moment the OSS is asked to handle a proposal must reach the dashboard."""
+    """AK: the moment the client agent is asked to handle a proposal must reach the dashboard."""
     exporter, runtime = _exporter(offline_config, span_level="phase")
     exporter(
         {

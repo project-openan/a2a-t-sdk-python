@@ -405,7 +405,7 @@ class SendMessageClient(Protocol):
     ) -> AsyncIterator[StreamResponse]: ...
 
 
-#: Observer invoked immediately after a provider returns its decision (Run Explorer §6).
+#: Observer invoked immediately after a provider returns its decision.
 DecisionMadeCallback = Callable[[NegotiationDecision, NegotiationProposeView, NegotiationContext], None]
 
 
@@ -720,7 +720,7 @@ async def run_client_flow(
             causally, i.e. before the task events it causes.
         on_intent_ready: Optional async approval gate invoked with the rendered Task-T before the
             initial message is sent. Returning ``False`` ends the run before any task is created.
-        trace_sink: Optional observer of synthetic Run Explorer spans (``task_prompt_rendered``,
+        trace_sink: Optional observer of synthetic trace spans (``task_prompt_rendered``,
             ``message_sent``, ``decision_requested``, ``decision_made``). Protocol events keep using
             ``event_sink``; the two streams share the Web UI sequence numbering.
         conversation_context: Optional recent-turn block prepended to the natural-language request
@@ -1021,7 +1021,7 @@ async def run_client_flow(
         return True
 
     while True:
-        # OSP `AL`: the moment OSS calls the A2A-T SDK. The span is written after the Task-T
+        # OSP `AL`: the moment the client agent calls the A2A-T SDK. The span is written after the Task-T
         # exists, so the SDK call's own start/end is carried on it (the inner LLM spans are
         # separate).
         sdk_started = time.perf_counter()
@@ -1124,8 +1124,8 @@ async def run_client_flow(
         )
         break
     if on_intent_ready is not None and not await on_intent_ready(prompt_text):
-        # The engineer did not confirm the structured intent, so the Task-T never leaves the OSS
-        # side. No message is sent and no task is created.
+        # The engineer did not confirm the structured intent, so the Task-T never leaves the
+        # client side. No message is sent and no task is created.
         blocked = ClientFlowResult()
         blocked.final_state = FINAL_STATE_INTENT_NOT_CONFIRMED
         _fill_result(blocked, None)
@@ -1944,7 +1944,7 @@ async def _build_accept_request(
             and not decision.filled_params
         ):
             # The deterministic mapping found no field. The SDK's own from-text extraction is the
-            # single fallback; it is not the OSS Agent decision parser.
+            # single fallback; it is not the client agent decision parser.
             try:
                 with trace_stage("task_t_operator_text"):
                     task_content = await asyncio.to_thread(

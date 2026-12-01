@@ -42,10 +42,10 @@ _LOGGER = logging.getLogger("ran_energy_saving.pure_client_flow")
 #: Short text part of the pure request (the task itself is in the same part).
 DEFAULT_PURE_LABEL: str = "RAN energy saving task"
 
-#: Negotiation kinds the A2A-T side already uses; the OSS Agent forwards one on the pure hop.
+#: Negotiation kinds the A2A-T side already uses; a forwarding peer may tag one on the pure hop.
 _NEGOTIATION_KINDS: frozenset[str] = frozenset({"information", "target", "feasibility"})
 
-#: ``pure.phase`` values that describe the OSS hop rather than the negotiation itself.
+#: ``pure.phase`` values that describe the relay hop rather than the negotiation itself.
 _RELAY_PHASES: frozenset[str] = frozenset({"question", "answer"})
 
 #: Prefixes of the downstream's success copy. A real NMS reports a completed Create/Modify as a
@@ -449,8 +449,8 @@ def _positive_int(value: object, default: int) -> int:
 def pure_negotiation_kind(pure: Mapping[str, object]) -> str:
     """Return the negotiation kind of one sample-local ``pure`` metadata blob.
 
-    ``negotiationKind`` is the explicit tag the OSS Agent forwards from its downstream hop. The
-    local RAN Agent tags its own questions with ``phase``. An OSS relay only carries
+    ``negotiationKind`` is the explicit tag a forwarding peer forwards from its downstream hop. The
+    local RAN Agent tags its own questions with ``phase``. A relay only carries
     ``phase="question"``/``"answer"``, which describes the hop rather than the negotiation, so it
     falls back to the generic ``information`` kind. A question with no tag at all is likewise a
     request for information.
@@ -575,8 +575,8 @@ def _emit_message_sent(
     """Emit the outbound pure message so the wire inspector has it."""
     if trace_sink is None:
         return
-    # The engineer client and the OSS Agent both send pure messages for one run. Their span ids
-    # must not collide, otherwise the UI deduplicates the OSS->NMS row against the client row and
+    # The engineer client and a forwarding peer both send pure messages for one run. Their span ids
+    # must not collide, otherwise the UI deduplicates the peer->NMS row against the client row and
     # the downstream hop disappears from the trace.
     trace = current_trace()
     recorder = TraceRecorder(trace.run_id or "", id_prefix=f"flow-{trace.role or 'client'}")
@@ -591,7 +591,7 @@ def _emit_message_sent(
             "protocol": "pure",
             "performative": "MESSAGE",
             "summary": text,
-            # Who sent this hop: the engineer client (UI -> OSS) or the OSS Agent (OSS -> downstream).
+            # Who sent this hop: the engineer client (UI -> peer) or the peer (peer -> downstream).
             "role": trace.role or "",
             "metadataKeys": sorted(request.message.metadata.keys()),
             "templateUri": None,

@@ -24,7 +24,7 @@ import httpx
 #: File name of the captured client exchange inside ``runs/<runId>/``.
 WIRE_LOG_FILENAME: Final[str] = "wire.jsonl"
 
-#: File name of the downstream hop captured by the OSS Agent (pure A2A).
+#: File name of a legacy downstream hop (pure A2A); read for runs recorded under that topology.
 WIRE_OSS_FILENAME: Final[str] = "wire-oss.jsonl"
 
 #: JSON keys and header names redacted from ``wire.jsonl``.
@@ -72,7 +72,7 @@ class HttpWireLog:
     def __init__(self, *, logger: logging.Logger | None = None) -> None:
         """Create one log that is disabled until a run directory is set."""
         self._path: Path | None = None
-        # The OSS Agent shares one log across concurrent inbound requests; the context variable
+        # A forwarding peer shares one log across concurrent requests; the context variable
         # keeps each request's run directory private to its own asyncio task.
         self._path_var: ContextVar[Path | None | object] = ContextVar(f"a2at_wire_log_path_{id(self)}", default=_UNSET)
         self._logger = logger or _LOGGER
@@ -98,8 +98,8 @@ class HttpWireLog:
     ) -> None:
         """Point the log at ``<runs_dir>/<run_id>/<filename>``.
 
-        The OSS Agent writes ``wire-oss.jsonl`` so its hop never interleaves lines with the
-        engineer-client log written by another process for the same run.
+        A legacy forwarding process wrote ``wire-oss.jsonl`` so its hop never interleaved lines
+        with the engineer-client log written by another process for the same run.
 
         Args:
             runs_dir: root holding one directory per run.

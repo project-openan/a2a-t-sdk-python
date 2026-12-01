@@ -64,7 +64,7 @@ def _activity(status: str, *, activity_id: str = "act-1", **detail: object) -> d
 
 
 def _waiting_event() -> dict[str, object]:
-    """One OSS event that names the Task the OSS Agent continued on the NMS side."""
+    """One forwarded event that names the Task the peer continued on the NMS side."""
     return {
         "kind": "status",
         "state": "TASK_STATE_WORKING",

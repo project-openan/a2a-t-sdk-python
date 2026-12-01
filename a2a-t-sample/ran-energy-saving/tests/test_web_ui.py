@@ -718,7 +718,7 @@ async def test_a_pure_modify_forwards_the_outer_task_ids_to_the_runtime(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """The A2A message continues the OSS outer Task, not the vendor Task the picker names."""
+    """The A2A message continues the forwarding peer's outer Task, not the vendor Task the picker names."""
 
     async def working_task(_config: SampleConfig, task_id: str) -> dict[str, object]:
         del task_id
@@ -1984,7 +1984,7 @@ async def test_trace_ingestion_warns_for_an_unknown_run(
     client: httpx.AsyncClient,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A stale OSS Agent posts to a run this UI instance does not own; ui.log must say so."""
+    """A stale child process posts to a run this UI instance does not own; ui.log must say so."""
     with caplog.at_level(logging.WARNING, logger="ran_energy_saving.web"):
         response = await client.post(
             "/api/runs/missing/trace",

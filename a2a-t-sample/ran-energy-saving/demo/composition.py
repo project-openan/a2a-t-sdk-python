@@ -77,8 +77,8 @@ async def build_demo_runtime(
                 timeout_seconds=config.manual_decision_timeout_seconds,
             )
         else:
-            # Automatic mode has no OSS Agent to draft a recommendation, so the client agent
-            # answers the vendor's question itself. A tester run keeps its own case conditions as
+            # Automatic mode has no separate forwarder to draft a recommendation, so the client
+            # agent answers the vendor's question itself. A tester run keeps its own case conditions as
             # the acceptance ground; every other run lets the process policy apply.
             from protocol.decision_provider import AdkDecisionProvider
             from shared.model_factory import build_traced_adk_model
@@ -119,8 +119,7 @@ async def build_demo_runtime(
         transport,
         protocol=protocol,
         # The scenario profile follows the deployment (the .env that selects the vendor NMS), not
-        # the engineer client's own discovery: in pure + NMS the UI talks to the local OSS Agent
-        # while the OSS Agent talks to the real NMS.
+        # the engineer client's own discovery.
         catalog=DemoRunCatalog.from_config(config),
         run_id=run_id,
         env_path=env_path,

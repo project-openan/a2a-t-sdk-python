@@ -102,7 +102,7 @@ from protocol.transcript import DEFAULT_RUNS_DIR, NegotiationTranscript
 
 _LOGGER = logging.getLogger("ran_energy_saving.client_service")
 
-#: Human budget of approval 1 (the OSS intent review) before the Task-T is sent.
+#: Human budget of approval 1 (the intent review) before the Task-T is sent.
 INTENT_REVIEW_TIMEOUT_SECONDS = 300.0
 
 #: Best-effort budget for the remote Task cancel before the local run is stopped anyway.
@@ -152,7 +152,7 @@ class _PolledTask:
     context_id: str
     reports: list[dict[str, object]]
     report: dict[str, object] | None
-    #: Status message of an ``INPUT_REQUIRED`` Task (the vendor question, or the OSS relayed one).
+    #: Status message of an ``INPUT_REQUIRED`` Task (the vendor question, or a relayed one).
     text: str = ""
     #: Metadata of that status message; the pure relay keeps ``round``/``recommendation`` here.
     metadata: dict[str, object] | None = None
@@ -170,7 +170,7 @@ def _mark_released(run: RunState) -> None:
 
     Reaching the configured stage is a normal end of observation, not an operator cancel: the run
     keeps its ``incomplete`` result (the remote Task has no terminal state yet) but carries no
-    error, so the run console does not report it as an interrupted/failed run.
+    error, so the Web UI does not report it as an interrupted/failed run.
     """
     run.status = STATUS_FINISHED
     run.error = None
@@ -186,8 +186,9 @@ def _long_task_id(run: RunState, result: ClientFlowResult | None) -> str:
     """Return the Task a run must keep tracking, including a direct Modify's target.
 
     A Modify response may carry no Task frame at all: the vendor applies the change and keeps the
-    Task working. On the direct hop the Task the run continues is the one to poll; through the OSS
-    Agent the caller's Task is the outer one, so only ``result.task_id`` is authoritative there.
+    Task working. On the direct hop the Task the run continues is the one to poll; through a
+    forwarding peer the caller's Task is the outer one, so only ``result.task_id`` is authoritative
+    there.
     """
     if result is not None and result.task_id:
         return result.task_id
@@ -259,7 +260,7 @@ def _question_round(metadata: Mapping[str, object] | None) -> int:
 
 
 def _artifact_payload(artifact: object, *, task_id: str, context_id: str) -> dict[str, object]:
-    """Render one proto or JSON artifact as a normalized Run Explorer event."""
+    """Render one proto or JSON artifact as a normalized trace event."""
     if isinstance(artifact, Mapping):
         raw = dict(artifact)
         name = str(raw.get("name") or "")
@@ -423,7 +424,7 @@ def _recommendation_frame(
     else:
         frame["recommendationUnavailable"] = True
         frame["recommendationError"] = (
-            recommendation_error or "The OSS Agent produced no recommendation for this proposal."
+            recommendation_error or "The client agent produced no recommendation for this proposal."
         )
     return frame
 
@@ -1015,8 +1016,7 @@ class RunManager:
                         )
                 elif not resolved_server_task:
                     raise ValueError(
-                        "A pure A2A Modify through the OSS Agent needs the outer Task id and "
-                        "context of the A2A peer."
+                        "A pure A2A Modify needs the outer Task id and context of the A2A peer."
                     )
             elif protocol != PROTOCOL_A2A_T:
                 raise ValueError("A Modify-only run requires A2A-T or pure A2A.")
@@ -2046,8 +2046,8 @@ class RunManager:
                         state=polled.state_name,
                     )
                 if polled.state_name == "TASK_STATE_INPUT_REQUIRED" and run.protocol == PROTOCOL_PURE:
-                    # The initial stream may have closed before the OSS Agent relayed the vendor
-                    # question. Open the same human decision instead of waiting forever.
+                    # The initial stream may have closed before the forwarding peer relayed the
+                    # vendor question. Open the same human decision instead of waiting forever.
                     key = (_question_round(polled.metadata), polled.text)
                     if key not in answered_questions:
                         # Mark the question answered only after the answer was actually sent.
@@ -2153,9 +2153,9 @@ class RunManager:
                 session=session,
                 decided_by=_decision_origin(run.mode),
             )
-        # This answer resumes the caller→OSS Task, so it must use the streaming path's default
-        # (taskId + contextId). ``A2AT_SAMPLE_PURE_FOLLOWUP`` configures the OSS→downstream hop;
-        # applying it here drops the taskId the OSS needs to find the INPUT_REQUIRED Task.
+        # This answer resumes the caller-facing outer Task, so it must use the streaming path's
+        # default (taskId + contextId); changing the follow-up fields here drops the taskId the
+        # peer needs to find the INPUT_REQUIRED Task.
         request = build_follow_up_request(
             text,
             task_id=task_id,

@@ -1,6 +1,6 @@
 """Contract test of the live planner against an OpenAI-compatible endpoint.
 
-The offline planner is a scripted model; the demo's live path goes through ``ChatOpenAI``. This
+The deterministic test planner is a scripted model; the demo's live path goes through ``ChatOpenAI``. This
 test stands up a tiny fake ``/v1/chat/completions`` server and asserts what the live planner
 actually puts on the wire, in particular the Modify continuation block. It needs no model
 credentials and no network access.

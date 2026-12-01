@@ -133,8 +133,8 @@ LLM_MAX_ATTEMPTS_ENV_KEY = "A2AT_SAMPLE_LLM_MAX_ATTEMPTS"
 #: explicit decision sends a protocol message.
 MANUAL_DECISION_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_MANUAL_DECISION_TIMEOUT_SECONDS"
 TASK_DB_ENV_KEY = "A2AT_SAMPLE_TASK_DB"
-#: Long-running OSS task tracking: ``auto`` enables it for the real NMS webhook hop.
-#: Seconds the OSS keeps the initial synchronous stream before handing the task to the pump.
+#: Long-running downstream task tracking: ``auto`` enables it for the real NMS webhook hop.
+#: Seconds the client keeps the initial synchronous stream before handing the task to the tracker.
 #: UI poll interval while a long-running downstream Task is tracked.
 TASK_POLL_INTERVAL_ENV_KEY = "A2AT_SAMPLE_TASK_POLL_INTERVAL_SECONDS"
 #: Silence after which the NMS transport hands a non-terminal Task to background tracking.
@@ -248,9 +248,9 @@ DEFAULT_HTTP_TIMEOUT_SECONDS = 300.0
 #: it follows the HTTP budget by default.
 DEFAULT_WEBHOOK_IDLE_TIMEOUT = int(DEFAULT_HTTP_TIMEOUT_SECONDS)
 
-#: Long-running task tracking of the OSS hop.
-#: Settle window of a NON-STREAMING NMS call (``message:send``): after it the OSS stops waiting and
-#: hands the subscription to the background pump. A streaming caller (``message:stream``) has no
+#: Long-running task tracking of a downstream hop.
+#: Settle window of a NON-STREAMING NMS call (``message:send``): after it the client stops waiting
+#: and hands the subscription to background tracking. A streaming caller (``message:stream``) has no
 #: deadline: the Task stays in the foreground until the vendor asks a question, reaches a terminal
 #: state, or the caller disconnects. This value is not a task lifetime.
 #: How often the Web UI polls the remote Task while a days-long run is still executing with no
@@ -390,7 +390,7 @@ def _pure_message_mode(values: dict[str, str | None]) -> str:
     """Resolve the pure A2A RPC method, rejecting an unsupported value.
 
     ``auto`` is the default: the client picks the method from the peer AgentCard's streaming
-    capability, so a local OSS/RAN Agent streams and a peer without streaming support gets
+    capability, so a local RAN Agent streams and a peer without streaming support gets
     ``message/send``. ``send``/``stream`` exist only as explicit conformance overrides; the
     deployment transport no longer decides this hop.
     """
@@ -614,8 +614,9 @@ class SampleConfig:
         trace_span_level: Langfuse export detail (``full`` / ``phase`` / ``minimal``); the Web UI
             timeline is unaffected.
         http_timeout_seconds: Client HTTP budget of one A2A request, in seconds.
-            for the real NMS webhook hop when the OSS Task database is configured.
-            the task, before the OSS hands it to the background pump. A streaming caller ignores it.
+            for the real NMS webhook hop when the Task database is configured.
+            the task, before the client hands it to background tracking. A streaming caller ignores
+            it.
         long_task_tracking: Whether a client run keeps polling a Task the flow left incomplete
             (``A2AT_SAMPLE_LONG_TASK_TRACKING``). Off by default: the run then ends as
             ``incomplete`` at the flow boundary instead of polling the remote agent.
@@ -631,7 +632,7 @@ class SampleConfig:
         llm_max_attempts: Live SDK LLM attempt limit per retryable step.
         task_db_path: Absolute SQLite path of the persisted A2A Task store; ``None`` keeps the
             in-memory store (tests and ephemeral runs).
-            bindings; ``None`` keeps the OSS Task state in memory.
+            bindings; ``None`` keeps the Task state in memory.
         client_db_path: Absolute SQLite path of the client conversation/run store; ``None`` keeps
             the client state in memory only.
         client_memory_turns: Recent conversation turns injected into the next run's prompts.
@@ -652,7 +653,7 @@ class SampleConfig:
             requires on every route except its AgentCard and health endpoints; empty keeps the
             server open (loopback-only deployments).
         protocol_mode: server-side mode of the single-agent server (``a2a-t`` / ``a2a`` / ``both``).
-        trace_url: cross-process trace endpoint of the server/OSS hop; empty disables HTTP tracing.
+        trace_url: cross-process trace endpoint of the server hop; empty disables HTTP tracing.
         trace_token: token the UI trace endpoint validates; empty disables authenticated tracing.
         trace_dir: CLI fallback: write ``<dir>/<runId>/server-trace.jsonl`` instead of HTTP.
         task_retention_days: days a terminal downstream binding is kept before cleanup.
@@ -842,7 +843,7 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
     if pure_hop == PURE_HOP_NMS and discovery != DISCOVERY_NMS:
         raise ValueError(
             f"{PURE_HOP_ENV_KEY}=nms requires {DISCOVERY_ENV_KEY}=nms; a direct standard A2A "
-            "client has no OSS Agent to discover"
+            "client cannot use the nms hop"
         )
     if pure_hop == PURE_HOP_DIRECT and discovery == DISCOVERY_NMS:
         raise ValueError(

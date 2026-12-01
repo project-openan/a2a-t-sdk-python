@@ -296,7 +296,7 @@ class NmsClient:
         # Polls and picker calls repeat the same success headers; record them once per key so a
         # long task does not add a full header block to every poll.
         self._response_header_seen: set[str] = set()
-        # One NmsClient is shared by concurrent OSS Agent requests; the context variable keeps
+        # One NmsClient is shared by concurrent gateway requests; the context variable keeps
         # each request's wire file private to its own asyncio task.
         self._wire_var: ContextVar[Path | None | object] = ContextVar(f"a2at_nms_wire_{id(self)}", default=_WIRE_UNSET)
 
@@ -421,7 +421,8 @@ class NmsClient:
         span_id = current_parent_span_id() or uuid.uuid4().hex[:16]
         injected = f"00-{trace_id}-{span_id}-01"
         # Print the id the vendor actually receives: this log can belong to another process
-        # (UI vs OSS), and without it the Langfuse trace id cannot be matched to a hop.
+        # (UI vs downstream process), and without it the Langfuse trace id cannot be matched to a
+        # hop.
         _LOGGER.info("NMS call traceparent=%s", injected)
         return injected
 
@@ -1262,8 +1263,8 @@ class NmsWebhookTransport:
             # tell this run's pushes from another concurrent run's on the shared callback port.
             self._bind(task_id, event_context_id)
         if self._on_task_bound is not None and task_id:
-            # Persist the outer↔downstream identity before a potentially hours-long wait: an OSS
-            # restart adopts the Task from it.
+            # Persist the outer↔downstream identity before a potentially hours-long wait: a
+            # process restart adopts the Task from it.
             await self._on_task_bound(task_id, event_context_id or "")
         if self._protocol == PROTOCOL_PURE and _is_input_required(reply_event):
             return events
@@ -1293,8 +1294,8 @@ class NmsWebhookTransport:
             if self._attached is not None and not self._attached.is_set():
                 pushed_or_none = await self._wait_attached()
                 if pushed_or_none is None:
-                    # The caller disconnected: return what we have and let the OSS hand the Task
-                    # to the background pump.
+                    # The caller disconnected: return what we have and let the tracker keep
+                    # observing the Task.
                     _LOGGER.info("caller detached; returning the events received so far")
                     return events
                 pushed = pushed_or_none

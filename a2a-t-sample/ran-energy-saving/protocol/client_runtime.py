@@ -223,7 +223,7 @@ def _emit_intent_span(
     mode: str,
     scenario: str,
 ) -> None:
-    """Publish the business intent as one Run Explorer trace row."""
+    """Publish the business intent as one trace row."""
     if trace_sink is None:
         return
     recorder = TraceRecorder(current_trace().run_id or "", id_prefix="intent")
@@ -342,7 +342,7 @@ def _build_adk_decision_provider(
     client_agent_factory: Callable[[Any], Any] | None,
 ) -> AdkDecisionProvider:
     """Build one ADK decision provider for automatic decisions or manual-answer structuring."""
-    # The traced wrapper keeps the ADK decision turns visible in the Run Explorer. The original
+    # The traced wrapper keeps the ADK decision turns visible in the trace timeline. The original
     # request is carried into every decision prompt: target/feasibility proposals describe the
     # conflict but not the concrete throughput target, so the model cannot resolve them alone.
     return AdkDecisionProvider(
@@ -608,9 +608,9 @@ class ClientRuntime:
             on_decision_made: Optional observer invoked immediately after the provider returns,
                 before the response is sent.
             on_intent_ready: Optional async approval gate invoked before the Task-T is sent.
-            trace_sink: Optional observer of synthetic Run Explorer spans (LLM/tool producers
-                included); defaults to the sink the runtime was built with.
-            run_id: Optional Run Explorer run id (the Web UI and the CLI pass theirs).
+            trace_sink: Optional observer of synthetic trace spans (LLM/tool producers included);
+                defaults to the sink the runtime was built with.
+            run_id: Optional client run id (the Web UI and the CLI pass theirs).
             user_request: Optional natural-language request entered in the Web UI; ``None`` uses
                 the scenario's canned request.
             conversation_context: Optional recent-turn block injected into the decision prompt
@@ -620,7 +620,7 @@ class ClientRuntime:
             target_task_id: Task a Modify-only run continues.
             target_context_id: Context of the Task a Modify-only run continues.
             target_server_task_id: A2A peer's Task a pure Modify continues (the outer Task owned
-                by the OSS Agent). The vendor Task id above is only the picker's identity.
+                by the forwarding peer). The vendor Task id above is only the picker's identity.
             target_server_context_id: Context paired with ``target_server_task_id``.
             apply_client_policy: Apply the process client policy to an automatic decision. A
                 tester agent run passes ``False`` so its own conditions are not rewritten.
@@ -666,12 +666,12 @@ class ClientRuntime:
                                     "A direct standard-A2A Modify needs the vendor Task id and "
                                     "its context id."
                                 )
-                        # Through the OSS Agent only the outer Task exists for the caller; the
-                        # vendor Task it forwards to is the OSS hop's own binding.
+                        # Through a forwarding peer only the outer Task exists for the caller; the
+                        # vendor Task it forwards to is that peer's own binding.
                         elif not target_server_task_id or not target_server_context_id:
                             raise ClientRuntimeError(
-                                "A pure A2A Modify through the OSS Agent needs the outer Task id "
-                                "and context of the A2A peer."
+                                "A pure A2A Modify needs the outer Task id and context of the "
+                                "A2A peer."
                             )
                     elif self.protocol == PROTOCOL_A2A_T:
                         if not target_task_id or not target_context_id:
@@ -696,8 +696,8 @@ class ClientRuntime:
                     if callable(set_structurer_request):
                         set_structurer_request(raw_text)
                 if self.protocol == PROTOCOL_PURE:
-                    # Pure A2A uses standard Task states only: the OSS Agent owns the business
-                    # intent layer, so the engineer client sends the raw request to it.
+                    # Pure A2A uses standard Task states only: the downstream server owns the
+                    # business intent layer, so the engineer client sends the raw request to it.
                     # A confirmation answer owns the human moment; hand it the same hooks the
                     # A2A-T decision provider receives.
                     direct_hop = self.config.discovery == DISCOVERY_NMS
@@ -780,8 +780,8 @@ class ClientRuntime:
                 set_request = getattr(self.provider, "set_user_request", None)
                 if callable(set_request):
                     set_request(request_text)
-                # The client decision basis belongs to the task, not the shared provider: the OSS
-                # Agent reuses one provider across concurrent inbound requests.
+                # The client decision basis belongs to the task, not the shared provider: the
+                # inbound gateway reuses one provider across concurrent requests.
                 set_basis = getattr(self.provider, "set_decision_basis", None)
                 if callable(set_basis):
                     set_basis(decision_basis)
@@ -967,7 +967,7 @@ async def build_client_runtime(
         catalog: run catalog supplied by the composition root.
         run_id: client run id; webhook runs use it as the scope of their private callback queue.
         env_path: source ``.env`` used for discovery and for the per-run SDK ``.env``.
-        trace_sink: optional Run Explorer sink attached **before** the SDK and ADK clients are
+        trace_sink: optional trace sink attached **before** the SDK and ADK clients are
             built, so their LLM/tool producers are traced from the first call.
         client_agent_factory: optional builder of the ADK decision agent from its model.
         pure_answer: callback answering one pure ``INPUT_REQUIRED`` event. Pure mode skips the
@@ -1062,7 +1062,7 @@ async def build_client_runtime(
             event_hooks={"request": [inject_outgoing, wire_log.record_request]},
         )
         # Pick the RPC method from the peer's AgentCard, not from the deployment transport: the
-        # local OSS/RAN Agent advertises streaming and benefits from the live event stream, while a
+        # local RAN Agent advertises streaming and benefits from the live event stream, while a
         # peer without streaming support gets one non-streaming ``message/send``. ``send`` remains
         # an explicit conformance override for tests.
         streaming = transport == TRANSPORT_SSE

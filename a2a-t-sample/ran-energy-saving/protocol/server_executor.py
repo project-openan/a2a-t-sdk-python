@@ -849,7 +849,7 @@ class LangGraphTaskExecutor(AgentExecutor):
                         ):
                             # The apply/modify tool result is not only an artifact: the reference
                             # demo reports the execution result as an A2A status message, so the
-                            # OSS side receives a real notification instead of inferring it from
+                            # client side receives a real notification instead of inferring it from
                             # the tool artifact.
                             _remember_task_plan(task_id, step.result)
                             text = (

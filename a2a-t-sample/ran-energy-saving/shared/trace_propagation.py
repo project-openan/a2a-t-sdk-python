@@ -47,7 +47,7 @@ DOWNSTREAM_TRACE_ID_HEADER: Final[str] = "x-a2at-downstream-trace-id"
 WORKFLOW_TRACE_HEADER: Final[str] = "x-a2at-workflow-trace"
 
 #: Decision mode of the run that opened the outer A2A Task (``auto`` / ``confirm`` / ``manual``).
-#: A local hop carries it so the OSS Agent knows whether a downstream question may
+#: A local hop carries it so the forwarding peer knows whether a downstream question may
 #: be handed to a human. It is sample-local correlation, like the run id: the A2A message and Task
 #: contract are unchanged.
 DECISION_MODE_HEADER: Final[str] = "x-a2at-decision-mode"
@@ -243,7 +243,7 @@ def current_traceparent() -> str:
     """Return a W3C ``traceparent`` for one outgoing call, ``""`` without a run.
 
     The ``parent-id`` field must be the sender's current span, not the span that called it. The
-    server middleware starts a bridge span for each inbound request, so an OSS hop forwards that
+    server middleware starts a bridge span for each inbound request, so a forwarding hop forwards that
     span id; a client without a current span keeps the run root id (the server spans then hang
     directly under the run root). When the exporter is disabled, the run id (or a hash of it) is
     the trace id, matching the vendor-NMS path.

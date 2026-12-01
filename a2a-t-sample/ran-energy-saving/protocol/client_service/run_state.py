@@ -135,7 +135,7 @@ class RunState:
         error: failure message of a failed run.
         transcript_error: failure message when the transcript could not be written.
         pending_decision: whether the manual provider currently waits for a decision.
-        pending_intent: whether the run waits for approval 1 (the OSS intent review).
+        pending_intent: whether the run waits for approval 1 (the intent review).
         intent_future: resolver of the pending intent review.
         cancel_requested: whether the operator asked to cancel the run.
         cancel_reason: error label of a non-operator stop (handover); ``None`` for the defaults.
@@ -249,7 +249,7 @@ class RunState:
     run_mode: str = RUN_MODE_CREATE
     target_task_id: str | None = None
     target_context_id: str | None = None
-    #: A2A peer's Task a pure Modify continues (the OSS Agent's outer Task). Kept separately from
+    #: A2A peer's Task a pure Modify continues (the forwarding peer's outer Task). Kept separately from
     #: ``target_task_id`` so cancel matching still compares the vendor-facing picker id.
     target_server_task_id: str | None = None
     target_server_context_id: str | None = None
@@ -685,7 +685,7 @@ class RunState:
         pure_detail = detail.get("pure") if isinstance(detail, Mapping) else None
         if isinstance(pure_detail, Mapping) and pure_detail.get("kind") in ("negotiation", "answer"):
             # A pure hop carries no A2A-T metadata, so the generic inference cannot see that this
-            # status is a negotiation question (or the OSS echo of the answer to one).
+            # status is a negotiation question (or the forwarded echo of the answer to one).
             phase = PHASE_NEGOTIATION
         seq, step = self.allocate(phase)
         self._note_downstream(detail)
@@ -774,7 +774,7 @@ class RunState:
     def _promote_intent_span(self, intent: Mapping[str, object]) -> None:
         """Give the pure-A2A business intent its own span.
 
-        The OSS Agent attaches the structured intent to a WORKING status row, and the reduced
+        The downstream server attaches the structured intent to a WORKING status row, and the reduced
         Langfuse export drops status rows. Promoting it keeps one stable ``Intent processed``
         observation for both protocols (A2A-T already emits it in the client runtime).
         """
@@ -788,8 +788,8 @@ class RunState:
             actor="server",
             side="server",
             detail={
-                "mode": "oss",
-                "source": payload.get("source") or "oss",
+                "mode": "pure",
+                "source": payload.get("source") or "pure",
                 "rawRequest": payload.get("rawRequest"),
                 "normalizedText": payload.get("normalizedText"),
                 "intent": payload,
@@ -1114,7 +1114,7 @@ class RunState:
     def _note_downstream(self, detail: Mapping[str, object] | None) -> None:
         """Remember the downstream Task identity the server reports for this run.
 
-        The OSS Agent and the gateway both forward one request to another A2A server. That far-side
+        An inbound gateway may forward one request to another A2A server. That far-side
         Task/context is a different hop from the one this run owns, so it is recorded next to
         ``result.task_id``/``context_id`` instead of replacing them.
         """

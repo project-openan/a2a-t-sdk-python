@@ -1,7 +1,7 @@
 """Confirm-mode answer for the pure A2A form.
 
 The pure hop has no protocol negotiation metadata, so the answer lives entirely in business text.
-The OSS Agent relays the downstream question and, when its decision model produced one, a
+A forwarding agent relays the downstream question and, when its decision model produced one, a
 recommended answer. This answer object turns the relayed question into the same human moment the
 A2A-T form already uses: the page shows the question and the recommendation, the operator confirms
 or edits it, and only the submitted answer leaves the client.
@@ -26,7 +26,7 @@ ProposalSink = Callable[[NegotiationProposeView, NegotiationContext], None]
 RecommendationSink = Callable[[NegotiationDecision | None, NegotiationProposeView, NegotiationContext], None]
 DecisionSink = Callable[[NegotiationDecision, NegotiationProposeView, NegotiationContext], None]
 
-#: Metadata key the OSS Agent uses for the relayed question payload.
+#: Metadata key a forwarding agent uses for the relayed question payload.
 _PURE_METADATA_KEY: Final[str] = "pure"
 
 #: How many value-less acceptances the client sends before it refuses the negotiation. The vendor

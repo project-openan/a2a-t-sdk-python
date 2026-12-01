@@ -1,13 +1,13 @@
-"""Deterministic ADK ``BaseLlm`` for the offline client and tests.
+"""Deterministic ADK ``BaseLlm`` for test clients.
 
 The fake model never touches the network. It selects a script by a **marker** found in the agent's
 system instruction or message contents (the ADK identity processor injects the agent name), then
 serves the script's turns in order. Turn progress is derived from the number of function-response
 parts already present in the request, so the model is stateless and safe to share across sessions.
 
-The sample uses this fake model for the **client decision agent** only; the server is a
+The deterministic tests use this fake model for the **client decision agent** only; the server is a
 deterministic A2A executor with no ADK model. Tests can still inject custom scripts with
-:func:`build_fake_model`, and the offline scenarios build their client script with
+:func:`build_fake_model`, and the scored scenarios build their client script with
 :func:`build_client_script`.
 
 Tool arguments may echo a value returned by an earlier tool call with the
@@ -31,7 +31,7 @@ from shared.models import NegotiationDecision
 #: Model name reported by the fake model.
 DEFAULT_MODEL_NAME = "fake-ran-energy-saving"
 
-#: Client agent name; the offline script is keyed by it.
+#: Client agent name; the test script is keyed by it.
 CLIENT_AGENT_NAME = "ran_energy_request_agent"
 
 #: Final text served when a script runs out of turns.
@@ -261,7 +261,7 @@ def build_client_script(decisions: Sequence[NegotiationDecision]) -> FakeScript:
 
     The script uses the same marker as :data:`DEFAULT_CLIENT_SCRIPT`, so it matches the
     ``ran_energy_request_agent`` instruction. Its turns issue no tool calls, so it advances on the
-    model turns of the ADK session: one offline negotiation round asks the client agent for exactly
+    model turns of the ADK session: one recorded negotiation round asks the client agent for exactly
     one decision.
 
     Args:
@@ -281,7 +281,7 @@ def build_fake_model(
     *,
     default_text: str = DEFAULT_FINAL_TEXT,
 ) -> FakeLlm:
-    """Build the deterministic ADK model used in offline mode.
+    """Build the deterministic ADK model used by deterministic tests.
 
     Args:
         scripts: Scripts to serve; defaults to :data:`DEFAULT_SCRIPTS`.
