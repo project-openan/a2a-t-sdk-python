@@ -5,8 +5,9 @@ Design spec: docs/superpowers/specs/2026-09-11-a2at-observability-sdk-design.md 
 Structural core: importing this package never imports a2a-sdk — the decorators
 wrap a2a objects structurally (guarded getattr/setattr against the inner
 handler/transport/queue), and OpenTelemetry imports are lazy inside functions
-(see ``_otel_compat``). The public exports below are the exact spec §5.1 set
-("nothing more, nothing less"); the contract is enforced by
+(see ``_otel_compat``). The public exports below are the spec §5.1 set plus
+five batch-1 additions (traceparent interop + transport-agnostic client call,
+see the integration guide); the surface is enforced by
 ``tests/observability/test_public_api.py``.
 """
 
