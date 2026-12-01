@@ -38,8 +38,11 @@ ATTR_A2A_EXTENSIONS = "gen_ai.agent.a2a.extensions"
 ATTR_A2A_PARTS_NUMBER = "gen_ai.agent.a2a.parts.number"
 ATTR_A2A_CONFIG_ID = "gen_ai.agent.a2a.config_id"
 ATTR_A2A_PROTOCOL = "gen_ai.agent.a2a.protocol"
+ATTR_A2A_TRANSPORT = "gen_ai.agent.a2a.transport"
 ATTR_A2A_REQUEST = "gen_ai.agent.a2a.request"
 ATTR_A2A_RESPONSE = "gen_ai.agent.a2a.response"
+ATTR_A2AT_TEMPLATE_URI = "gen_ai.agent.a2at.template.uri"
+ATTR_A2AT_NEGOTIATION_TYPE = "gen_ai.agent.a2at.negotiation.type"
 ATTR_GEN_AI_OPERATION_NAME = "gen_ai.operation.name"
 ATTR_GEN_AI_CONVERSATION_ID = "gen_ai.conversation.id"
 ATTR_GEN_AI_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens"
@@ -53,6 +56,16 @@ ATTR_STREAMING = "streaming"
 DEFAULT_TASK_TYPE_REGEX = r"##\s*任务类型\(Task Type\)\s*\n+\s*(\S[^\n]*)"
 DEFAULT_NOTIFICATION_TOPIC_REGEX = r"##\s*通知主题\s*\n+\s*(\S[^\n]*)"
 DEFAULT_AUTHORIZATION_POLICY_OPERATION_TYPE_REGEX = r"##\s*授权策略的操作类型\s*\n+\s*(\S[^\n]*)"
+
+#: Metadata key carrying the content template URI (spec G, structural probe key).
+TEMPLATE_URI_METADATA_KEY = "templateUri"
+
+#: (template URI segment, negotiation type) — spec G negotiation.type values.
+_NEGOTIATION_TYPE_SEGMENTS: tuple[tuple[str, str], ...] = (
+    ("information-negotiation", "INFORMATION"),
+    ("target-negotiation", "TARGET"),
+    ("feasibility-negotiation", "FEASIBILITY"),
+)
 
 _EXTENSION_BASE = "https://projects.tmforum.org/a2aproject/telecommunication/extensions/"
 _TERMINAL_PERFORMATIVES = frozenset({"ACCEPT", "REJECT", "ABORT"})
@@ -155,6 +168,38 @@ def extract_negotiation_attributes(metadata: dict[str, Any]) -> dict[str, Attrib
 NEGOTIATION_EXTENSION = "Negotiation-T"
 #: Span-name suffix for negotiation spans (``SendMessage-negotiation`` etc.).
 NEGOTIATION_SUFFIX = "-negotiation"
+
+
+def extract_template_uri(metadata: dict[str, Any]) -> str | None:
+    """Template URI from a normalized metadata dict (spec G); never raises.
+
+    Probes the exact ``templateUri`` key first, then any key whose lower-cased
+    spelling ends with ``templateuri`` (suffix variants of the same key).
+    Empty and non-string values are rejected (proto wire values may surface
+    as doubles/bools when mis-typed).
+    """
+    value = metadata.get(TEMPLATE_URI_METADATA_KEY)
+    if isinstance(value, str) and value:
+        return value
+    for key, candidate in metadata.items():
+        if key == TEMPLATE_URI_METADATA_KEY:
+            continue
+        if str(key).lower().endswith("templateuri") and isinstance(candidate, str) and candidate:
+            return candidate
+    return None
+
+
+def negotiation_type_from_template_uri(template_uri: str) -> str | None:
+    """Negotiation type (INFORMATION / TARGET / FEASIBILITY) from a template URI (spec G).
+
+    The type rides the template URI family segment (``information-negotiation``
+    etc.); non-negotiation templates yield None.
+    """
+    lowered = template_uri.lower()
+    for segment, type_ in _NEGOTIATION_TYPE_SEGMENTS:
+        if segment in lowered:
+            return type_
+    return None
 
 
 def _safe_getattr(obj: Any, name: str) -> Any:

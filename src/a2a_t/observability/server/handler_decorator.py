@@ -52,11 +52,16 @@ from a2a_t.observability.attributes import (
     ATTR_A2A_CONFIG_ID,
     ATTR_A2A_CONTEXT_ID,
     ATTR_A2A_EXTENSIONS,
+    ATTR_A2A_MESSAGE_ID,
     ATTR_A2A_OPERATION_NAME,
     ATTR_A2A_PARTS_NUMBER,
     ATTR_A2A_REQUEST,
     ATTR_A2A_RESPONSE,
+    ATTR_A2A_ROLE,
     ATTR_A2A_TASK_ID,
+    ATTR_A2A_TRANSPORT,
+    ATTR_A2AT_NEGOTIATION_TYPE,
+    ATTR_A2AT_TEMPLATE_URI,
     ATTR_AUTHORIZATION_POLICY_OPERATION_TYPE,
     ATTR_EXTENSION_NAME,
     ATTR_GEN_AI_CONVERSATION_ID,
@@ -82,7 +87,9 @@ from a2a_t.observability.attributes import (
     extension_name_from_uri,
     extract_negotiation_attributes,
     extract_request_attributes,
+    extract_template_uri,
     is_negotiation_message,
+    negotiation_type_from_template_uri,
     normalize_metadata,
     unwrap_stream_response,
 )
@@ -835,6 +842,7 @@ class A2ATRequestHandlerDecorator:
             if span is None:
                 return None
             self._set_request_attributes(span, params, name)
+            self._set_transport_attribute(span, context)
             return span
         except Exception:  # noqa: BLE001 - observability must never break the flow
             logger.warning("a2at: failed to start server entry span %s", name, exc_info=True)
@@ -912,15 +920,62 @@ class A2ATRequestHandlerDecorator:
             self._set_message_attributes(span, message)
         span.set_attribute(ATTR_A2A_OPERATION_NAME, method)
         self._set_regex_attributes(span, message)
+        self._set_template_attributes(span, message)
+        self._set_provider_attributes(span, method, attrs)
+
+    def _set_template_attributes(self, span: Any, message: Any) -> None:
+        """G: template.uri + negotiation.type from the request message metadata (never raises)."""
+        try:
+            metadata = normalize_metadata(_safe_getattr(message, "metadata")) if message is not None else {}
+            template_uri = extract_template_uri(metadata)
+            if template_uri:
+                span.set_attribute(ATTR_A2AT_TEMPLATE_URI, template_uri)
+                negotiation_type = negotiation_type_from_template_uri(template_uri)
+                if negotiation_type:
+                    span.set_attribute(ATTR_A2AT_NEGOTIATION_TYPE, negotiation_type)
+        except Exception:  # noqa: BLE001 - spec 8.1: extraction failure → DEBUG + omit
+            logger.debug("a2at: template attribute extraction failed", exc_info=True)
+
+    def _set_provider_attributes(self, span: Any, method: str, attrs: Mapping[str, Any]) -> None:
+        """G: attribute_provider extension — user extra attributes, no raw span exposure."""
+        try:
+            extra = self._config.invoke_attribute_provider(method, attrs)
+            if extra:
+                for key, value in extra.items():
+                    span.set_attribute(str(key), value)
+        except Exception:  # noqa: BLE001 - spec 8.2: never break the business flow
+            logger.debug("a2at: attribute_provider write failed", exc_info=True)
+
+    def _set_transport_attribute(self, span: Any, context: Any) -> None:
+        """G: ``gen_ai.agent.a2a.transport`` from ServerCallContext.state (a2a-java parity).
+
+        Same lookup scope as ``_extract_headers``: ``context.state`` first, then a
+        RequestContext-shaped ``context.call_context.state`` fallback.
+        """
+        try:
+            for state in self._iter_states(context):
+                transport = state.get("transport")
+                if isinstance(transport, str) and transport:
+                    span.set_attribute(ATTR_A2A_TRANSPORT, transport)
+                    return
+        except Exception:  # noqa: BLE001 - spec 8.1: extraction failure → DEBUG + omit
+            logger.debug("a2at: transport attribute extraction failed", exc_info=True)
 
     def _set_message_attributes(self, span: Any, message: Any) -> None:
-        """a2a-java double-writes + structural counts (spec 4.2; message_id/role are client-only)."""
+        """a2a-java double-writes + structural counts (spec 4.2/G: server-side
+        message_id/role are an a2a-java parity correction — previously client-only)."""
         context_id = _safe_getattr(message, "context_id")
         if isinstance(context_id, str) and context_id:
             span.set_attribute(ATTR_A2A_CONTEXT_ID, context_id)
         task_id = _safe_getattr(message, "task_id")
         if isinstance(task_id, str) and task_id:
             span.set_attribute(ATTR_A2A_TASK_ID, task_id)
+        message_id = _safe_getattr(message, "message_id")
+        if isinstance(message_id, str) and message_id:
+            span.set_attribute(ATTR_A2A_MESSAGE_ID, message_id)
+        role = _safe_getattr(message, "role")
+        if role is not None:
+            span.set_attribute(ATTR_A2A_ROLE, str(role))
         extensions = _safe_getattr(message, "extensions")
         if isinstance(extensions, (list, tuple)) and extensions:
             joined = ",".join(str(extension) for extension in extensions)

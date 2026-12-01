@@ -21,11 +21,16 @@ from opentelemetry.trace import SpanKind, StatusCode
 from a2a_t.observability import _otel_compat
 from a2a_t.observability.attributes import (
     ATTR_A2A_CONTEXT_ID,
+    ATTR_A2A_MESSAGE_ID,
     ATTR_A2A_OPERATION_NAME,
     ATTR_A2A_PARTS_NUMBER,
     ATTR_A2A_REQUEST,
     ATTR_A2A_RESPONSE,
+    ATTR_A2A_ROLE,
     ATTR_A2A_TASK_ID,
+    ATTR_A2A_TRANSPORT,
+    ATTR_A2AT_NEGOTIATION_TYPE,
+    ATTR_A2AT_TEMPLATE_URI,
     ATTR_EXTENSION_NAME,
     ATTR_GEN_AI_CONVERSATION_ID,
     ATTR_GEN_AI_OPERATION_NAME,
@@ -1609,3 +1614,184 @@ class TestEventSpanGate:
         await _collect_stream(decorator, "T69", "C69")
 
         assert len([s for s in exporter.get_finished_spans() if s.name == "SendStreamingMessage-event"]) == 2
+
+
+# --------------------------------------------------------------------------------------
+# G: 语义属性补齐 — server-side message_id/role + transport + template.uri + negotiation.type
+# --------------------------------------------------------------------------------------
+
+
+async def test_server_message_id_and_role_attributes(exporter: InMemorySpanExporter) -> None:
+    """G: 服务端补写 message_id/role（a2a-java 已核实写入，原 client-only 是对齐遗漏）。"""
+    params = make_send_request({}, task_id="T70", context_id="C70", message_id="M70")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2A_MESSAGE_ID] == "M70"
+    assert attrs[ATTR_A2A_ROLE] == "ROLE_USER"
+
+
+async def test_server_message_id_absent_when_unset(exporter: InMemorySpanExporter) -> None:
+    """G: message_id 为空（未设/零值）→ 不写属性。"""
+    params = make_send_request({}, task_id="T71", context_id="C71")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert ATTR_A2A_MESSAGE_ID not in attrs
+
+
+async def test_server_role_absent_when_none(exporter: InMemorySpanExporter) -> None:
+    """G: role 为 None → 不写属性（结构访问永不抛）。"""
+    params = make_send_request({}, task_id="T72", context_id="C72")
+    params.message.role = None
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert ATTR_A2A_ROLE not in attrs
+
+
+async def test_transport_attribute_from_context_state(exporter: InMemorySpanExporter) -> None:
+    """G: gen_ai.agent.a2a.transport ← ServerCallContext.state['transport']（a2a-java parity）。"""
+    params = make_send_request({}, task_id="T73", context_id="C73")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext(state={"transport": "grpc"}))
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2A_TRANSPORT] == "grpc"
+
+
+async def test_transport_attribute_call_context_fallback(exporter: InMemorySpanExporter) -> None:
+    """G: RequestContext 形状时从 call_context.state 兜底（与 _extract_headers 同一查找范围）。"""
+    params = make_send_request({}, task_id="T74", context_id="C74")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+    context = SimpleNamespace(call_context=FakeServerCallContext(state={"transport": "http_json"}))
+
+    await decorator.on_message_send(params, context)
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2A_TRANSPORT] == "http_json"
+
+
+async def test_transport_attribute_absent_without_state_value(exporter: InMemorySpanExporter) -> None:
+    """G: state 无 transport 值 → 不写属性（默认路径行为不变）。"""
+    params = make_send_request({}, task_id="T75", context_id="C75")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert ATTR_A2A_TRANSPORT not in attrs
+
+
+@pytest.mark.parametrize(
+    ("template_uri", "expected_type"),
+    [
+        ("Negotiation-T/information-negotiation/propose/v1", "INFORMATION"),
+        ("Negotiation-T/target-negotiation/accept-reject/v1", "TARGET"),
+        ("Negotiation-T/feasibility-negotiation/propose/v1", "FEASIBILITY"),
+    ],
+)
+async def test_template_uri_and_negotiation_type_attributes(
+    exporter: InMemorySpanExporter, template_uri: str, expected_type: str
+) -> None:
+    """G: templateUri 元数据 → template.uri；协商模板 URI → negotiation.type。"""
+    params = make_send_request(
+        {_NEGOTIATION_T_URI: "offer", "templateUri": template_uri},
+        task_id="T76",
+        context_id="C76",
+    )
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2AT_TEMPLATE_URI] == template_uri
+    assert attrs[ATTR_A2AT_NEGOTIATION_TYPE] == expected_type
+
+
+async def test_template_uri_without_negotiation_type(exporter: InMemorySpanExporter) -> None:
+    """G: 非协商模板 → 只写 template.uri，不写 negotiation.type。"""
+    params = make_send_request(
+        {_TASK_T_URI: "prompt", "templateUri": "Task-T/network-layer/ran-energy-saving/v1"},
+        task_id="T77",
+        context_id="C77",
+    )
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert attrs[ATTR_A2AT_TEMPLATE_URI] == "Task-T/network-layer/ran-energy-saving/v1"
+    assert ATTR_A2AT_NEGOTIATION_TYPE not in attrs
+
+
+async def test_template_attributes_absent_without_template_uri(exporter: InMemorySpanExporter) -> None:
+    """G: metadata 无 templateUri → 两个属性都不写（默认行为不变）。"""
+    params = make_send_request({}, task_id="T78", context_id="C78")
+    inner = FakeSimpleHandler()
+    decorator = A2ATRequestHandlerDecorator(inner)
+
+    await decorator.on_message_send(params, FakeServerCallContext())
+
+    attrs = exporter.get_finished_spans()[0].attributes or {}
+    assert ATTR_A2AT_TEMPLATE_URI not in attrs
+    assert ATTR_A2AT_NEGOTIATION_TYPE not in attrs
+
+
+class TestAttributeProviderG:
+    """G: attribute_provider — 用户扩展属性（不暴露原始 span）。"""
+
+    async def test_extra_attributes_written(self, exporter: InMemorySpanExporter) -> None:
+        """G: provider 收到（span 名, 属性快照），返回的 Mapping 写入 entry span。"""
+        seen: list[tuple[str, dict[str, Any]]] = []
+
+        def provider(name: str, attrs: dict[str, Any]) -> dict[str, str]:
+            seen.append((name, dict(attrs)))
+            return {"custom.attribute": "custom-value"}
+
+        config = A2ATObservabilityConfig(attribute_provider=provider)
+        params = make_send_request({}, task_id="T79", context_id="C79")
+        inner = FakeSimpleHandler()
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        await decorator.on_message_send(params, FakeServerCallContext())
+
+        attrs = exporter.get_finished_spans()[0].attributes or {}
+        assert attrs["custom.attribute"] == "custom-value"
+        assert seen[0][0] == "SendMessage"
+        assert seen[0][1][ATTR_TASK_ID] == "T79"  # 快照含请求属性
+
+    async def test_provider_raises_omits_and_warns(
+        self, exporter: InMemorySpanExporter, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """G: provider 抛异常 → 吞掉 + WARN，业务与 span 照常。"""
+
+        def boom(name: str, attrs: object) -> dict[str, str]:
+            raise RuntimeError("provider boom")
+
+        config = A2ATObservabilityConfig(attribute_provider=boom)
+        params = make_send_request({}, task_id="T80", context_id="C80")
+        inner = FakeSimpleHandler()
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+
+        with caplog.at_level(logging.WARNING, logger="a2at.observability"):
+            await decorator.on_message_send(params, FakeServerCallContext())
+
+        assert [span.name for span in exporter.get_finished_spans()] == ["SendMessage"]
+        assert any("attribute_provider" in record.getMessage() for record in caplog.records)
+

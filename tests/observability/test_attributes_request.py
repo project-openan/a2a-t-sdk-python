@@ -237,3 +237,46 @@ def test_default_regex_constants() -> None:
     assert DEFAULT_TASK_TYPE_REGEX is not None
     assert DEFAULT_NOTIFICATION_TOPIC_REGEX is not None
     assert DEFAULT_AUTHORIZATION_POLICY_OPERATION_TYPE_REGEX is not None
+
+
+# --------------------------------------------------------------------------------------
+# G: 语义属性常量 + templateUri / negotiation.type 纯函数
+# --------------------------------------------------------------------------------------
+
+
+def test_g_semantic_attribute_constants() -> None:
+    from a2a_t.observability.attributes import (
+        ATTR_A2A_TRANSPORT,
+        ATTR_A2AT_NEGOTIATION_TYPE,
+        ATTR_A2AT_TEMPLATE_URI,
+        TEMPLATE_URI_METADATA_KEY,
+    )
+
+    assert ATTR_A2A_TRANSPORT == "gen_ai.agent.a2a.transport"
+    assert ATTR_A2AT_TEMPLATE_URI == "gen_ai.agent.a2at.template.uri"
+    assert ATTR_A2AT_NEGOTIATION_TYPE == "gen_ai.agent.a2at.negotiation.type"
+    assert TEMPLATE_URI_METADATA_KEY == "templateUri"
+
+
+def test_extract_template_uri_exact_and_suffix_keys() -> None:
+    from a2a_t.observability.attributes import extract_template_uri
+
+    assert extract_template_uri({"templateUri": "Negotiation-T/common/abort/v1"}) == "Negotiation-T/common/abort/v1"
+    # brief: any key ending with "templateUri" (or similar) is honoured
+    assert extract_template_uri({"x.templateUri": "Task-T/x/v1"}) == "Task-T/x/v1"
+    # 空串 / 非字符串 / 缺失 → None
+    assert extract_template_uri({"templateUri": ""}) is None
+    assert extract_template_uri({"templateUri": 123}) is None
+    assert extract_template_uri({}) is None
+
+
+def test_negotiation_type_from_template_uri() -> None:
+    from a2a_t.observability.attributes import negotiation_type_from_template_uri
+
+    assert negotiation_type_from_template_uri("Negotiation-T/information-negotiation/propose/v1") == "INFORMATION"
+    assert negotiation_type_from_template_uri("Negotiation-T/target-negotiation/accept-reject/v1") == "TARGET"
+    assert negotiation_type_from_template_uri("Negotiation-T/feasibility-negotiation/propose/v1") == "FEASIBILITY"
+    # 大小写不敏感；非协商模板 → None
+    assert negotiation_type_from_template_uri("negotiation-t/target-negotiation/propose/v1") == "TARGET"
+    assert negotiation_type_from_template_uri("Task-T/network-layer/ran-energy-saving/v1") is None
+    assert negotiation_type_from_template_uri("") is None

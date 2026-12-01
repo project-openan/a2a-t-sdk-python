@@ -56,10 +56,17 @@ class FakeArtifactEvent:
 
 
 class FakeMessage:
-    def __init__(self, metadata: Any, task_id: str = "", context_id: str = "") -> None:
+    def __init__(
+        self,
+        metadata: Any,
+        task_id: str = "",
+        context_id: str = "",
+        message_id: str = "",
+    ) -> None:
         self.metadata = metadata
         self.task_id = task_id
         self.context_id = context_id
+        self.message_id = message_id
         self.parts: list[Any] = []
         self.role = "ROLE_USER"
 
@@ -271,8 +278,15 @@ class FakeRequestHandler:
         return await self._canned("on_get_extended_agent_card", params, context)
 
 
-def make_send_request(metadata: Any, task_id: str = "T1", context_id: str = "C1") -> FakeSendRequest:
-    return FakeSendRequest(FakeMessage(metadata=metadata, task_id=task_id, context_id=context_id))
+def make_send_request(
+    metadata: Any,
+    task_id: str = "T1",
+    context_id: str = "C1",
+    message_id: str = "",
+) -> FakeSendRequest:
+    return FakeSendRequest(
+        FakeMessage(metadata=metadata, task_id=task_id, context_id=context_id, message_id=message_id)
+    )
 
 
 def make_status_event(task_id: str, state_name: str, final: bool = False) -> FakeStatusEvent:

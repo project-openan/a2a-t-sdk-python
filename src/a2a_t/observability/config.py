@@ -33,6 +33,13 @@ swallowed with a WARN and default to creating the span), ``scope_allowlist``
 (instrumentation-scope allowlist, effective only for the SDK auto-installed
 TracerProvider via a sampler wrapper) and ``sampler`` (pass-through OTel
 Sampler for the SDK auto-installed provider).
+
+Semantic attribute extension (spec G): ``attribute_provider``
+(``Callable[[str, Mapping], Mapping] | None``) — called at server entry-span
+attribute-write time with the span name and an attribute snapshot; the returned
+Mapping's items are written onto the span. The raw span object is never handed
+out (no reference survives past the write); a raising provider is swallowed
+with a WARN and the extra attributes are omitted.
 """
 
 from __future__ import annotations
@@ -91,6 +98,12 @@ class A2ATObservabilityConfig:
     span_filter: Callable[[str, Mapping[str, Any]], bool] | None = None
     scope_allowlist: tuple[str, ...] | None = None
     sampler: Any | None = None
+
+    # Semantic attribute extension point (spec G) — user extra span attributes
+    # via ``Callable[[str, Mapping], Mapping]``: receives the span name and a
+    # snapshot of the request attributes, returns extra attributes to write.
+    # The raw span is NEVER exposed (no reference can be held past the write).
+    attribute_provider: Callable[[str, Mapping[str, Any]], Mapping[str, Any]] | None = None
 
     def __post_init__(self) -> None:
         if self.enabled is None:
@@ -162,6 +175,25 @@ class A2ATObservabilityConfig:
         except Exception:  # noqa: BLE001 - a broken filter never drops spans
             logger.warning("a2at: span_filter raised for %s; span created by default", span_name, exc_info=True)
             return True
+
+    def invoke_attribute_provider(self, span_name: str, attributes: Mapping[str, Any]) -> Mapping[str, Any] | None:
+        """G: user extra span attributes; the raw span is never exposed.
+
+        Calls ``attribute_provider(span_name, attributes)`` with the span name
+        and a snapshot (defensive copy) of the request attributes collected so
+        far; the returned Mapping's items are written onto the span by the
+        caller. None (or a non-Mapping return) means no extra attributes. A
+        raising provider is swallowed with a WARN — never breaks the business
+        flow nor the span itself.
+        """
+        if self.attribute_provider is None:
+            return None
+        try:
+            extra = self.attribute_provider(span_name, dict(attributes))
+        except Exception:  # noqa: BLE001 - a broken provider never breaks business
+            logger.warning("a2at: attribute_provider raised for %s; extra attributes omitted", span_name, exc_info=True)
+            return None
+        return extra if isinstance(extra, Mapping) else None
 
     def _invoke(self, name: str, provider: Callable[..., Any] | None, view: Mapping[str, Any]) -> Any:
         if provider is None:

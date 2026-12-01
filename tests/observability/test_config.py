@@ -166,3 +166,52 @@ def test_invoke_span_filter_exception_defaults_to_create(caplog: pytest.LogCaptu
     with caplog.at_level(logging.WARNING, logger="a2at.observability"):
         assert config.invoke_span_filter("SendMessage", {}) is True
     assert any("span_filter" in record.getMessage() for record in caplog.records)
+
+
+# --------------------------------------------------------------------------------------
+# G: 语义属性扩展点 — attribute_provider（不暴露原始 span）
+# --------------------------------------------------------------------------------------
+
+
+def test_attribute_provider_default_none() -> None:
+    """G: opt-in — 未配置时无任何行为变化。"""
+    assert A2ATObservabilityConfig().attribute_provider is None
+
+
+def test_invoke_attribute_provider_unset_returns_none() -> None:
+    """G: 无 provider → None（零开销路径）。"""
+    assert A2ATObservabilityConfig().invoke_attribute_provider("SendMessage", {"a": 1}) is None
+
+
+def test_invoke_attribute_provider_returns_mapping_with_snapshot() -> None:
+    """G: provider 收到（span 名, 属性快照防御副本），返回 Mapping 透传。"""
+    from collections.abc import Mapping
+
+    seen: list[tuple[str, dict[str, object]]] = []
+
+    def provider(name: str, attrs: Mapping[str, object]) -> Mapping[str, str]:
+        seen.append((name, dict(attrs)))
+        return {"custom.attribute": "v1"}
+
+    config = A2ATObservabilityConfig(attribute_provider=provider)
+    result = config.invoke_attribute_provider("SendMessage", {"a": 1})
+    assert result == {"custom.attribute": "v1"}
+    assert seen == [("SendMessage", {"a": 1})]
+
+
+def test_invoke_attribute_provider_exception_warns_and_omits(caplog: pytest.LogCaptureFixture) -> None:
+    """G: provider 抛异常 → 吞掉 + WARN + 省略额外属性（不破坏业务）。"""
+
+    def boom(name: str, attrs: object) -> dict[str, str]:
+        raise RuntimeError("provider boom")
+
+    config = A2ATObservabilityConfig(attribute_provider=boom)
+    with caplog.at_level(logging.WARNING, logger="a2at.observability"):
+        assert config.invoke_attribute_provider("SendMessage", {}) is None
+    assert any("attribute_provider" in record.getMessage() for record in caplog.records)
+
+
+def test_invoke_attribute_provider_non_mapping_result_ignored() -> None:
+    """G: 返回非 Mapping → 视为无额外属性（不写垃圾值）。"""
+    config = A2ATObservabilityConfig(attribute_provider=lambda name, attrs: "not-a-mapping")
+    assert config.invoke_attribute_provider("SendMessage", {}) is None
