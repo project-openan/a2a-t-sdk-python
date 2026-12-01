@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Mapping
 
 from demo.pure_confirmation import NO_ADJUSTMENT_TEXT, PureConfirmationAnswer
-from demo.pure_policy import pure_answer_from_recommendation, render_pure_answer
+from demo.pure_policy import render_pure_answer
 from protocol.client_runtime import MODE_CONFIRM, MODE_MANUAL
 from protocol.decision_provider import DecisionTimeoutError
 from shared.models import NegotiationDecision
@@ -60,48 +60,6 @@ def test_render_pure_answer_keeps_unknown_parameters() -> None:
     )
 
     assert "customField: value." in render_pure_answer(decision)
-
-
-def test_automatic_mode_answers_with_the_relayed_recommendation() -> None:
-    assert pure_answer_from_recommendation(_question()) == "Region A"
-
-
-def test_automatic_mode_renders_a_structured_recommendation() -> None:
-    recommendation = {
-        "action": "accept",
-        "rationale": "Confirm Region A and keep the windows.",
-        "text": "Region A",
-        "filledParams": {
-            "region": "Region A",
-            "guaranteedThroughputTarget": "{00:00~06:00,2Mbps}",
-        },
-    }
-
-    text = pure_answer_from_recommendation(_question(recommendation=recommendation))
-
-    # The live OSS tags the recommendation as a dict. Auto mode must render it instead of falling
-    # back to the scenario default, which dropped every operator value.
-    assert "The region is Region A." in text
-    assert "Set the guaranteed throughput targets: {00:00~06:00,2Mbps}." in text
-
-
-def test_automatic_mode_does_not_answer_a_reject_recommendation() -> None:
-    recommendation = {"action": "reject", "rationale": "No served area."}
-
-    assert pure_answer_from_recommendation(_question(recommendation=recommendation)) == ""
-
-
-def test_automatic_mode_falls_back_to_the_structured_policy() -> None:
-    event: dict[str, object] = {
-        "kind": "status",
-        "task_id": "task-1",
-        "context_id": "ctx-1",
-        "state": "TASK_STATE_INPUT_REQUIRED",
-        "text": "Please provide the target.",
-        "metadata": {"pure": {"kind": "negotiation", "phase": "information", "round": 1}},
-    }
-
-    assert pure_answer_from_recommendation(event) == "{00:00-17:30,10Mbps}, {17:30-23:00,20Mbps}, {23:00-24:00,10Mbps}"
 
 
 async def test_confirm_mode_publishes_the_recommendation_and_sends_the_answer() -> None:

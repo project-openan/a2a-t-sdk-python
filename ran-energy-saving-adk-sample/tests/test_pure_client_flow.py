@@ -5,7 +5,6 @@ from __future__ import annotations
 from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest
 from protocol.pure_client_flow import (
-    continue_pure_client_flow,
     is_empty_vendor_question,
     pure_proposal_view,
     run_pure_client_flow,
@@ -489,25 +488,6 @@ async def test_a_plain_text_question_is_terminal_when_not_enabled() -> None:
 
     assert result.final_state == FINAL_STATE_NEGOTIATION_ENDED
     assert len(transport.requests) == 1
-
-
-async def test_continuing_a_context_sends_the_operator_text_first() -> None:
-    transport = _FakeTransport([[_completed()]])
-
-    result = await continue_pure_client_flow(
-        transport=transport,  # type: ignore[arg-type]
-        text="Region A",
-        task_id=None,
-        context_id="ctx-1",
-        plain_questions=True,
-    )
-
-    assert result.final_state == FINAL_STATE_TASK_COMPLETED
-    assert len(transport.requests) == 1
-    follow_up, _ = transport.requests[0]
-    assert follow_up.message.parts[0].text == "Region A"
-    assert follow_up.message.task_id == ""
-    assert follow_up.message.context_id == "ctx-1"
 
 
 async def test_an_approval_input_required_is_not_answered() -> None:

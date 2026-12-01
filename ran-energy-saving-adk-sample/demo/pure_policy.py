@@ -205,39 +205,10 @@ def recommendation_decision(value: object) -> NegotiationDecision | None:
     return None
 
 
-def pure_answer_from_recommendation(
-    event: Mapping[str, object],
-    language: str = LANGUAGE_EN,
-) -> str:
-    """Answer one OSS-relayed question with its AI recommendation.
-
-    The OSS Agent asks its decision model for a draft before relaying the downstream question, so
-    automatic mode can answer without a second model turn. The live OSS tags the recommendation as
-    a structured dict; it must be rendered here through the same deterministic renderer, otherwise
-    automatic mode falls back to the scenario default and silently drops the operator's values. A
-    structured local negotiation has no recommendation and keeps the deterministic policy answer.
-    """
-    metadata = event.get("metadata")
-    if isinstance(metadata, Mapping):
-        raw = metadata.get("pure")
-        if isinstance(raw, Mapping):
-            recommendation = raw.get("recommendation")
-            if isinstance(recommendation, str) and recommendation.strip():
-                return recommendation.strip()
-            if isinstance(recommendation, Mapping):
-                decision = recommendation_decision(recommendation)
-                if decision is None:
-                    # A reject/abort recommendation is not an answer: do not invent one.
-                    return ""
-                return render_pure_answer(decision)
-    return pure_answer_from_event(event, language)
-
-
 __all__ = [
     "build_demo_pure_policy",
     "pure_answer_for",
     "pure_answer_from_event",
-    "pure_answer_from_recommendation",
     "pure_base_target",
     "pure_corrected_target",
     "recommendation_decision",

@@ -28,7 +28,7 @@ from a2a.server.tasks.task_store import TaskStore
 from a2a.types import ListTasksRequest, ListTasksResponse, Task, TaskState
 from a2a_t.core.metadata import TASK_T_EXTENSION_URI
 from google.protobuf.json_format import MessageToDict
-from shared.sqlite import SchemaMigration, apply_migrations, connect, readonly_connection
+from shared.sqlite import SchemaMigration, apply_migrations, connect
 
 from protocol.messages import SAMPLE_RUN_ID_METADATA_KEY
 
@@ -421,30 +421,3 @@ def _summary_from_row(row: sqlite3.Row) -> dict[str, object]:
     }
 
 
-def read_task_summaries(path: str | Path, limit: int = 100) -> list[dict[str, object]]:
-    """Read task summaries from the UI process without creating or modifying the database.
-
-    Args:
-        path: SQLite file path.
-        limit: Maximum number of rows.
-
-    Returns:
-        Summary rows, or an empty list when the file/table is absent.
-    """
-    resolved_limit = max(1, min(limit, 500))
-    try:
-        connection = readonly_connection(path)
-        if connection is None:
-            return []
-        try:
-            connection.row_factory = sqlite3.Row
-            rows = connection.execute(
-                "SELECT task_id, context_id, state, updated_at, run_id, summary "
-                "FROM tasks ORDER BY updated_at DESC, task_id DESC LIMIT ?",
-                (resolved_limit,),
-            ).fetchall()
-        finally:
-            connection.close()
-    except sqlite3.Error:
-        return []
-    return [_summary_from_row(row) for row in rows]

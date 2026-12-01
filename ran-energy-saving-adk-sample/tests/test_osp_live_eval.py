@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from eval.osp.runner import CaseOutcome, build_client_with_env, load_cases, run_case, select_cases
+from eval.osp.runner import CaseOutcome, build_client_with_env, load_cases, run_case
 from shared.config import SAMPLE_ENV_PREFIXES
 
 #: Captured at import: pytest imports the module during collection, before the sample conftest
@@ -61,7 +61,11 @@ def _case_params() -> list[Any]:
     """Return the parametrization of the shipped corpus (one row per case)."""
     if not _ENABLED:
         return []
-    cases = select_cases(load_cases(), _selected_ids())
+    cases = load_cases()
+    selected = _selected_ids()
+    if selected:
+        wanted = set(selected)
+        cases = [case for case in cases if case["id"] in wanted]
     return [pytest.param(case, id=f"case-{case['id']}") for case in cases]
 
 

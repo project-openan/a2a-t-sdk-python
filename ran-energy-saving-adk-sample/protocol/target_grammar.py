@@ -20,7 +20,6 @@ from typing import Final
 __all__ = [
     "TargetSegment",
     "find_segments",
-    "find_window",
     "find_windows",
     "format_segments",
     "has_segment",
@@ -119,17 +118,6 @@ def normalize_text(text: object) -> str | None:
 def has_segment(text: object) -> bool:
     """Return whether one text carries at least one valid target segment."""
     return bool(find_segments(text))
-
-
-def find_window(text: object) -> tuple[str, str] | None:
-    """Return the first ``(start, end)`` clock window of one text, in any written notation.
-
-    Background events name their window without a rate ("power outage from 08:00 to 18:00"), so
-    they cannot use :func:`find_segments`; sharing this parser keeps every module reading the same
-    separators (``~ - – — to 至 到``, one- or two-digit hours, optional spaces).
-    """
-    windows = find_windows(text)
-    return windows[0] if windows else None
 
 
 def find_windows(text: object) -> tuple[tuple[str, str], ...]:

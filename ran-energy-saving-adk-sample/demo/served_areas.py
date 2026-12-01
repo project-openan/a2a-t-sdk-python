@@ -231,11 +231,6 @@ def build_area_options(requested: str, matches: tuple[AreaMatch, ...]) -> dict[s
     }
 
 
-def known_region_names() -> tuple[str, ...]:
-    """Return every accepted spelling of a served area."""
-    return tuple(name for area in SERVED_AREAS for name in area.names)
-
-
 __all__ = [
     "DEFAULT_SERVED_AREA",
     "RECOMMENDATION_THRESHOLD",
@@ -246,7 +241,6 @@ __all__ = [
     "build_area_options",
     "build_area_proposal_text",
     "detect_language",
-    "known_region_names",
     "match_served_areas",
     "normalize_area",
     "recommended_area",

@@ -15,6 +15,7 @@ from a2a_t.core.standard_templates import (
 )
 from demo.plan_evaluator import DEFAULT_PLAN, RanDataPlanEvaluator
 from protocol.negotiation_policy import (
+    NEGOTIATION_KIND_BY_ERROR_CODE,
     AbortContent,
     InboundDecision,
     NegotiationKind,
@@ -22,7 +23,6 @@ from protocol.negotiation_policy import (
     PolicyDecision,
     ProposalContent,
     SampleProposal,
-    negotiation_kind_for_error_code,
     negotiation_kind_for_errors,
     negotiation_kind_for_propose_content,
     negotiation_kind_for_template_uri,
@@ -192,12 +192,12 @@ def test_information_counter_propose_at_max_rounds_aborts() -> None:
 
 
 def test_template_and_error_code_mapping() -> None:
-    assert negotiation_kind_for_error_code("content.param_missing") is NegotiationKind.INFORMATION
-    assert negotiation_kind_for_error_code("content.entry_field_missing") is NegotiationKind.INFORMATION
-    assert negotiation_kind_for_error_code("content.value_not_allowed") is NegotiationKind.TARGET
-    assert negotiation_kind_for_error_code("content.semantic_conflict") is NegotiationKind.TARGET
-    assert negotiation_kind_for_error_code("content.rule_violation") is NegotiationKind.FEASIBILITY
-    assert negotiation_kind_for_error_code("content.format_error") is None
+    assert NEGOTIATION_KIND_BY_ERROR_CODE["content.param_missing"] is NegotiationKind.INFORMATION
+    assert NEGOTIATION_KIND_BY_ERROR_CODE["content.entry_field_missing"] is NegotiationKind.INFORMATION
+    assert NEGOTIATION_KIND_BY_ERROR_CODE["content.value_not_allowed"] is NegotiationKind.TARGET
+    assert NEGOTIATION_KIND_BY_ERROR_CODE["content.semantic_conflict"] is NegotiationKind.TARGET
+    assert NEGOTIATION_KIND_BY_ERROR_CODE["content.rule_violation"] is NegotiationKind.FEASIBILITY
+    assert "content.format_error" not in NEGOTIATION_KIND_BY_ERROR_CODE
     assert negotiation_kind_for_template_uri(TARGET_NEGOTIATION_PROPOSE_URI) is NegotiationKind.TARGET
     assert negotiation_kind_for_template_uri(NEGOTIATION_ABORT_URI) is None
 

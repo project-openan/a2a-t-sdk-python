@@ -251,11 +251,6 @@ class PolicyDecision:
     rationale: str
 
 
-def negotiation_kind_for_error_code(code: str) -> NegotiationKind | None:
-    """Map one Task-T validation error code to the negotiation kind it triggers."""
-    return NEGOTIATION_KIND_BY_ERROR_CODE.get(code)
-
-
 def negotiation_kind_for_errors(
     errors: Sequence[SlotValidationError] | None,
 ) -> NegotiationKind | None:

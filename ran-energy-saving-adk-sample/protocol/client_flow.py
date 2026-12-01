@@ -2547,12 +2547,6 @@ def _decode_documents(
     return documents, current, list(dict.fromkeys(rules))
 
 
-def _vendor_documents(content: object) -> list[Mapping[str, object]]:
-    """Return the envelope objects of one vendor Negotiation-T value, whatever its wrapper."""
-    documents, _, _ = _decode_documents(content)
-    return documents
-
-
 def _vendor_message_entries(document: Mapping[str, object]) -> list[Mapping[str, object]]:
     """Return the message entries of one vendor envelope (``message`` is a list on the wire)."""
     for key in _ENVELOPE_KEYS:
