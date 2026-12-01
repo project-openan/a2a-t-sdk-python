@@ -53,7 +53,6 @@ from a2a_t.core.metadata import (
     MetadataContent,
     NegotiationContext,
     NegotiationPerformative,
-    decode_extension_value,
 )
 from a2a_t.core.standard_templates import (
     FEASIBILITY_NEGOTIATION_ACCEPT_REJECT_URI,
@@ -132,6 +131,7 @@ from protocol.messages import (
     SAMPLE_PHASE_METADATA_KEY,
     SAMPLE_PHASE_MODIFY,
     TASK_TEMPLATE_URI,
+    decode_extension_value,
     is_negotiation_message,
     metadata_to_dict,
     negotiation_context_metadata,
