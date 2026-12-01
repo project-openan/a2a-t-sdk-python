@@ -53,6 +53,7 @@ import logging
 import os
 import time
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 import uvicorn
@@ -181,7 +182,9 @@ class WebhookReceiver:
     the ``task`` / ``statusUpdate`` / ``artifactUpdate`` / ``message`` top-level keys) with the
     push token in the ``X-A2A-Notification-Token`` header. A token mismatch answers ``401`` and
     the event is dropped; a malformed or unrecognized body answers ``400``; a valid event is
-    passed to ``on_event`` as the raw parsed dict and answered with ``200``.
+    passed to ``on_event`` as the raw parsed dict and answered with ``200``. When
+    ``on_event_with_headers`` is given it replaces ``on_event`` and additionally receives the
+    request headers (the SDK push hook writes the push span's ``traceparent`` there).
     """
 
     def __init__(
@@ -189,6 +192,7 @@ class WebhookReceiver:
         *,
         token: str,
         on_event: Callable[[dict[str, object]], None],
+        on_event_with_headers: Callable[[dict[str, object], Any], None] | None = None,
         host: str = DEFAULT_WEBHOOK_HOST,
         port: int = DEFAULT_WEBHOOK_PORT,
         public_url: str = "",
@@ -198,6 +202,9 @@ class WebhookReceiver:
     ) -> None:
         self._token = token
         self._on_event = on_event
+        # ``both`` mode: the router needs the request headers (the SDK writes the push span's
+        # traceparent there). When unset the legacy single-argument callback is used unchanged.
+        self._on_event_with_headers = on_event_with_headers
         self._host = host
         self._port = port
         self._public_url = public_url
@@ -385,7 +392,10 @@ class WebhookReceiver:
             self._log("body-rejected", "status=400 no recognized StreamResponse key")
             return JSONResponse(status_code=400, content={"error": "unrecognized StreamResponse body"})
         self._log("event-received", f"type={event_type} bytes={len(raw_body)}")
-        self._on_event(payload)
+        if self._on_event_with_headers is not None:
+            self._on_event_with_headers(payload, request.headers)
+        else:
+            self._on_event(payload)
         return JSONResponse(content={"received": event_type})
 
     def _log(self, stage: str, detail: str) -> None:

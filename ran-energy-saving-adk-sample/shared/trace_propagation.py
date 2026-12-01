@@ -186,6 +186,11 @@ def current_run_id() -> str:
     return _RUN_ID.get().strip()
 
 
+def current_conversation_id() -> str:
+    """Return the conversation id carried by the current request, ``""`` when absent."""
+    return _CONVERSATION_ID.get().strip()
+
+
 def current_workflow_trace() -> bool:
     """Return whether the current hop belongs to a client-owned workflow trace."""
     return _WORKFLOW_TRACE.get() == "1"

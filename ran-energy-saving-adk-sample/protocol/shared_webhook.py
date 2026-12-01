@@ -22,10 +22,13 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
+from typing import Any
 
 from shared.config import SampleConfig
+from shared.sdk_observability import push_linker
 from shared.webhook_receiver import (
     WebhookReceiver,
     start_receiver_with_fallback,
@@ -91,15 +94,19 @@ class WebhookRouter:
         *,
         pending_ttl: float = _PENDING_TTL_SECONDS,
         pending_limit: int = _PENDING_LIMIT,
+        push_link: Callable[[str, str, str], AbstractContextManager[Any]] | None = None,
     ) -> None:
         """Create an empty router.
 
         Args:
             pending_ttl: seconds an unbound identity keeps buffered pushes.
             pending_limit: maximum buffered pushes per unbound identity.
+            push_link: ``both`` mode LINK factory ``(traceparent, task_id, context_id)`` around
+                one arriving push; ``None`` (``local``) routes without creating a span.
         """
         self._pending_ttl = pending_ttl
         self._pending_limit = pending_limit
+        self._push_link = push_link
         self._subscriptions: dict[str, WebhookSubscription] = {}
         self._by_task: dict[str, str] = {}
         self._by_context: dict[str, str] = {}
@@ -193,7 +200,7 @@ class WebhookRouter:
             _LOGGER.info("webhook bind: %s -> run %s", _identity_key(kind, value), subscription.scope)
             self._flush(_identity_key(kind, value), subscription)
 
-    def on_event(self, payload: dict[str, object]) -> None:
+    def on_event(self, payload: dict[str, object], *, traceparent: str = "") -> None:
         """Route one authenticated push to the queue that owns its identity.
 
         Every identity the payload carries is tried: a Modify run binds its context before it sends
@@ -202,9 +209,22 @@ class WebhookRouter:
         push that carries no identity at all may use the single-subscription fallback: an
         identity-bearing push is never guessed into the one active run, because a late push from a
         previous Task would otherwise cross into an unrelated run.
+
+        ``traceparent`` is the header the sender (the SDK push hook on a local RAN Agent) wrote on
+        the callback; in ``both`` mode it becomes a LINK to the send trace.
         """
         self._prune()
         task_id, context_id = _payload_keys(payload)
+        link = (
+            self._push_link(traceparent, task_id or "", context_id or "")
+            if self._push_link is not None and traceparent
+            else nullcontext()
+        )
+        with link:
+            self._route(payload, task_id, context_id)
+
+    def _route(self, payload: dict[str, object], task_id: str | None, context_id: str | None) -> None:
+        """Deliver one push by task/context identity (the body of :meth:`on_event`)."""
         task_key = _identity_key("task", task_id) if task_id else ""
         context_key = _identity_key("context", context_id) if context_id else ""
 
@@ -367,13 +387,17 @@ async def get_shared_webhook(config: SampleConfig) -> SharedWebhook:
     if existing is not None:
         _shared.pop(key, None)
 
-    router = WebhookRouter()
+    router = WebhookRouter(push_link=push_linker(config))
 
     def _make_receiver(port: int) -> WebhookReceiver:
         """Build the receiver for one callback port."""
         return WebhookReceiver(
             token=config.webhook_token,
             on_event=router.on_event,
+            # The SDK push hook writes the push span's traceparent on the callback request.
+            on_event_with_headers=lambda payload, headers: router.on_event(
+                payload, traceparent=str(headers.get("traceparent", "") or "")
+            ),
             host=config.webhook_host,
             port=port,
             public_url=config.webhook_public_url,

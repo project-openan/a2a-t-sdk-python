@@ -1019,8 +1019,13 @@ def test_the_otlp_exporter_retries_rejected_batches(    live_sdk_provider: None,
 
     assert exporter is not None
     inner = exporter._inner  # type: ignore[attr-defined]
-    transport = inner._client._transport  # type: ignore[attr-defined]
-    session = transport._session  # type: ignore[attr-defined]
+    client = getattr(inner, "_client", None)
+    if client is not None:
+        # otlp-proto-http >= 1.45 wraps the session in an internal OTLP HTTP client.
+        session = client._transport._session  # type: ignore[attr-defined]
+    else:
+        # < 1.45 keeps the caller's session on the exporter itself.
+        session = inner._session  # type: ignore[attr-defined]
     retry = session.get_adapter("https://us.cloud.langfuse.com/api/public/otel/v1/traces").max_retries
     assert retry.total == 4
     assert 403 in retry.status_forcelist
