@@ -1,4 +1,4 @@
-"""Normalization: raw API rows -> Observation tree, derived summary, scores, media refs."""
+"""Normalization: raw API rows -> Observation tree, derived summary and scores."""
 
 from __future__ import annotations
 
@@ -8,12 +8,11 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from .models import MediaRef, Observation, Score, TraceSummary, Usage
+from .models import Observation, Score, TraceSummary, Usage
 
 _DT_RE = re.compile(
     r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$"
 )
-MEDIA_RE = re.compile(r"@@@langfuseMedia:([^@]*)@@@")
 SHELL_PREFIX = "t-"
 
 
@@ -99,31 +98,6 @@ def _iter_strings(value: Any):
             yield from _iter_strings(item)
 
 
-def extract_media_refs(field: str, value: Any) -> list[MediaRef]:
-    refs: list[MediaRef] = []
-    for text in _iter_strings(value):
-        for match in MEDIA_RE.finditer(text):
-            payload = match.group(1)
-            fields: dict[str, str] = {}
-            for part in payload.split("|"):
-                if "=" in part:
-                    key, _, val = part.partition("=")
-                    fields[key.strip()] = val.strip()
-            media_id = fields.get("id")
-            if not media_id:
-                continue
-            refs.append(
-                MediaRef(
-                    media_id=media_id,
-                    mime_type=fields.get("type") or "application/octet-stream",
-                    source_type=fields.get("source") or "",
-                    field=field,
-                    raw_token=match.group(0),
-                )
-            )
-    return refs
-
-
 def _to_text(value: Any) -> str | None:
     if value is None:
         return None
@@ -143,11 +117,6 @@ def normalize_observation(row: dict[str, Any]) -> Observation:
     output_raw = _to_text(row.get("output"))
     metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
     model_params = row.get("modelParameters") if isinstance(row.get("modelParameters"), dict) else {}
-
-    media_refs: list[MediaRef] = []
-    media_refs += extract_media_refs("input", input_raw)
-    media_refs += extract_media_refs("output", output_raw)
-    media_refs += extract_media_refs("metadata", metadata)
 
     return Observation(
         id=str(row.get("id") or ""),
@@ -172,7 +141,6 @@ def normalize_observation(row: dict[str, Any]) -> Observation:
         environment=row.get("environment") or None,
         version=str(row["version"]) if row.get("version") is not None else None,
         usage=derive_usage(row),
-        media_refs=media_refs,
         raw=row,
     )
 
@@ -228,7 +196,6 @@ def build_tree(rows: list[dict[str, Any]], trace_id: str) -> tuple[list[Observat
         obs.children.sort(key=_sort_key)
     roots.sort(key=_sort_key)
 
-    depth = 0
     stack: list[tuple[Observation, int]] = [(root, 0) for root in roots]
     while stack:
         node, level = stack.pop()
