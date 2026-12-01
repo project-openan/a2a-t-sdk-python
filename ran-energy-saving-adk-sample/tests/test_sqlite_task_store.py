@@ -102,22 +102,6 @@ async def test_list_filters_status(tmp_path: Path) -> None:
     assert [task.id for task in response.tasks] == ["task-failed"]
 
 
-def test_list_summaries_extracts_report_and_run_id(tmp_path: Path) -> None:
-    path = tmp_path / "tasks.sqlite3"
-    store = SqliteTaskStore(path)
-    asyncio.run(store.save(_task("task-1", summary="A clean report."), _context()))
-
-    rows = store.list_summaries()
-
-    assert rows[0]["taskId"] == "task-1"
-    assert rows[0]["state"] == "TASK_STATE_COMPLETED"
-    assert rows[0]["summary"] == "A clean report."
-    assert rows[0]["runId"] == "run-1"
-    updated_at = rows[0]["updatedAt"]
-    assert isinstance(updated_at, str)
-    assert updated_at.endswith("Z")
-
-
 async def test_concurrent_saves_do_not_lock(tmp_path: Path) -> None:
     store = SqliteTaskStore(tmp_path / "tasks.sqlite3")
 
@@ -125,6 +109,7 @@ async def test_concurrent_saves_do_not_lock(tmp_path: Path) -> None:
         *(store.save(_task(f"task-{index}"), _context()) for index in range(12))
     )
 
-    assert len(store.list_summaries(limit=20)) == 12
+    response = await store.list(ListTasksRequest(), _context())
+    assert response.total_size == 12
 
 

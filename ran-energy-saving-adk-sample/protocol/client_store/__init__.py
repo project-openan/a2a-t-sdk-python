@@ -6,16 +6,7 @@
 
 from __future__ import annotations
 
-from protocol.client_store.reader import (
-    count_client_runs,
-    read_client_run_detail,
-    read_client_run_summaries,
-    read_conversation_detail,
-    read_conversation_summaries,
-    read_inbound_negotiation_events,
-    read_run_metrics,
-    read_run_metrics_rows,
-)
+from protocol.client_store.reader import read_client_run_detail
 from protocol.client_store.store import (
     NEGOTIATION_DIRECTION_INBOUND,
     NEGOTIATION_DIRECTION_OUTBOUND,
@@ -34,7 +25,6 @@ from protocol.client_store.store import (
     NegotiationEventRecord,
     RunAlreadyActiveError,
     SqliteClientStore,
-    TaskSnapshotRecord,
     TurnRecord,
     WorkflowRootRecord,
     WorkflowScopeError,
@@ -60,18 +50,10 @@ __all__ = [
     "NegotiationEventRecord",
     "RunAlreadyActiveError",
     "SqliteClientStore",
-    "TaskSnapshotRecord",
     "TurnRecord",
     "WorkflowRootRecord",
     "WorkflowScopeError",
     "WorkflowTraceConflictError",
-    "count_client_runs",
     "now_iso",
     "read_client_run_detail",
-    "read_client_run_summaries",
-    "read_conversation_detail",
-    "read_conversation_summaries",
-    "read_inbound_negotiation_events",
-    "read_run_metrics",
-    "read_run_metrics_rows",
 ]

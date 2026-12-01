@@ -1375,13 +1375,11 @@ class RunManager:
         task.add_done_callback(self._metric_tasks.discard)
 
     async def _persist_metrics(self, run: RunState) -> None:
-        """Build, persist and mirror the metrics of one finished run."""
+        """Build and mirror the metrics of one finished run."""
         try:
             if self._metrics_grace_seconds:
                 await asyncio.sleep(self._metrics_grace_seconds)
             metrics = self._build_metrics(run)
-            if self._store is not None:
-                await self._store.save_run_metrics(metrics)
             await asyncio.to_thread(
                 append_metrics_jsonl,
                 self._runs_dir or DEFAULT_RUNS_DIR,
@@ -2262,7 +2260,6 @@ class RunManager:
             downstream_hop=run.downstream_hop,
             error=run.error,
             transcript_json=str(run.paths.json_path) if run.paths is not None else None,
-            transcript_markdown=(str(run.paths.markdown_path) if run.paths is not None else None),
             finished_at=now_iso(),
         )
         question = _question_turn(run)
