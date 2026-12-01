@@ -94,7 +94,6 @@ python run_demo.py --nms --ui
 
 ## 4. 可观测性
 
-- `/runs` 是只读运行控制台：持久化 run、wire 原始报文、transcript、trace 时间线。
 - 每个 run 写入 `runs/<runId>/wire.jsonl` 与 `runs/<runId>/server-trace.jsonl`。
 - Langfuse 导出可选（`LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`）；未配置时为空操作，
   且不影响协议结果。

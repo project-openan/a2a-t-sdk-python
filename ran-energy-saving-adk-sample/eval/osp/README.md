@@ -11,6 +11,7 @@
 | `catalog.py` | 加载用例、按协议投影 |
 | `expectations.py` | 期望解析与断言匹配 |
 | `compare.py` | Task-T / 意图逐字段对比 |
+| `intent_schema.py` | 11 个意图键的结构契约（期望与下游观察值共用） |
 | `conditions.py` | 客户端条件 |
 | `principles.py` / `negotiation-principles.yaml` | 冻结的通用协商原则 |
 | `runner.py` | SDK 阶段驱动 |
@@ -28,7 +29,6 @@ name: 缺速率可协商
 user_input: "..."
 runner:
   scenario: night
-  pre_send_validation: always
 expect:
   intent: { ... }
   protocols:
