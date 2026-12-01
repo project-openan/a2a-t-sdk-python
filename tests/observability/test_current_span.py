@@ -112,3 +112,12 @@ def test_current_span_none_span_context_reports_not_valid() -> None:
     assert wrapper.is_valid is False
     assert wrapper.trace_id is None
     assert wrapper.span_id is None
+
+
+def test_current_span_traceparent(exporter: InMemorySpanExporter) -> None:
+    with trace.get_tracer("t").start_as_current_span("active") as span:
+        view = current_span()
+        assert view is not None
+        assert view.traceparent is not None
+        # traceparent is 00-<trace_id>-<span_id>-<flags>: the span id is field 3
+        assert view.traceparent.split("-")[2] == f"{span.get_span_context().span_id:016x}"
