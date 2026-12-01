@@ -42,26 +42,76 @@ def _span(name="s"):
     return trace.get_tracer("t").start_span(name)
 
 
+_TASK_T_URI = "https://projects.tmforum.org/a2aproject/telecommunication/extensions/Task-T"
+
+
 def test_write_attributes_full_parity_set(exporter):
     span = _span()
     fields = ClientCallFields(
         operation="SendMessage", task_id="T1", context_id="C1", message_id="M1",
         role="user", extensions=("ext-a",), parts_count=3, protocol="http_json",
-        message_metadata={"negotiationContext": {"id": "N1", "round": 1, "maxRounds": 5, "performative": "PROPOSE"}},
+        message_metadata={
+            _TASK_T_URI: "prompt",
+            "negotiationContext": {"id": "N1", "round": 1, "maxRounds": 5, "performative": "PROPOSE"},
+            "promptText": "## 任务类型(Task Type)\n\n fault-query",
+        },
+        config=A2ATObservabilityConfig(),
     )
     write_client_call_attributes(span, fields)
     span.end()
     attrs = exporter.get_finished_spans()[-1].attributes or {}
     assert attrs["gen_ai.operation.name"] == "SendMessage"
+    assert attrs["gen_ai.agent.a2a.operation.name"] == "SendMessage"
     assert attrs["gen_ai.agent.a2a.task_id"] == "T1"
+    assert attrs["gen_ai.agent.a2at.task.id"] == "T1"
     assert attrs["gen_ai.agent.a2a.context_id"] == "C1"
+    assert attrs["gen_ai.conversation.id"] == "C1"
     assert attrs["gen_ai.agent.a2a.message_id"] == "M1"
     assert attrs["gen_ai.agent.a2a.role"] == "user"
     assert attrs["gen_ai.agent.a2a.extensions"] == "ext-a"
-    assert attrs["gen_ai.agent.a2a.parts.number"] == "3"
+    assert attrs["gen_ai.agent.a2a.parts.number"] == 3
     assert attrs["gen_ai.agent.a2a.protocol"] == "http_json"
+    assert attrs["gen_ai.agent.a2at.extension.name"] == "Task-T"
     assert attrs["gen_ai.agent.a2at.negotiation.id"] == "N1"
     assert attrs["gen_ai.agent.a2at.negotiation.round"] == 1
+    assert attrs["gen_ai.agent.a2at.negotiation.max_rounds"] == 5
+    assert attrs["gen_ai.agent.a2at.negotiation.performative"] == "PROPOSE"
+    assert attrs["gen_ai.agent.a2at.task.type"] == "fault-query"
+
+
+async def test_write_attributes_parity_guard_vs_decorator(exporter):
+    """口径守护（spec §3.1.1）：等价输入下，a2at_client_call 与装饰器 entry span 的属性键集与取值一致。"""
+    from a2a_t.observability.client.transport_decorator import A2ATClientTransportDecorator
+    from a2a_t.observability.client_call import a2at_client_call
+    from tests.observability.stubs import FakeClientTransport, FakeContext, make_send_request
+
+    metadata = {
+        _TASK_T_URI: "prompt",
+        "negotiationContext": {"id": "N1", "round": 1, "maxRounds": 5, "performative": "PROPOSE"},
+        "promptText": "## 任务类型(Task Type)\n\n fault-management query",
+    }
+
+    request = make_send_request(metadata, task_id="T1", context_id="C1")
+    request.message.message_id = "M1"
+    request.message.parts = ["part-1"]
+    decorator = A2ATClientTransportDecorator(FakeClientTransport())
+    await decorator.send_message(request, context=FakeContext())
+    decorator_span = exporter.get_finished_spans()[-1]
+
+    with a2at_client_call(
+        "SendMessage", task_id="T1", context_id="C1", message_id="M1",
+        role="ROLE_USER", parts_count=1, message_metadata=metadata,
+    ) as call:
+        assert call.span is not None
+    manual_span = exporter.get_finished_spans()[-1]
+
+    decorator_attrs = dict(decorator_span.attributes or {})
+    manual_attrs = dict(manual_span.attributes or {})
+    assert set(decorator_attrs) == set(manual_attrs), (
+        f"only-decorator={set(decorator_attrs) - set(manual_attrs)} "
+        f"only-manual={set(manual_attrs) - set(decorator_attrs)}"
+    )
+    assert manual_attrs == decorator_attrs
 
 
 @pytest.mark.parametrize("error,expected", [

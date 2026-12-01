@@ -573,6 +573,27 @@ async def test_traceparent_injected_into_service_parameters(exporter: InMemorySp
     assert traceparent[3:35] == format(entry.context.trace_id, "032x")
 
 
+async def test_composite_injection_carries_ambient_baggage(exporter: InMemorySpanExporter) -> None:
+    """零行为变化契约（v1.0.0+ 装饰器路径）：service_parameters 注入走复合 propagator，
+    ambient baggage 随 traceparent 一起传播——防止再度收敛为仅 traceparent（静默丢 baggage）。"""
+    from opentelemetry import baggage
+    from opentelemetry import context as otel_context
+
+    request = make_send_request({}, task_id="T6b", context_id="C6b")
+    inner = FakeSyncTransport(result=_message_response())
+    decorator = A2ATClientTransportDecorator(inner)
+    context = FakeContext()
+
+    token = otel_context.attach(baggage.set_baggage("tenant", "acme"))
+    try:
+        await decorator.send_message(request, context=context)
+    finally:
+        otel_context.detach(token)
+
+    assert "traceparent" in context.service_parameters
+    assert context.service_parameters.get("baggage") == "tenant=acme"
+
+
 async def test_llm_stash_usage_attributes_on_entry_span(exporter: InMemorySpanExporter) -> None:
     set_llm_usage(LLMUsageStash(input_tokens=120, output_tokens=45, request_model="qwen-max"))
     request = make_send_request({}, task_id="T7", context_id="C7")

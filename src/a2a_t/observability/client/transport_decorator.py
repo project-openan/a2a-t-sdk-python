@@ -9,7 +9,8 @@ Wraps every ``ClientTransport`` method with a2a-java-parity client spans:
 - parent negotiation spans ``*-negotiation`` (PARENT of the entry span) whenever a
   Message carrying the Negotiation-T extension URI arrives;
 - the stream error span ``SendStreamingMessage-error`` (LINK to the entry span);
-- traceparent injection into ``context.service_parameters``;
+- traceparent + ambient baggage injection into ``context.service_parameters``
+  (composite propagator - the published decorator behavior);
 - L1/L3 duration histograms (``gen_ai.client.operation.duration`` +
   ``a2at.task.request.duration``) recorded at entry-span end.
 
@@ -85,7 +86,6 @@ from a2a_t.observability.attributes import (
     unwrap_stream_response,
 )
 from a2a_t.observability.call_core import (
-    inject_traceparent_from_span,
     record_client_call_metrics,
     set_call_status,
 )
@@ -93,7 +93,7 @@ from a2a_t.observability.config import A2ATObservabilityConfig
 from a2a_t.observability.llm_stash import clear_llm_usage, get_llm_usage
 from a2a_t.observability.logs import log_event
 from a2a_t.observability.payload import extract_payload, prepare_payload
-from a2a_t.observability.propagation import extract_trace_context
+from a2a_t.observability.propagation import extract_trace_context, inject_traceparent
 from a2a_t.observability.setup import ensure_otel_configured
 
 logger = logging.getLogger("a2at.observability")
@@ -395,8 +395,15 @@ class A2ATClientTransportDecorator:
             return None
 
     def _inject_traceparent(self, context: Any, span: Any) -> None:
-        """Write the entry span's traceparent into ``context.service_parameters``
+        """Write the entry span's propagation headers into ``context.service_parameters``
         (the HTTP header carrier) so the SERVER entry span becomes its child.
+
+        Uses the composite OTel propagator (``inject_traceparent``): ambient
+        baggage travels alongside traceparent through ``service_parameters`` -
+        the published decorator behavior (v1.0.0+) that the zero-behavior-change
+        contract pins. The precise traceparent-only injection
+        (``call_core.inject_traceparent_from_span``) is reserved for the
+        ``a2at_client_call`` manual API.
 
         NOTE: this MUTATES ``service_parameters`` - the caller-provided
         ``traceparent`` (mode B business-root propagation, read at
@@ -411,7 +418,10 @@ class A2ATClientTransportDecorator:
             service_parameters = _safe_getattr(context, "service_parameters")
             if not isinstance(service_parameters, MutableMapping):
                 return
-            inject_traceparent_from_span(service_parameters, span)
+            span_context = _context_with_span(span)
+            if span_context is None:
+                return
+            inject_traceparent(service_parameters, context=span_context)
         except Exception:  # noqa: BLE001
             logger.warning("a2at: traceparent injection failed", exc_info=True)
 

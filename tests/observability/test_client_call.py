@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any
 
 import pytest
 from opentelemetry import trace
@@ -130,6 +131,31 @@ class TestA2atClientCall:
         data = _meter_reader.get_metrics_data()
         names = {m.name for r in data.resource_metrics for s in r.scope_metrics for m in s.metrics}
         assert "gen_ai.client.operation.duration" in names
+
+    def test_metrics_only_path_triggers_auto_config(self, exporter, _meter_reader, monkeypatch):
+        # 指南 §4 降级表承诺：A2AT_TRACE_ENABLED=false 时指标照记——auto-config
+        # 必须在 trace 分支之外触发，否则 metrics-only 路径记到 proxy meter（静默不可见）
+        import importlib
+
+        from a2a_t.observability import _otel_compat
+
+        obs_setup = importlib.import_module("a2a_t.observability.setup")
+
+        monkeypatch.setattr(_otel_compat, "_TRACE_ENABLED", False)
+        monkeypatch.setattr(obs_setup, "_otel_configured", False)
+        spy_calls: list[Any] = []
+        monkeypatch.setattr(
+            obs_setup, "ensure_otel_configured",
+            lambda config=None: spy_calls.append(config),
+        )
+        with a2at_client_call("SendMessage") as call:
+            assert call.span is None  # trace 关：无 span
+        assert len(spy_calls) == 1  # auto-config 仍被触发（metrics-only 路径）
+        assert spy_calls[0] is not None
+        data = _meter_reader.get_metrics_data()
+        names = {m.name for r in data.resource_metrics for s in r.scope_metrics for m in s.metrics}
+        assert "gen_ai.client.operation.duration" in names  # 指标路径真实走到
+        assert "a2at.task.request.duration" in names
 
     def test_headers_none_owns_dict(self, exporter):
         with a2at_client_call("SendMessage") as call:

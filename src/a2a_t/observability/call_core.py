@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 from collections.abc import Mapping, MutableMapping
@@ -17,12 +18,23 @@ from a2a_t.observability.attributes import (
     ATTR_A2A_CONTEXT_ID,
     ATTR_A2A_EXTENSIONS,
     ATTR_A2A_MESSAGE_ID,
+    ATTR_A2A_OPERATION_NAME,
     ATTR_A2A_PARTS_NUMBER,
     ATTR_A2A_PROTOCOL,
     ATTR_A2A_ROLE,
     ATTR_A2A_TASK_ID,
+    ATTR_AUTHORIZATION_POLICY_OPERATION_TYPE,
+    ATTR_EXTENSION_NAME,
+    ATTR_GEN_AI_CONVERSATION_ID,
     ATTR_GEN_AI_OPERATION_NAME,
+    ATTR_NOTIFICATION_TOPIC,
     ATTR_SPAN_SIDE,
+    ATTR_TASK_ID,
+    ATTR_TASK_TYPE,
+    DEFAULT_AUTHORIZATION_POLICY_OPERATION_TYPE_REGEX,
+    DEFAULT_NOTIFICATION_TOPIC_REGEX,
+    DEFAULT_TASK_TYPE_REGEX,
+    extension_name_from_uri,
     extract_negotiation_attributes,
     normalize_metadata,
 )
@@ -37,7 +49,13 @@ _METRICS: dict[str, Any] = {}
 
 @dataclass
 class ClientCallFields:
-    """一次客户端协议调用的标准化字段（decorator 从请求提取；手工 API 由参数给出）。"""
+    """一次客户端协议调用的标准化字段（decorator 从请求提取；手工 API 由参数给出）。
+
+    ``config`` 供 regex 业务属性提取（task.type / notification.topic /
+    authorization.policy.operation.type，未配置时回退 DEFAULT_*_REGEX——与
+    A2ATClientTransportDecorator 同口径）。
+    """
+
     operation: str
     task_id: str | None = None
     context_id: str | None = None
@@ -50,16 +68,66 @@ class ClientCallFields:
     config: A2ATObservabilityConfig | None = None
 
 
+def _write_regex_attributes(span: Any, metadata: Mapping[str, Any], config: A2ATObservabilityConfig) -> None:
+    """Regex business attributes, mirroring the decorator's ``_set_regex_attributes``.
+
+    未设置的 regex 字段回退 DEFAULT_*_REGEX（空串 opt-out）；消费
+    ``ClientCallFields.config``——这是该字段唯一被消费的入口。
+    """
+    try:
+        regex_config = dataclasses.replace(
+            config,
+            task_type_regex=(
+                config.task_type_regex if config.task_type_regex is not None else DEFAULT_TASK_TYPE_REGEX
+            ),
+            notification_topic_regex=(
+                config.notification_topic_regex
+                if config.notification_topic_regex is not None
+                else DEFAULT_NOTIFICATION_TOPIC_REGEX
+            ),
+            authorization_policy_operation_type_regex=(
+                config.authorization_policy_operation_type_regex
+                if config.authorization_policy_operation_type_regex is not None
+                else DEFAULT_AUTHORIZATION_POLICY_OPERATION_TYPE_REGEX
+            ),
+        )
+        task_type = regex_config.invoke_task_type_provider(metadata)
+        if task_type:
+            span.set_attribute(ATTR_TASK_TYPE, task_type)
+        topic = regex_config.invoke_notification_topic_provider(metadata)
+        if topic:
+            span.set_attribute(ATTR_NOTIFICATION_TOPIC, topic)
+        authorization = regex_config.invoke_authorization_provider(metadata)
+        if authorization:
+            operation_type = authorization.get(ATTR_AUTHORIZATION_POLICY_OPERATION_TYPE)
+            if operation_type:
+                span.set_attribute(ATTR_AUTHORIZATION_POLICY_OPERATION_TYPE, operation_type)
+    except Exception:  # noqa: BLE001 - spec 8.1: regex failure -> DEBUG + omit
+        logger.debug("a2at: regex attribute extraction failed", exc_info=True)
+
+
 def write_client_call_attributes(
     span: Any, fields: ClientCallFields, *, extra: Mapping[str, Any] | None = None
 ) -> None:
-    """写与 A2ATClientTransportDecorator entry span 同口径的属性集（spec §3.1.1 parity 表）。"""
+    """写与 A2ATClientTransportDecorator entry span 完全一致的属性集（spec §3.1.1 parity 表）。
+
+    与装饰器 ``_set_request_attributes`` / ``_set_message_double_attributes`` /
+    ``_set_regex_attributes`` 逐键对齐：``gen_ai.operation.name`` 与
+    ``gen_ai.agent.a2a.operation.name``；task_id / context_id 双写
+    （``gen_ai.agent.a2at.task.id`` / ``gen_ai.conversation.id`` 单形态 +
+    ``gen_ai.agent.a2a.task_id`` / ``gen_ai.agent.a2a.context_id`` 面板双写）；
+    metadata 提取 extension.name、negotiation.* 与 regex 业务属性
+    （task.type / notification.topic / authorization.*，经 ``fields.config``）。
+    """
     try:
         span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, fields.operation)
+        span.set_attribute(ATTR_A2A_OPERATION_NAME, fields.operation)
         if fields.task_id:
             span.set_attribute(ATTR_A2A_TASK_ID, fields.task_id)
+            span.set_attribute(ATTR_TASK_ID, fields.task_id)
         if fields.context_id:
             span.set_attribute(ATTR_A2A_CONTEXT_ID, fields.context_id)
+            span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, fields.context_id)
         if fields.message_id:
             span.set_attribute(ATTR_A2A_MESSAGE_ID, fields.message_id)
         if fields.role:
@@ -67,12 +135,21 @@ def write_client_call_attributes(
         if fields.extensions:
             span.set_attribute(ATTR_A2A_EXTENSIONS, ",".join(fields.extensions))
         if fields.parts_count is not None:
-            span.set_attribute(ATTR_A2A_PARTS_NUMBER, str(fields.parts_count))
+            span.set_attribute(ATTR_A2A_PARTS_NUMBER, fields.parts_count)
         if fields.protocol:
             span.set_attribute(ATTR_A2A_PROTOCOL, fields.protocol)
-        if fields.message_metadata:
-            for key, value in extract_negotiation_attributes(normalize_metadata(fields.message_metadata)).items():
+        metadata = normalize_metadata(fields.message_metadata)
+        if metadata:
+            extension = next(
+                (name for name in (extension_name_from_uri(str(key)) for key in metadata) if name),
+                None,
+            )
+            if extension:
+                span.set_attribute(ATTR_EXTENSION_NAME, extension)
+            for key, value in extract_negotiation_attributes(metadata).items():
                 span.set_attribute(key, value)
+            if fields.config is not None:
+                _write_regex_attributes(span, metadata, fields.config)
         if extra:
             for key, value in extra.items():
                 span.set_attribute(key, value)

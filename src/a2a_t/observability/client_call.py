@@ -43,6 +43,7 @@ def a2at_client_call(
     task_id: str | None = None,
     context_id: str | None = None,
     message_id: str | None = None,
+    role: str | None = None,
     message_metadata: Mapping[str, Any] | None = None,
     extensions: tuple[str, ...] = (),
     parts_count: int | None = None,
@@ -65,15 +66,18 @@ def a2at_client_call(
         if not _otel_compat.is_enabled() or not resolved_config.enabled:
             yield A2ATClientCall(span=None, headers=owned_headers)
             return
+        # Auto-config BEFORE the trace gate: the metrics-only path (trace off,
+        # no user providers) must also get a real meter provider - otherwise
+        # metrics silently land on the proxy meter (guide §4 degradation table).
+        try:
+            from a2a_t.observability.setup import ensure_otel_configured
+
+            ensure_otel_configured(config=resolved_config)
+        except Exception:  # noqa: BLE001
+            logger.warning("a2at: ensure_otel_configured failed", exc_info=True)
         span: Any | None = None
         activation: Any = nullcontext()
         if _otel_compat.is_trace_enabled() and resolved_config.trace_enabled:
-            try:
-                from a2a_t.observability.setup import ensure_otel_configured
-
-                ensure_otel_configured(config=resolved_config)
-            except Exception:  # noqa: BLE001
-                logger.warning("a2at: ensure_otel_configured failed", exc_info=True)
             try:
                 from a2a_t.observability.propagation import context_from_traceparent
 
@@ -90,7 +94,7 @@ def a2at_client_call(
                     span,
                     ClientCallFields(
                         operation=operation, task_id=task_id, context_id=context_id,
-                        message_id=message_id, extensions=extensions,
+                        message_id=message_id, role=role, extensions=extensions,
                         parts_count=parts_count, protocol=protocol,
                         message_metadata=message_metadata, config=resolved_config,
                     ),
