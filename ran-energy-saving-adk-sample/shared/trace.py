@@ -376,6 +376,15 @@ def _otel_envelope_ids() -> tuple[str, str, str]:
     return trace_id, span_id, parent_id
 
 
+#: Process-wide generated-id counters, keyed by the recorder prefix. A recorder is often built per
+#: call (pure-flow notes and messages, grounding re-asks). An instance-local counter restarts at
+#: ``0001`` on every call, so every call repeats the same id and the run-wide dedupe keeps only the
+#: first. Sharing the counter by prefix keeps every generated id process-unique, while a genuine
+#: re-send of the same span object still carries its id and is still deduplicated.
+_SPAN_COUNTERS: dict[str, int] = {}
+_SPAN_COUNTERS_LOCK = threading.Lock()
+
+
 class TraceRecorder:
     """Thread-safe span factory owning the ordering state of one run.
 
@@ -384,9 +393,9 @@ class TraceRecorder:
 
     Attributes:
         run_id: Run id stamped on every span generated here.
-        id_prefix: Namespace of generated span ids. Independent recorders (the UI and the client
-            flow) must use distinct prefixes so their ``span_0001`` sequences never collide in the
-            run-wide lookup map.
+        id_prefix: Namespace of generated span ids. Recorders with different prefixes never collide;
+            those with the same prefix still draw their numbers from one process-wide counter, so a
+            recorder built per call never repeats an id either.
     """
 
     def __init__(self, run_id: str = "", *, id_prefix: str = "span") -> None:
@@ -395,7 +404,6 @@ class TraceRecorder:
         self.id_prefix = id_prefix or "span"
         self._lock = threading.RLock()
         self._seq = 0
-        self._span_counter = 0
         self._phase_steps: dict[str, int] = {}
         self._spans: dict[str, Span] = {}
 
@@ -405,10 +413,12 @@ class TraceRecorder:
             return self._next_span_id()
 
     def _next_span_id(self) -> str:
-        """Return the next unused generated span id (the lock must be held)."""
+        """Return the next unused generated span id (the instance lock must be held)."""
         while True:
-            self._span_counter += 1
-            candidate = f"{self.id_prefix}_{self._span_counter:04d}"
+            with _SPAN_COUNTERS_LOCK:
+                counter = _SPAN_COUNTERS.get(self.id_prefix, 0) + 1
+                _SPAN_COUNTERS[self.id_prefix] = counter
+            candidate = f"{self.id_prefix}_{counter:04d}"
             if candidate not in self._spans:
                 return candidate
 

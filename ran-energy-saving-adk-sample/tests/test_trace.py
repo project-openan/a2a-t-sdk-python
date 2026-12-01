@@ -53,10 +53,24 @@ def test_recorders_with_distinct_prefixes_never_share_generated_ids() -> None:
     flow_span = flow.emit(kind="task_prompt_rendered", phase=PHASE_DISPATCH)
     second_flow = flow.emit(kind="message_sent", phase=PHASE_DISPATCH)
 
-    assert ui_span.span_id == "ui_0001"
-    assert flow_span.span_id == "flow_0001"
-    assert second_flow.span_id == "flow_0002"
+    assert ui_span.span_id.startswith("ui_")
+    assert flow_span.span_id.startswith("flow_")
+    assert second_flow.span_id.startswith("flow_")
+    assert second_flow.span_id != flow_span.span_id
     assert ui_span.span_id != flow_span.span_id
+
+
+def test_two_recorders_with_one_prefix_never_repeat_an_id() -> None:
+    """A recorder built per call restarts its own counter; the ids must still be unique."""
+    first = TraceRecorder("run-1", id_prefix="flow-client")
+    second = TraceRecorder("run-1", id_prefix="flow-client")
+
+    first_id = first.emit(kind="message_sent", phase=PHASE_DISPATCH).span_id
+    second_id = second.emit(kind="message_sent", phase=PHASE_DISPATCH).span_id
+
+    assert first_id.startswith("flow-client_")
+    assert second_id.startswith("flow-client_")
+    assert first_id != second_id
 
 
 def test_recorder_respects_explicit_seq_step_and_span_id() -> None:

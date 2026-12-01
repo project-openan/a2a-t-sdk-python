@@ -891,3 +891,27 @@ async def test_a_peer_that_does_not_number_its_rounds_get_a_sequence() -> None:
     await answer(event)
 
     assert rounds == [1, 2]
+
+
+async def test_the_announce_wrapper_mirrors_why_the_inner_answer_was_empty() -> None:
+    """The flow reads the wrapper, so the inner answer's skip reason must be visible there."""
+    from protocol.client_runtime import _announce_pure_proposals
+
+    class _SilentAnswer:
+        last_skip_reason = ""
+
+        def __call__(self, event: dict[str, object]) -> str:
+            del event
+            self.last_skip_reason = "the model returned accept and the guard dropped it"
+            return ""
+
+    inner = _SilentAnswer()
+    answer = _announce_pure_proposals(inner, lambda propose, session: None, 3)
+    event = {
+        "kind": "status",
+        "text": "Not feasible, please confirm.",
+        "metadata": {"pure": {"kind": "negotiation", "phase": "feasibility"}},
+    }
+
+    assert await answer(event) == ""
+    assert answer.last_skip_reason == "the model returned accept and the guard dropped it"
