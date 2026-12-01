@@ -1593,21 +1593,6 @@ async def test_a_restart_recovers_a_run_that_still_has_a_remote_task(
             source={"kind": "presentation"},
         )
     )
-    await store.ensure_conversation(conversation_id="conv-gateway")
-    await store.create_run(
-        ClientRunRecord(
-            run_id="gateway-1",
-            conversation_id="conv-gateway",
-            scenario="information",
-            mode="auto",
-            transport="sse",
-            discovery="direct",
-            user_request="request",
-            server_task_id="task-gateway",
-            owner_pid=2**31 - 1,
-            source={"kind": "gateway"},
-        )
-    )
     client = _SwitchableA2AClient()
     poll_runtime = _PollRuntime(client)
 
@@ -1648,7 +1633,6 @@ async def test_a_restart_recovers_a_run_that_still_has_a_remote_task(
     assert run.chain_id == "chain-1"
     assert run.parent_run_id == "blocked-1"
     assert run.trace_id == "0123456789abcdef0123456789abcdef"
-    assert manager.get("gateway-1") is None
     lost = await store.get_run("lost")
     assert lost is not None and lost.status == "interrupted"
 

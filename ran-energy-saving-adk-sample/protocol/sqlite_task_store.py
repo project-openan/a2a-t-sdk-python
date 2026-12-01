@@ -33,7 +33,7 @@ _LOGGER = logging.getLogger("ran_energy_saving.sqlite_task_store")
 DEFAULT_LIST_PAGE_SIZE: Final[int] = 50
 
 
-#: Complete Task-store schema shared by the local RAN server and the inbound gateway. The sample is
+#: Complete Task-store schema of the local RAN server. The sample is
 #: developed, not deployed: there is one version and no column-level migration chain.
 _SCHEMA: Final[str] = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -46,17 +46,6 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_owner_updated ON tasks(owner, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_context ON tasks(context_id);
-
-CREATE TABLE IF NOT EXISTS push_notification_configs (
-  task_id     TEXT NOT NULL,
-  config_id   TEXT NOT NULL,
-  owner       TEXT NOT NULL,
-  updated_at  REAL NOT NULL DEFAULT 0,
-  config_blob BLOB NOT NULL,
-  PRIMARY KEY (task_id, owner, config_id)
-);
-CREATE INDEX IF NOT EXISTS idx_push_configs_task
-  ON push_notification_configs(task_id);
 """
 
 
@@ -70,7 +59,7 @@ _MIGRATIONS: Final[tuple[SchemaMigration, ...]] = (_create_schema,)
 
 
 def ensure_task_db(path: str | Path) -> None:
-    """Create the Task database, including the push-notification configuration table."""
+    """Create the Task database."""
     with connect(path) as connection:
         apply_migrations(connection, _MIGRATIONS)
 

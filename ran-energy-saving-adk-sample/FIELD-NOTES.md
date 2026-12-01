@@ -5,8 +5,7 @@ the OSS proxy, MIE approval and the observation consoles no longer apply.
 
 ## Before the first run
 
-1. Fill `env.example` → `.env`: model endpoint, `A2AT_SAMPLE_NMS_*`, the callback public URL and
-   (when used) the gateway public URL.
+1. Fill `env.example` → `.env`: model endpoint, `A2AT_SAMPLE_NMS_*` and the callback public URL.
 2. Keep `A2AT_SAMPLE_LONG_TASK_TRACKING=1`; a real NMS Task often outlives the synchronous window.
 3. Start clean: `python run_demo.py --stop`, then the target mode. Do not reuse a process started
    with another configuration.
@@ -22,7 +21,6 @@ the OSS proxy, MIE approval and the observation consoles no longer apply.
 
 | Symptom | Check |
 |---|---|
-| UI starts, gateway does not | gateway public URL and `--gateway-port` availability |
 | NMS pushes never arrive | `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL`, firewall/NAT, receiver port |
 | Run ends before the NMS Task | long-task tracking and the poll interval budget |
 | Task-T blocked by slot extraction | operator text, `slot.*` error code, model endpoint |

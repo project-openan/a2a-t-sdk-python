@@ -5,17 +5,12 @@ operator's request, the A2A-T SDK produces the Task-T, and the client negotiates
 with the vendor NMS (or with the local reference RAN server) until the Task is accepted and
 executed. Every decision is model-driven; there is no scripted/offline decision mode.
 
-The same client serves two inbound surfaces:
-
-- a **Web UI** (presentation) operated by an engineer;
-- an **A2A gateway** for callers such as Gemini Enterprise.
+The client has one inbound surface: a **Web UI** (presentation) operated by an engineer.
 
 It also ships a **local RAN reference server** so the client can be exercised without a vendor.
 
 ```
-engineer ── Web UI ──┐
-                     ├── A2A-T / standard A2A client ── real NMS (message:send + webhook)
-Gemini Enterprise ── gateway ──┘
+engineer ── Web UI ──┬── A2A-T / standard A2A client ── real NMS (message:send + webhook)
                      └── local reference server (optional)
 ```
 
@@ -24,8 +19,7 @@ Gemini Enterprise ── gateway ──┘
 1. Copy `env.example` to `.env` and fill in:
    - `ADK_MODEL_*` (required) and, when different, `A2AT_LLM_*` for the SDK structured calls;
    - `A2AT_SAMPLE_NMS_*` (A2A surface, token endpoint, user/password, served region and sites);
-   - `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` when the NMS reaches this host through NAT/proxy;
-   - `A2AT_SAMPLE_GATEWAY_PUBLIC_URL` when the gateway is used.
+   - `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` when the NMS reaches this host through NAT/proxy.
 2. Start the client against the vendor:
 
 ```bash
@@ -38,23 +32,6 @@ A real `--nms` run always uses the webhook transport and requires
 3. Open `http://127.0.0.1:8080/`, choose the protocol (A2A-T or standard A2A), enter the
    operator request, and review the wire capture in `runs/<runId>/wire.jsonl`; use `/tester` for
    catalog-driven acceptance batches.
-
-### Gateway for Gemini Enterprise
-
-```bash
-python run_demo.py --nms --ui --gateway \
-  --gateway-public-url https://ran-client.example/gateway \
-  --gateway-port 8001 --gateway-webhook-port 9001 \
-  --gateway-downstream-protocol a2a-t
-```
-
-- The gateway AgentCard advertises `A2AT_SAMPLE_GATEWAY_PUBLIC_URL`; when
-  `A2AT_SAMPLE_AUTH_TOKEN` is set the card declares the bearer scheme and the gateway enforces it.
-- One inbound message maps to one client run and one new inbound Task; a follow-up on the same
-  Task is not supported.
-- The caller identity comes from the authenticated A2A call context (`user_name`), not a fixed
-  placeholder.
-- The UI and the gateway bind **separate** callback receivers; both must be reachable by the NMS.
 
 ### Local reference server
 
@@ -122,9 +99,8 @@ Delivery-critical keys:
 | `ADK_MODEL_*` / `A2AT_LLM_*` | model endpoint of the ADK agents and the SDK structured calls |
 | `A2AT_SAMPLE_NMS_*` | vendor A2A surface, token endpoint and served inventory |
 | `A2AT_SAMPLE_WEBHOOK_*` | UI callback receiver and its public URL |
-| `A2AT_SAMPLE_GATEWAY_*` | gateway public URL, callback port and downstream protocol |
 | `A2AT_SAMPLE_LONG_TASK_TRACKING` | keep tracking a Task after the observation window |
-| `A2AT_SAMPLE_AUTH_TOKEN` / `SERVER_AUTH_TOKEN` | bearer tokens of the UI/gateway and the local server |
+| `A2AT_SAMPLE_AUTH_TOKEN` / `SERVER_AUTH_TOKEN` | bearer tokens of the UI and the local server |
 
 ## 6. Tests
 

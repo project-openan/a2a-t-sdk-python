@@ -1,6 +1,6 @@
 """Process-wide logging and run-scoped correlation of the sample services.
 
-One stream carries the client, the NMS and the gateway. A log line is tied back to the run it
+One stream carries the client and the NMS. A log line is tied back to the run it
 belongs to through context variables bound at the run or task boundary, so an operator can follow a
 single negotiation across processes without reading the transcript files.
 

@@ -54,8 +54,8 @@ _LOGGER = logging.getLogger("ran_energy_saving.decision_provider")
 #: Sentinel distinguishing "this task never set a value" from an explicit ``None``.
 _UNSET: Final[object] = object()
 
-#: Per-task prompt inputs of the shared decision provider. The inbound gateway serves concurrent
-#: requests with one provider instance, and ``set_user_request`` used to be plain instance state, so
+#: Per-task prompt inputs of the shared decision provider. Concurrent runs share one provider
+#: instance, and ``set_user_request`` used to be plain instance state, so
 #: one request could overwrite the prompt of another. Context variables give every asyncio task its
 #: own value; the instance attributes remain the fallback for callers that set them once.
 _USER_REQUEST: ContextVar[object] = ContextVar("a2at_decision_user_request", default=_UNSET)
@@ -199,8 +199,8 @@ def build_session_service(db_path: str | None) -> tuple[BaseSessionService, bool
 def _has_session_tables(db_path: str) -> bool:
     """Whether the client database already holds ADK session tables.
 
-    Starting the UI or the gateway must not create the ADK schema when no decision session was ever
-    stored; the tables appear on the first run that persists one.
+    Starting the UI must not create the ADK schema when no decision session was ever stored;
+    the tables appear on the first run that persists one.
     """
     try:
         with sqlite3.connect(db_path) as connection:
@@ -224,7 +224,7 @@ async def sweep_stale_sessions(
     A session is the audit record of one negotiation: the prompts the decision agent received, what
     it answered, and the tool results it saw. The client keeps them for ``retention_days`` and then
     removes them, so the database grows with recent runs only. The age guard also matters because
-    the Web UI and the gateway may share one client database: one process must never delete the live
+    two client processes may share one client database: one process must never delete the live
     sessions of the other.
 
     Args:

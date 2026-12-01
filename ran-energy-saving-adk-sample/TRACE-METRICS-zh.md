@@ -8,7 +8,6 @@
 | 客户端 agent | `shared/adk_tracing.py` | ADK 决策与意图轮次 |
 | SDK 结构化调用 | `shared/traced_llm.py` | Task-T slot 抽取 |
 | 本地服务端 | `protocol/server_executor.py` | planner 轮次、工具调用、Task 状态 |
-| gateway | `protocol/client_gateway.py` | 入站 Task 映射 |
 
 每个 run 写入 `runs/<runId>/wire.jsonl`（A2A/NMS 原始报文）；本地服务端另写
 `runs/<runId>/server-trace.jsonl`。服务端与 UI 分进程时，UI 通过 HTTP 接收 span。

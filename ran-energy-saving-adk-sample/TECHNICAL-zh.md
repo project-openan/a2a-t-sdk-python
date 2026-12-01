@@ -8,11 +8,66 @@ OSS 代理、MIE 审批以及内部观测/审核控制台的说明已不再适�
 | 进程 | 模块 | 默认端口 | 职责 |
 |---|---|---:|---|
 | Web UI | `demo.web.serve` | 8080 | presentation + `/tester` + `/status` |
-| 入站 gateway | `protocol.client_gateway` | 8001 | A2A 调用方（Gemini Enterprise）→ 客户端 run |
 | 本地 RAN 服务端 | `protocol.server_app` | 8000 | 进场前自测的参考服务端 |
-| 回调接收 | UI/gateway 内部 | 9000 / 9001 | 网管推送 |
+| 回调接收 | UI 内部 | 9000 | 网管推送 |
 
-真机部署为 `UI（可选 gateway）→ 厂商网管`。gateway 是独立入站面，不代理 Web UI。
+真机部署为 `UI → 厂商网管`。UI 进程是唯一长期运行的客户端进程；本地参考服务端是可选项，
+只用于进场前自测。
+
+```mermaid
+flowchart LR
+    operator(["运维工程师"])
+
+    subgraph UI["Web UI 进程 — demo.web.serve :8080"]
+        presentation["Presentation / Run Explorer"]
+        tester["/tester 验收台"]
+        status["/status（只读）"]
+        receiver["Webhook 接收端 :9000"]
+        runtime["客户端 run（RunManager）<br/>intent agent → SDK slot 抽取 → Task-T<br/>客户端决策 agent → 协商答复"]
+        store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
+        presentation --> runtime
+        tester --> runtime
+        status -.->|"只读"| store
+        receiver --> runtime
+        runtime --> store
+    end
+
+    subgraph NMS["厂商网管"]
+        nms_a2a["A2A 端点<br/>A2AT_SAMPLE_NMS_*"]
+        nms_token["Token 端点"]
+    end
+
+    subgraph REF["本地 RAN 参考服务端 — protocol.server_app :8000（可选）"]
+        ref_a2a["A2A-T + 标准 A2A"]
+        ref_store[("runs/task-status.sqlite3")]
+        ref_a2a --> ref_store
+    end
+
+    langfuse["Langfuse（可选 OTLP）"]
+
+    operator --> presentation
+    runtime -->|"A2A-T：Task-T + Negotiation-T"| nms_a2a
+    runtime -->|"标准 A2A：消息 + INPUT_REQUIRED"| nms_a2a
+    runtime -->|"A2A-T 或标准 A2A"| ref_a2a
+    runtime -.->|"获取 token"| nms_token
+    nms_a2a -.->|"按 taskId / contextId 推送 webhook"| receiver
+    runtime -.->|"span / 指标，best effort"| langfuse
+```
+
+图示说明：
+
+- run 在 UI 内创建，并在同一进程内完成决策链：intent agent、SDK slot 抽取/校验、客户端决策
+  agent 以及确定性的协议规则。
+- 客户端对厂商网管使用 **A2A-T**（Task-T + Negotiation-T）或**标准 A2A**（消息 +
+  `TASK_STATE_INPUT_REQUIRED` 续传）；协议按 run 选择，`--protocol both` 让同一 agent 同时
+  提供两种形式。
+- 真机 run 通过 UI 的 webhook 接收端获取更新；推送按 task/context id 归属，不会投给“唯一的
+  run”。
+- 不带 `--nms` 时客户端改为访问本地参考服务端；该服务端同时提供 A2A-T 扩展与标准 A2A。
+- `runs/client-state.sqlite3` 是客户端的状态来源（runs、协商事件、workflow roots、ADK
+  sessions）；`runs/<runId>/wire.jsonl` 保存每个 run 的原始报文；`runs/task-status.sqlite3`
+  属于本地参考服务端。
+- trace、Langfuse、metrics 导出为 best-effort，不改变协议结果。
 
 ## 2. 协议链路
 
@@ -42,8 +97,6 @@ double；验收使用 live 端点。
 
 - `runId`、`conversationId`、task/context id、`traceparent` 端到端传递。
 - webhook 推送按 task/context id 归属；带未知身份的推送不会投给“唯一的 run”。
-- 入站 gateway 一消息一 Task；调用方身份来自 A2A 认证上下文。
-- gateway AgentCard 使用配置的公网 URL；配置 token 时声明 bearer 安全方案。
 
 ## 5. 长任务
 
@@ -57,7 +110,6 @@ double；验收使用 live 端点。
 |---|---|
 | `runs/client-state.sqlite3` | conversations、turns、runs、negotiation_events、workflow_roots、ADK sessions |
 | `runs/task-status.sqlite3` | 本地服务端 Task |
-| `runs/gateway-task-status.sqlite3` | 入站 gateway Task |
 | `runs/<runId>/wire.jsonl` | 网管原始报文 |
 | `runs/<runId>/server-trace.jsonl` | 本地服务端 span |
 
@@ -69,16 +121,7 @@ double；验收使用 live 端点。
 - Langfuse OTLP 导出可选且 best-effort；未配置时为空操作。
 - trace / Langfuse / metrics 失败不影响协议结果。
 
-## 8. gateway 契约
-
-- 输入：普通 A2A 消息，至少一个非空 text part；空文本直接拒绝。
-- 一消息 = 一个入站 Task = 一个客户端 run；不支持同一 Task 续传。
-- 下游协议：`a2a-t`（默认）或 `a2a`，由 `A2AT_SAMPLE_GATEWAY_DOWNSTREAM_PROTOCOL` 配置。
-- 回调：`A2AT_SAMPLE_GATEWAY_WEBHOOK_PORT`，与 UI 接收端口分离。
-- 公网 URL：`A2AT_SAMPLE_GATEWAY_PUBLIC_URL`；TLS 由客户反代终结。
-- 认证：`A2AT_SAMPLE_AUTH_TOKEN`；设置后卡片声明 bearer 方案。
-
-## 9. 测试
+## 8. 测试
 
 - 单元测试：`pytest tests -q`，使用 test-only 模型/SDK double。
 - 验收：`/tester` 对真机网管执行，并覆盖八个业务场景。

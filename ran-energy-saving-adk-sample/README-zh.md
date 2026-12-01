@@ -4,17 +4,12 @@
 客户端与厂商网管（或本地参考 RAN 服务端）协商，直到任务被接受并执行。所有决策均由模型产生，
 不再提供 scripted / offline 决策模式。
 
-同一个客户端对外提供两个入口：
-
-- **Web UI**（presentation 或 run explorer），供工程师操作；
-- **A2A gateway**，供 Gemini Enterprise 等调用方接入。
+客户端对外提供一个入口：**Web UI**（presentation 或 run explorer），供工程师操作。
 
 样例还附带一个**本地 RAN 参考服务端**，便于在没有厂商网管时自测。
 
 ```
-工程师 ── Web UI ──┐
-                   ├── A2A-T / 标准 A2A 客户端 ── 真机网管（message:send + webhook）
-Gemini Enterprise ── gateway ──┘
+工程师 ── Web UI ──┬── A2A-T / 标准 A2A 客户端 ── 真机网管（message:send + webhook）
                    └── 本地参考服务端（可选）
 ```
 
@@ -23,8 +18,7 @@ Gemini Enterprise ── gateway ──┘
 1. 复制 `env.example` 为 `.env`，填写：
    - `ADK_MODEL_*`（必填），以及需要单独配置的 `A2AT_LLM_*`（SDK 结构化调用）；
    - `A2AT_SAMPLE_NMS_*`（A2A 地址、token 接口、用户名/密码、服务区域与站点）；
-   - 网管经 NAT/代理访问本机时，填写 `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL`；
-   - 使用 gateway 时填写 `A2AT_SAMPLE_GATEWAY_PUBLIC_URL`。
+   - 网管经 NAT/代理访问本机时，填写 `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL`。
 2. 启动客户端对接厂商：
 
 ```bash
@@ -36,21 +30,6 @@ python run_demo.py --nms --ui --protocol both
 
 3. 打开 `http://127.0.0.1:8080/`，选择协议（A2A-T 或标准 A2A），输入运维请求，并在页面时间线
    或 `/tester` 查看证据。
-
-### Gemini Enterprise 网关
-
-```bash
-python run_demo.py --nms --ui --gateway \
-  --gateway-public-url https://ran-client.example/gateway \
-  --gateway-port 8001 --gateway-webhook-port 9001 \
-  --gateway-downstream-protocol a2a-t
-```
-
-- 网关 AgentCard 使用 `A2AT_SAMPLE_GATEWAY_PUBLIC_URL`；设置 `A2AT_SAMPLE_AUTH_TOKEN` 时卡片声明
-  bearer 方案并由网关校验。
-- 一条入站消息对应一个客户端 run 和一个新的入站 Task；不支持同一 Task 的多轮续传。
-- 调用方身份来自 A2A 认证上下文（`user_name`），不再使用固定占位符。
-- UI 与 gateway 各绑定一个回调接收端口，两个端口都必须被网管访问到。
 
 ### 本地参考服务端
 
@@ -109,9 +88,8 @@ python run_demo.py --nms --ui
 | `ADK_MODEL_*` / `A2AT_LLM_*` | ADK agent 与 SDK 结构化调用使用的模型端点 |
 | `A2AT_SAMPLE_NMS_*` | 厂商 A2A 地址、token 接口与服务清单 |
 | `A2AT_SAMPLE_WEBHOOK_*` | UI 回调接收端口及其公网 URL |
-| `A2AT_SAMPLE_GATEWAY_*` | gateway 公网 URL、回调端口与下游协议 |
 | `A2AT_SAMPLE_LONG_TASK_TRACKING` | 观察窗口结束后继续跟踪 Task |
-| `A2AT_SAMPLE_AUTH_TOKEN` / `SERVER_AUTH_TOKEN` | UI/gateway 与本地服务端的 bearer token |
+| `A2AT_SAMPLE_AUTH_TOKEN` / `SERVER_AUTH_TOKEN` | UI 与本地服务端的 bearer token |
 
 ## 6. 测试
 

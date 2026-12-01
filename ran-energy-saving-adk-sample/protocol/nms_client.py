@@ -296,7 +296,7 @@ class NmsClient:
         # Polls and picker calls repeat the same success headers; record them once per key so a
         # long task does not add a full header block to every poll.
         self._response_header_seen: set[str] = set()
-        # One NmsClient is shared by concurrent gateway requests; the context variable keeps
+        # One NmsClient is shared by concurrent runs; the context variable keeps
         # each request's wire file private to its own asyncio task.
         self._wire_var: ContextVar[Path | None | object] = ContextVar(f"a2at_nms_wire_{id(self)}", default=_WIRE_UNSET)
 
