@@ -1097,9 +1097,16 @@ def test_process_observability_env_uses_a_per_process_service_name_in_both_mode(
     ui = run_demo._process_observability_env(config, "ui")
     server = run_demo._process_observability_env(config, "server")
 
-    assert ui["A2AT_SAMPLE_TRACE_SOURCE"] == "both"
-    assert ui["OTEL_SERVICE_NAME"] == "ran-energy-saving-ui"
-    assert server["OTEL_SERVICE_NAME"] == "ran-energy-saving-ran-agent"
+    # Only the mode and the per-process name travel as env: endpoint, protocol, headers and the
+    # signal switches ride the SDK config object built inside each process.
+    assert ui == {
+        "A2AT_SAMPLE_TRACE_SOURCE": "both",
+        "OTEL_SERVICE_NAME": "ran-energy-saving-ui",
+    }
+    assert server == {
+        "A2AT_SAMPLE_TRACE_SOURCE": "both",
+        "OTEL_SERVICE_NAME": "ran-energy-saving-ran-agent",
+    }
     assert run_demo._process_observability_env(config, "gateway") == {
         "A2AT_SAMPLE_TRACE_SOURCE": "local"
     }

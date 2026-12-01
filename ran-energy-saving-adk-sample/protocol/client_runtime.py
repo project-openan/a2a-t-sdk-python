@@ -932,21 +932,6 @@ class ClientRuntime:
             shutil.rmtree(self.sdk_env.directory, ignore_errors=True)
 
 
-def _register_observed_factory(config: SampleConfig, client_config: ClientConfig) -> Any:
-    """Return an SDK-observed client factory for one ``both`` A2A-T run.
-
-    The SDK's ``register_client_factory`` only wraps an existing ``ClientFactory`` instance,
-    while ``create_client`` constructs one privately, so the sample owns the factory in ``both``
-    mode. This is the sample-side workaround for the missing ``wrap_client`` API.
-    """
-    from a2a.client.client_factory import ClientFactory
-    from a2a_t.observability import register_client_factory
-
-    factory = ClientFactory(client_config)
-    register_client_factory(factory, config=sdk_observability_config(config))
-    return factory
-
-
 async def _make_a2a_client(
     discovered: Any,
     client_config: ClientConfig,
@@ -954,10 +939,54 @@ async def _make_a2a_client(
     protocol: str,
     config: SampleConfig,
 ) -> Any:
-    """Create the A2A client: SDK-observed for A2A-T in ``both`` mode, plain otherwise."""
+    """Create the A2A client: SDK-observed for A2A-T in ``both`` mode, plain otherwise.
+
+    The official ``create_client`` builds its own factory, so the client is built first and the
+    SDK's ``wrap_client`` retrofits the observability decorator onto its transport.
+    """
+    client = await create_client(discovered.agent_card, client_config=client_config)
     if sdk_trace_enabled(config) and protocol == PROTOCOL_A2A_T:
-        return _register_observed_factory(config, client_config).create(discovered.agent_card)
-    return await create_client(discovered.agent_card, client_config=client_config)
+        from a2a_t.observability import wrap_client
+
+        client = wrap_client(client, config=sdk_observability_config(config))
+    return client
+
+
+class _SdkObservedTransport:
+    """Wrap one NMS transport: a SDK CLIENT span per ``send`` in ``both`` mode.
+
+    The vendor NMS path never builds an a2a-sdk client, so the transport decorator cannot reach
+    it. ``a2at_client_call`` gives every send the same protocol span as the a2a-sdk decorator and
+    joins the sample run trace through the traceparent seeded in ``headers``.
+    """
+
+    def __init__(self, transport: ClientTransport, *, config: SampleConfig, operation: str) -> None:
+        self._transport = transport
+        self._config = config
+        self._operation = operation
+
+    async def send(self, request: Any, call_context: ClientCallContext) -> list[dict[str, object]]:
+        """Send one message inside one SDK CLIENT span."""
+        from a2a_t.observability import a2at_client_call
+        from shared.sdk_observability import sample_attributes, sdk_observability_config
+        from shared.trace_propagation import current_traceparent
+
+        from protocol.messages import metadata_to_dict
+
+        message = request.message
+        traceparent = current_traceparent()
+        headers: dict[str, str] = {"traceparent": traceparent} if traceparent else {}
+        with a2at_client_call(
+            self._operation,
+            headers=headers,
+            task_id=str(message.task_id or "") or None,
+            context_id=str(message.context_id or "") or None,
+            message_id=str(getattr(message, "message_id", "") or "") or None,
+            message_metadata=metadata_to_dict(message.metadata),
+            attributes=sample_attributes(),
+            config=sdk_observability_config(self._config),
+        ):
+            return await self._transport.send(request, call_context)
 
 
 async def build_client_runtime(
@@ -1070,6 +1099,13 @@ async def build_client_runtime(
                 protocol=protocol,
                 request_timeout=config.nms_request_timeout,
                 read_after_send=config.nms_read_after_send,
+            )
+        if sdk_trace_enabled(config) and protocol == PROTOCOL_A2A_T:
+            # One SDK CLIENT span per send: the vendor path has no a2a-sdk transport to wrap.
+            flow_transport = _SdkObservedTransport(
+                flow_transport,
+                config=config,
+                operation="SendMessage" if transport == TRANSPORT_WEBHOOK else "SendStreamingMessage",
             )
     else:
         # One budget for both the transport and the per-call context (the SDK applies the context

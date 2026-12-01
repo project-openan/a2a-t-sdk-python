@@ -6,15 +6,15 @@ The SDK records A2A hops, negotiation and push spans; it does not record the run
 Task-T, decisions, LLM generations or tester evidence, so ``both`` is additive and never
 replaces the sample envelope.
 
-Everything the sample must work around in the SDK lives here:
+Everything the sample configures for the SDK lives here:
 
-- the decorators are initialized through their config object instead of ``setup()`` (which
-  always uses gRPC);
-- OTLP auth travels through ``OTEL_EXPORTER_OTLP_HEADERS`` because the SDK config has no
-  header field;
-- only traces are enabled: Langfuse ingests OTLP traces, not metrics or logs;
-- a missing global provider is reported instead of failing silently, and the batched
-  exporter is flushed on a best-effort shutdown.
+- the decorators are initialized through their config object (``ensure_otel_configured`` on
+  first observed use); the config carries the Langfuse OTLP headers, so the exporter never
+  reads ``OTEL_EXPORTER_OTLP_HEADERS``;
+- Langfuse ingests traces only: metrics and logs stay off;
+- the SDK provider's state is reported through ``otel_status()`` instead of a bare boolean,
+  and the batched exporter is flushed through the SDK's ``flush()`` at exit;
+- the webhook receiver can LINK an arriving push back to its send trace.
 """
 
 from __future__ import annotations
@@ -23,7 +23,8 @@ import atexit
 import base64
 import logging
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,16 +73,36 @@ def langfuse_otlp_headers(config: Any) -> dict[str, str]:
     }
 
 
-def _headers_env(headers: Mapping[str, str]) -> str:
-    """Render OTLP headers as the ``key=value,key=value`` form the exporter parses."""
-    return ",".join(f"{key}={value}" for key, value in headers.items())
+def sample_attributes() -> dict[str, str]:
+    """Return the business correlation attributes written onto SDK spans.
+
+    The SDK never learns the sample's run identity; these attributes put the run id (and the
+    conversation id when bound) on the protocol spans so a backend can filter by run.
+    """
+    from shared.trace_propagation import current_conversation_id, current_run_id
+
+    attributes: dict[str, str] = {}
+    run_id = current_run_id()
+    if run_id:
+        attributes["sample.run.id"] = run_id
+    conversation_id = current_conversation_id()
+    if conversation_id:
+        attributes["sample.conversation.id"] = conversation_id
+    return attributes
+
+
+def _sample_attribute_provider(span_name: str, attributes: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Server entry-span extension point: merge the sample correlation attributes."""
+    del span_name, attributes
+    return sample_attributes()
 
 
 def sdk_observability_config(config: Any) -> Any | None:
     """Return the SDK config the client/server decorators should receive, or ``None``.
 
     The decorators call ``ensure_otel_configured(config)`` on first use, so this object — not
-    ``setup()`` — is what selects the HTTP exporter protocol.
+    ``setup()`` — is what selects the HTTP exporter protocol and carries the Langfuse headers.
+    Langfuse ingests traces only, so metrics and logs stay off.
     """
     if not sdk_trace_enabled(config):
         return None
@@ -91,14 +112,20 @@ def sdk_observability_config(config: Any) -> Any | None:
         endpoint=sdk_otlp_endpoint(config) or None,
         protocol=str(getattr(config, "sdk_otlp_protocol", "") or DEFAULT_SDK_OTLP_PROTOCOL),
         service_name=os.getenv("OTEL_SERVICE_NAME") or None,
+        otlp_headers=langfuse_otlp_headers(config) or None,
+        metric_enabled=False,
+        log_enabled=False,
+        attribute_provider=_sample_attribute_provider,
     )
 
 
 def sdk_child_env(config: Any, *, service_name: str) -> dict[str, str]:
     """Return the child-process environment that enables ``both`` mode.
 
-    ``local`` returns an empty mapping so the launcher adds nothing and the child never sees
-    an ``OTEL_*`` variable or a trace source it should not act on.
+    ``local`` returns an empty mapping so the launcher adds nothing and the child never sees a
+    trace source it should not act on. ``both`` only needs the mode itself and the per-process
+    service name: the endpoint, protocol, headers and signal switches travel through
+    ``sdk_observability_config``.
     """
     if not sdk_trace_enabled(config):
         return {}
@@ -107,50 +134,43 @@ def sdk_child_env(config: Any, *, service_name: str) -> dict[str, str]:
         raise ValueError(
             f"{TRACE_SOURCE_ENV_KEY}=both needs LANGFUSE_BASE_URL or A2AT_SAMPLE_SDK_OTLP_ENDPOINT"
         )
-    headers = langfuse_otlp_headers(config)
-    env = {
+    return {
         TRACE_SOURCE_ENV_KEY: TRACE_SOURCE_BOTH,
-        "OTEL_EXPORTER_OTLP_ENDPOINT": endpoint,
-        "OTEL_EXPORTER_OTLP_PROTOCOL": str(
-            getattr(config, "sdk_otlp_protocol", "") or DEFAULT_SDK_OTLP_PROTOCOL
-        ),
-        "A2AT_OBSERVABILITY_ENABLED": "true",
-        "A2AT_TRACE_ENABLED": "true",
-        # Langfuse ingests traces. Metrics and logs would be posted to unsupported paths.
-        "A2AT_METRIC_ENABLED": "false",
-        "A2AT_LOG_ENABLED": "false",
-        "A2AT_CONSOLE_EXPORTER": "false",
-        "A2AT_EXPORTER_PROTOCOL": str(
-            getattr(config, "sdk_otlp_protocol", "") or DEFAULT_SDK_OTLP_PROTOCOL
-        ),
         "OTEL_SERVICE_NAME": service_name,
     }
-    if headers:
-        env["OTEL_EXPORTER_OTLP_HEADERS"] = _headers_env(headers)
-    return env
 
 
-def _is_configured() -> bool:
-    """Return whether the SDK installed its OTel provider (best effort, never raises)."""
+def _sdk_status() -> tuple[bool, str, str]:
+    """Return ``(configured, provider_owner, reason)`` from the SDK, best effort."""
     try:
-        from a2a_t.observability import is_otel_configured
+        from a2a_t.observability import otel_status
 
-        return bool(is_otel_configured())
+        status = otel_status()
+        return (
+            bool(getattr(status, "configured", False)),
+            str(getattr(status, "provider_owner", "none")),
+            str(getattr(status, "reason", "")),
+        )
     except Exception:  # noqa: BLE001 - an observability probe must not break a run
-        return False
+        return False, "none", "SDK observability unavailable"
 
 
 def warn_if_sdk_unconfigured(config: Any) -> None:
     """Warn once per run when ``both`` is on but the SDK never configured a provider.
 
-    The SDK skips auto-config silently when another library already owns the global tracer
-    provider; without this line the run would look observed while producing no SDK spans.
+    The SDK skips auto-config when another library already owns the global tracer provider;
+    without this line the run would look observed while producing no SDK spans.
     """
-    if not sdk_trace_enabled(config) or _is_configured():
+    if not sdk_trace_enabled(config):
+        return
+    configured, owner, reason = _sdk_status()
+    if configured:
         return
     _LOGGER.warning(
-        "A2AT_SAMPLE_TRACE_SOURCE=both but the SDK OTel provider is not configured; "
-        "the run has no SDK protocol spans (another library may own the global tracer provider)"
+        "A2AT_SAMPLE_TRACE_SOURCE=both but the SDK OTel provider is not configured "
+        "(provider_owner=%s, reason=%s); the run has no SDK protocol spans",
+        owner,
+        reason or "unknown",
     )
 
 
@@ -165,14 +185,64 @@ def flush_sdk_trace_provider(
     timeout_seconds: float = 5.0,
     provider: Any | None = None,
 ) -> None:
-    """Best-effort flush of the batched SDK span exporter (the SDK exposes no flush API)."""
+    """Flush the SDK-installed providers (or ``provider`` when one is passed).
+
+    ``provider`` is kept for tests and for callers that own a provider; the production path
+    uses the SDK's own ``flush()``, which never touches a user-installed provider.
+    """
     try:
         if provider is None:
-            from opentelemetry import trace as otel_trace
+            from a2a_t.observability import flush
 
-            provider = otel_trace.get_tracer_provider()
+            flush(timeout_seconds=int(timeout_seconds))
+            return
         force_flush = getattr(provider, "force_flush", None)
         if callable(force_flush):
             force_flush(int(timeout_seconds * 1000))
     except Exception:  # noqa: BLE001 - flushing must never break shutdown
         _LOGGER.debug("SDK trace flush failed", exc_info=True)
+
+
+def push_linker(config: Any) -> Callable[[str, str, str], AbstractContextManager[Any]]:
+    """Return the webhook LINK factory for this process (no-op outside ``both``).
+
+    The returned callable receives ``(traceparent, task_id, context_id)`` and produces a
+    context manager around one arriving push. In ``local`` mode it is a null context: the
+    receiver never imports the SDK.
+    """
+    if not sdk_trace_enabled(config):
+
+        def _noop(traceparent: str, task_id: str, context_id: str) -> AbstractContextManager[Any]:
+            del traceparent, task_id, context_id
+            return nullcontext()
+
+        return _noop
+    return _push_link_span
+
+
+def _push_link_span(traceparent: str, task_id: str, context_id: str) -> AbstractContextManager[Any]:
+    """LINK one arriving push to the send trace; never raises, no-op on bad input."""
+    if not traceparent:
+        return nullcontext()
+    try:
+        from a2a_t.observability import A2ATSpan, span_context_from_traceparent
+
+        if span_context_from_traceparent(traceparent) is None:
+            return nullcontext()
+    except Exception:  # noqa: BLE001 - tracing must not break the callback
+        return nullcontext()
+    attributes: dict[str, str] = {}
+    if task_id:
+        attributes["a2at.task.id"] = task_id
+    if context_id:
+        attributes["a2at.context.id"] = context_id
+    try:
+        return A2ATSpan(
+            "pushNotification.received",
+            kind="CONSUMER",
+            attributes=attributes or None,
+            link_traceparents=(traceparent,),
+        )
+    except Exception:  # noqa: BLE001 - tracing must not break the callback
+        _LOGGER.debug("push LINK span creation failed", exc_info=True)
+        return nullcontext()
