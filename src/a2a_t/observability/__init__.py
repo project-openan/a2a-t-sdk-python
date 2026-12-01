@@ -35,12 +35,16 @@ from a2a_t.observability.attributes import (
     ATTR_TASK_TYPE,
 )
 from a2a_t.observability.client.factory import register_client_factory
+from a2a_t.observability.client_call import A2ATClientCall, a2at_client_call
 from a2a_t.observability.config import A2ATObservabilityConfig
 from a2a_t.observability.current_span import A2ATCurrentSpan, current_span
 from a2a_t.observability.propagation import (
     TRACEPARENT_HEADER,
+    context_from_traceparent,
     extract_trace_context,
     inject_traceparent,
+    span_context_from_traceparent,
+    traceparent_from_span_context,
 )
 from a2a_t.observability.sdk_trace import trace_facade
 from a2a_t.observability.server.handler_decorator import A2ATRequestHandlerDecorator
@@ -65,6 +69,13 @@ __all__ = [
     "inject_traceparent",
     "extract_trace_context",
     "TRACEPARENT_HEADER",
+    # W3C traceparent interop (batch-1)
+    "span_context_from_traceparent",
+    "traceparent_from_span_context",
+    "context_from_traceparent",
+    # Transport-agnostic client call (batch-1)
+    "a2at_client_call",
+    "A2ATClientCall",
     # Configuration
     "A2ATObservabilityConfig",
     # A2A-T span attribute constants (17, spec §4/§5.1)

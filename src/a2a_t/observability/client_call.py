@@ -25,6 +25,7 @@ from a2a_t.observability.config import A2ATObservabilityConfig
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, MutableMapping
+    from contextlib import AbstractContextManager
 
 logger = logging.getLogger("a2at.observability")
 
@@ -48,7 +49,7 @@ def a2at_client_call(
     protocol: str | None = None,
     attributes: Mapping[str, Any] | None = None,
     config: A2ATObservabilityConfig | None = None,
-) -> Any:
+) -> AbstractContextManager[A2ATClientCall]:
     """Context manager yielding A2ATClientCall(span, headers)（spec §3.1 契约）.
 
     parent 次序：headers 已有 traceparent → 当前 Context → 新根。
