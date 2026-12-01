@@ -148,7 +148,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         ),
         "baseline_pure_not_working": (
             "Modify 基线任务的纯 A2A 外层 Task 未停留在 WORKING 或下游绑定未建立"
-            "（当前 {state}）；外层 WORKING 只代表 OSS Agent 已受理，"
+            "（当前 {state}）；外层 WORKING 只代表下游服务端已受理，"
             "下游 Create 仍可能失败（例如 Running task limit）。纯 A2A 只能续传真实存在且非终态的 "
             "Task，请清空 NMS 任务池后重试。"
         ),
@@ -505,7 +505,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "baseline_pure_not_working": (
             "The pure-A2A outer Task of the Modify baseline did not stay at WORKING, or the "
             "downstream binding was not created (currently {state}); an outer WORKING only means "
-            "the OSS Agent accepted it, and the downstream Create can still fail (for example "
+            "the downstream server accepted it, and the downstream Create can still fail (for example "
             "Running task limit). Pure A2A can only continue a real, non-terminal Task; clear "
             "the NMS task pool and retry."
         ),

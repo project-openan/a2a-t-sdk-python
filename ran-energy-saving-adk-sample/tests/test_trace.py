@@ -271,7 +271,7 @@ def test_record_span_copies_the_active_otel_context() -> None:
 
 
 def test_record_span_without_a_langfuse_trace_uses_the_run_trace_id() -> None:
-    """The envelope always names its trace: the UI/OSS process has no OTel context of its own."""
+    """The envelope always names its trace: the UI process has no OTel context of its own."""
     from shared.trace_propagation import propagated_trace
 
     captured: list[dict[str, object]] = []

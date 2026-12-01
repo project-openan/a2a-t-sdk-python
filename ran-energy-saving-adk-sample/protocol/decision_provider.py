@@ -54,7 +54,7 @@ _LOGGER = logging.getLogger("ran_energy_saving.decision_provider")
 #: Sentinel distinguishing "this task never set a value" from an explicit ``None``.
 _UNSET: Final[object] = object()
 
-#: Per-task prompt inputs of the shared decision provider. The OSS Agent serves concurrent inbound
+#: Per-task prompt inputs of the shared decision provider. The inbound gateway serves concurrent
 #: requests with one provider instance, and ``set_user_request`` used to be plain instance state, so
 #: one request could overwrite the prompt of another. Context variables give every asyncio task its
 #: own value; the instance attributes remain the fallback for callers that set them once.

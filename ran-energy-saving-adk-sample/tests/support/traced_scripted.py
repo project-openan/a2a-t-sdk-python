@@ -1,4 +1,4 @@
-"""Traced wrapper of the deterministic scripted SDK provider (offline mode only)."""
+"""Traced wrapper of the deterministic scripted SDK provider (tests only)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ TRACED_SCRIPTED_PROVIDER = "scripted_traced"
 
 
 class TracedScriptedClient(TracedStructuredMixin, ScriptedLLMClient):
-    """Offline ``ScriptedLLMClient`` that captures the canned response it served."""
+    """Deterministic ``ScriptedLLMClient`` that captures the canned response it served."""
 
     _provider_label = TRACED_SCRIPTED_PROVIDER
 

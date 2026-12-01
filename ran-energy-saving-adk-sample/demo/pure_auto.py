@@ -1,6 +1,6 @@
 """Automatic answer of a direct standard-A2A (pure) negotiation.
 
-The direct hop has no OSS Agent in front of it: the client talks to the vendor NMS itself, and the
+The direct hop has no forwarding agent in front of it: the client talks to the vendor NMS itself, and the
 vendor negotiates in prose. The answer is built in two tiers:
 
 1. a deterministic plan (:mod:`demo.pure_concession`) when the terse question has a value the

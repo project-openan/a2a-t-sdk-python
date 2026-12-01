@@ -42,9 +42,9 @@ def read_client_run_summaries(
 ) -> builtins.list[dict[str, object]]:
     """Return UI rows for the newest client runs (never creates the database).
 
-    The optional filters support the internal run console. ``query`` matches the request, run id
-    and conversation id as a case-insensitive substring; every other filter is an exact match,
-    including ``trace_id`` (the vendor-facing id used by the observe page).
+    The optional filters support the internal run history views. ``query`` matches the request, run
+    id and conversation id as a case-insensitive substring; every other filter is an exact match,
+    including ``trace_id`` (the vendor-facing id).
     """
     connection = _readonly_connection(path)
     if connection is None:

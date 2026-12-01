@@ -1,8 +1,9 @@
 """Read the redacted wire logs of one run.
 
-``wire.jsonl`` holds the engineer-client hop; the OSS Agent writes its own ``wire-oss.jsonl`` so
-two processes never append to one file. Both are merged here in event order. The records are
-already redacted by the writer, so no second scrub is applied.
+``wire.jsonl`` holds the engineer-client hop; a legacy forwarding process wrote its own
+``wire-oss.jsonl`` so two processes never append to one file. Both are merged here in event order
+for runs recorded under that topology. The records are already redacted by the writer, so no second
+scrub is applied.
 """
 
 from __future__ import annotations

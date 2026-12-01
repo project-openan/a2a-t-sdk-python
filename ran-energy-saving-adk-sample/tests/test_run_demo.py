@@ -86,7 +86,7 @@ def test_write_run_env_keeps_nms_discovery_for_pure_nms(monkeypatch: pytest.Monk
     """pure + NMS must keep nms discovery; the direct URL stays the local RAN fallback.
 
     The UI pins ``A2AT_SAMPLE_DIRECT_SERVER_URL`` to the vendor endpoint for a direct hop, so the
-    value written here must not silently point at the OSS port.
+    value written here must not silently point at the UI callback port.
     """
     monkeypatch.setattr(run_demo, "RUN_DIR", tmp_path)
     env_path = run_demo._write_run_env(
@@ -885,10 +885,10 @@ def _both_nms_source(*extra: str, oss_port: int = 9001) -> list[str]:
     ]
 
 
-def test_pure_hop_nms_skips_the_oss_and_points_the_ui_at_the_nms(
+def test_pure_hop_nms_points_the_ui_at_the_nms(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A direct standard-A2A hop calls the vendor itself; no OSS Agent process is needed."""
+    """A direct standard-A2A hop calls the vendor itself; no forwarding process is needed."""
 
     def configure(mp: pytest.MonkeyPatch) -> None:
         direct = _resolved_config()
@@ -915,7 +915,7 @@ def test_pure_hop_nms_skips_the_oss_and_points_the_ui_at_the_nms(
 def test_both_nms_defaults_to_the_direct_hop_without_the_oss_callback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The deployment default is the NMS hop: no OSS process, no OSS callback requirement."""
+    """The deployment default is the NMS hop: no forwarding process, no extra callback requirement."""
 
     def configure(mp: pytest.MonkeyPatch) -> None:
         direct = _resolved_config()

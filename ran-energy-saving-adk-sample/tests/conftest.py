@@ -1,7 +1,7 @@
 """Pytest bootstrap for the RAN energy-saving ADK sample.
 
-The sample root is added to ``sys.path`` so ``shared``, ``agents``, ``registry``, and ``protocol``
-import as top-level packages without an installation step.
+The sample root is added to ``sys.path`` so ``shared``, ``demo``, ``eval``, and ``protocol`` import
+as top-level packages without an installation step.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def _clear_sample_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 #: Modules of the heavyweight tier: every test in them owns a real server, a subprocess (import
 #: manifests, ``node --check``, the export CLI) or a real socket. ``-m "not slow"`` is the fast
-#: unit/offline tier; the default run stays the full acceptance gate.
+#: unit tier; the default run stays the full acceptance gate.
 _SLOW_MODULES: frozenset[str] = frozenset(
     {
         "test_client_runtime",

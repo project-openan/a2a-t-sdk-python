@@ -340,7 +340,7 @@ def test_current_parent_span_id_normalizes_the_bound_parent() -> None:
 
 
 async def test_the_decision_mode_travels_on_its_own_header() -> None:
-    """The OSS Agent must know whether the run that opened the Task has an operator."""
+    """The forwarding peer must know whether the run that opened the Task has an operator."""
     request = httpx.Request("POST", "http://agent.test/a2a/json/message:send")
     with propagated_trace(run_id="run-1", decision_mode="confirm"):
         await inject_outgoing(request)

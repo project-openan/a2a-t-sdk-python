@@ -171,7 +171,7 @@ class DemoIntentProcessor:
 
 
 def build_demo_intent_processor(config: SampleConfig) -> IntentProcessor:
-    """Build the intent processor of one demo run, or of the OSS Agent."""
+    """Build the intent processor of one demo run."""
     model = build_traced_adk_model(config)
     return DemoIntentProcessor(
         language=config.language,

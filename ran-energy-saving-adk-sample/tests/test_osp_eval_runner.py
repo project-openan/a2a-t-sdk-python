@@ -1,4 +1,4 @@
-"""Tests of the offline OSP evaluation runner."""
+"""Tests of the OSP evaluation runner."""
 
 from __future__ import annotations
 
