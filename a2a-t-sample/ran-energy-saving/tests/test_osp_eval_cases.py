@@ -44,7 +44,8 @@ TASK_T_SECTIONS = (
 )
 
 FILENAME_PATTERN = re.compile(
-    r"^(?P<id>\d{2,3})-(?P<name>.+)-\[(?P<validate>拦截|不拦截\+术语|不拦截|未填写)\]-"
+    r"^(?P<id>\d{2,3})-(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)-"
+    r"\[(?P<validate>blocked|pass-with-terminology|pass)\]-"
     r"\[(?P<operation>Create|Modify)\]\.yaml$"
 )
 
@@ -56,30 +57,28 @@ A2A_NO_NEGOTIATION_IDS = frozenset({45, 46, 47, 48, 49, 53, 54, 55, 56, 57, 69})
 
 DIMENSIONS = frozenset(
     {
-        "D1 意图完备且清晰",
-        "D2 专业术语/行业黑话",
-        "D3 意图模糊",
-        "D4 意图不完备",
-        "D5 意图存在噪声",
-        "D6 意图存在值越界",
-        "D7 混合",
+        "D1 Intent complete and clear",
+        "D2 Professional terminology and jargon",
+        "D3 Intent ambiguous",
+        "D4 Intent incomplete",
+        "D5 Intent contains noise",
+        "D6 Intent value out of range",
+        "D7 Mixed",
     }
 )
 
-SOURCE_FILE = "OSP-Unified Evaluation Set_v.01_拆分_A2ATestRegion.xlsx"
-
 VALIDATE_LABELS: dict[str | None, str] = {
-    "blocked": "拦截",
-    "pass": "不拦截",
-    "pass_with_terminology": "不拦截，携带术语上下文信息",
-    None: "未填写",
+    "blocked": "Blocked",
+    "pass": "Not blocked",
+    "pass_with_terminology": "Not blocked, terminology context carried",
+    None: "Unfilled",
 }
 
 FILENAME_VALIDATE_LABELS: dict[str | None, str] = {
-    "blocked": "拦截",
-    "pass": "不拦截",
-    "pass_with_terminology": "不拦截+术语",
-    None: "未填写",
+    "blocked": "blocked",
+    "pass": "pass",
+    "pass_with_terminology": "pass-with-terminology",
+    None: "unfilled",
 }
 
 
@@ -234,10 +233,10 @@ def test_top_level_contract(cases: dict[int, dict[str, Any]]) -> None:
         assert document["id"] == case_id
         assert document["dimension"] in DIMENSIONS, case_id
         assert document["user_input"].strip()
-        assert document["source"]["file"] == SOURCE_FILE
-        assert document["source"]["sheet"] == "A2A-T_原始数据"
-        row = document["source"]["row"]
-        assert isinstance(row, int) and row >= 2
+        name = document["name"]
+        assert isinstance(name, dict) and set(name) == {"zh", "en"}, case_id
+        assert name["zh"].strip() and name["en"].strip(), case_id
+        assert not re.search(r"[一-鿿]", name["en"]), case_id
         runner = document["runner"]
         assert runner["scenario"] == "night"
         assert runner["language"] == "en-US"

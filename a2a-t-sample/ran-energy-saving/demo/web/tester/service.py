@@ -60,6 +60,7 @@ from eval.osp.runner import (
     STAGE_RECORDED,
     CaseOutcome,
     build_client_with_env,
+    case_name,
     run_case,
 )
 from eval.osp.runner import (
@@ -654,7 +655,7 @@ class EvalBatchManager:
                     items.append(
                         CaseItem(
                             case_id=case_id,
-                            name=str(case["name"]),
+                            name=case_name(case.get("name"), self._language),
                             protocol=protocol,
                             round_index=round_index,
                         )
@@ -1458,6 +1459,7 @@ class EvalBatchManager:
             stop_after,
             model_mode,
             concurrent=concurrent,
+            language=messages.language,
         )
         negotiation_expected = _negotiation_expected(judge, PROTOCOL_A2A_T)
         results: dict[str, StageResult] = {}
@@ -2532,7 +2534,7 @@ class EvalBatchManager:
         # replacement request is allowed to pass the gate, but the original must be blocked.
         original = self._catalog.get(item.case_id)
         item.refs = {
-            "caseName": str(case.get("name") or ""),
+            "caseName": case_name(case.get("name"), self._language),
             "operation": str(case.get("operation") or ""),
             "designer": str(case.get("designer") or ""),
             "qaId": f"TC{item.case_id:08d}",
@@ -3057,18 +3059,22 @@ class EvalBatchManager:
         model_mode: str | None,
         *,
         concurrent: bool,
+        language: str = LANGUAGE_ZH,
     ) -> CaseOutcome:
         """Run the SDK stages on a client that is not borrowed by another thread.
 
         The sequential path and any injected client keep the historical single client behind
         ``_sdk_lock``. The concurrent path checks a client out of the per-mode pool, so no two
-        runner threads ever share one ``A2ATClient``.
+        runner threads ever share one ``A2ATClient``. ``language`` resolves the case's bilingual
+        name in the batch's display language.
         """
         runner = run_case
         if not concurrent or self._prompt_client is not None:
             async with self._sdk_lock:
                 client = await self._ensure_prompt_client(model_mode)
-                return await asyncio.to_thread(runner, case, client, stop_after=stop_after)
+                return await asyncio.to_thread(
+                    runner, case, client, stop_after=stop_after, language=language
+                )
         await self._sdk_slots.acquire()
         self._sdk_inflight += 1
         try:
@@ -3080,7 +3086,9 @@ class EvalBatchManager:
         # ``to_thread`` cannot stop its thread. A task plus ``shield`` lets the item unwind on
         # cancellation while the worker finishes, and keeps the slot held until it really does.
         task = asyncio.create_task(
-            asyncio.to_thread(runner, case, client, stop_after=stop_after),
+            asyncio.to_thread(
+                runner, case, client, stop_after=stop_after, language=language
+            ),
             name="tester-sdk-stage",
         )
 

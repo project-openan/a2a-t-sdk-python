@@ -14,7 +14,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from eval.osp.runner import DEFAULT_CASES_DIR, load_cases
+from shared.run_constants import LANGUAGE_ZH
+
+from eval.osp.runner import DEFAULT_CASES_DIR, case_name, load_cases
 
 PROTOCOL_A2A_T: Final[str] = "a2a-t"
 PROTOCOL_A2A: Final[str] = "a2a"
@@ -103,8 +105,12 @@ class CaseCatalog:
     one, so a malformed file never empties the console.
     """
 
-    def __init__(self, cases_dir: Path = DEFAULT_CASES_DIR) -> None:
+    def __init__(
+        self, cases_dir: Path = DEFAULT_CASES_DIR, *, language: str = LANGUAGE_ZH
+    ) -> None:
         self._cases_dir = Path(cases_dir)
+        #: The process language the rows render in; a bilingual case ``name`` resolves here.
+        self._language = language
         self._reload_lock = threading.Lock()
         self._snapshot = self._build_snapshot()
 
@@ -164,15 +170,14 @@ class CaseCatalog:
             version=_version(signature),
         )
 
-    @staticmethod
-    def _summarize(document: dict[str, Any]) -> CaseSummary:
+    def _summarize(self, document: dict[str, Any]) -> CaseSummary:
         protocols = document["expect"]["protocols"]
         a2at = protocols["a2a-t"]
         a2a = protocols["a2a"]
         path = document.get("_path")
         return CaseSummary(
             id=int(document["id"]),
-            name=str(document["name"]),
+            name=case_name(document.get("name"), self._language),
             dimension=str(document.get("dimension") or ""),
             operation=str(document.get("operation") or ""),
             tags=tuple(str(tag) for tag in document.get("tags") or ()),
