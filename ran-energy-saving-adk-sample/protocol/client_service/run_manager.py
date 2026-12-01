@@ -1336,17 +1336,6 @@ class RunManager:
         """Return how long a finished run waits for the last server trace spans."""
         return self._metrics_grace_seconds
 
-    def metrics_for(self, run_id: str) -> dict[str, object] | None:
-        """Return the live metrics of one run, ``None`` for an unknown run.
-
-        A live run is the authority: the Web UI may ask for its metrics before the delayed
-        persistence task has written them, and the in-memory spans are complete for that process.
-        """
-        run = self._runs.get(run_id)
-        if run is None:
-            return None
-        return self._build_metrics(run)
-
     def _schedule_langfuse_url(self, run: RunState) -> None:
         """Resolve the Langfuse trace URL off the run path and publish it to the page."""
         if run.langfuse_exporter is None or run.langfuse.get("url"):

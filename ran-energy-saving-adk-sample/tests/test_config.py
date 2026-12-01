@@ -17,9 +17,7 @@ from shared.config import (
     CLIENT_DB_ENV_KEY,
     CLIENT_MEMORY_TURNS_ENV_KEY,
     CLIENT_MIN_THROUGHPUT_ENV_KEY,
-    DECISION_RECOMMENDATION_TIMEOUT_ENV_KEY,
     DEFAULT_ADK_SESSION_RETENTION_DAYS,
-    DEFAULT_DECISION_RECOMMENDATION_TIMEOUT_SECONDS,
     DEFAULT_HTTP_TIMEOUT_SECONDS,
     DEFAULT_LLM_MAX_ATTEMPTS,
     DEFAULT_LLM_TIMEOUT_SECONDS,
@@ -67,12 +65,10 @@ from shared.config import (
     PLANNER_MODEL_ENV_KEY,
     PLANNER_TIMEOUT_ENV_KEY,
     PROTOCOL_MODE_ENV_KEY,
-    PURE_FOLLOWUP_ENV_KEY,
     PURE_HOP_DIRECT,
     PURE_HOP_ENV_KEY,
     PURE_HOP_NMS,
     PURE_MESSAGE_MODE_ENV_KEY,
-    RUN_DIR_ENV_KEY,
     RUNS_DIR_ENV_KEY,
     SERVER_AUTH_TOKEN_ENV_KEY,
     TASK_DB_ENV_KEY,
@@ -143,7 +139,6 @@ _ENV_KEYS = (
     LANGFUSE_SECRET_KEY_ENV_KEY,
     LANGFUSE_UI_BASE_URL_ENV_KEY,
     RUNS_DIR_ENV_KEY,
-    PURE_FOLLOWUP_ENV_KEY,
     PURE_MESSAGE_MODE_ENV_KEY,
     "A2AT_OSP_JUDGE_MODEL",
     "A2AT_OSP_JUDGE_API_BASE",
@@ -336,11 +331,6 @@ def test_missing_env_file_uses_offline_defaults(tmp_path: Path) -> None:
         == DEFAULT_MANUAL_DECISION_TIMEOUT_SECONDS
         == 300.0
     )
-    assert (
-        config.decision_recommendation_timeout_seconds
-        == DEFAULT_DECISION_RECOMMENDATION_TIMEOUT_SECONDS
-        == 120.0
-    )
     assert config.webhook_idle_timeout == DEFAULT_WEBHOOK_IDLE_TIMEOUT == 300
     assert DEFAULT_WEBHOOK_IDLE_TIMEOUT == int(DEFAULT_HTTP_TIMEOUT_SECONDS)
     assert config.adk_session_retention_days == DEFAULT_ADK_SESSION_RETENTION_DAYS == 7
@@ -378,42 +368,14 @@ def test_timeout_budgets_reject_non_positive_values(tmp_path: Path, key: str, va
 
 def test_decision_budgets_are_read_from_the_env_file(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text(
-        "\n".join(
-            [
-                f"{MANUAL_DECISION_TIMEOUT_ENV_KEY}=45",
-                f"{DECISION_RECOMMENDATION_TIMEOUT_ENV_KEY}=20",
-            ]
-        ),
-        encoding="utf-8",
-    )
+    env_file.write_text(f"{MANUAL_DECISION_TIMEOUT_ENV_KEY}=45\n", encoding="utf-8")
 
     config = load_config(env_path=env_file)
 
     assert config.manual_decision_timeout_seconds == 45.0
-    assert config.decision_recommendation_timeout_seconds == 20.0
 
 
-def test_the_recommendation_budget_must_be_shorter_than_the_manual_window(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "\n".join(
-            [
-                f"{MANUAL_DECISION_TIMEOUT_ENV_KEY}=30",
-                f"{DECISION_RECOMMENDATION_TIMEOUT_ENV_KEY}=30",
-            ]
-        ),
-        encoding="utf-8",
-    )
-
-    with pytest.raises(ValueError, match=DECISION_RECOMMENDATION_TIMEOUT_ENV_KEY):
-        load_config(env_path=env_file)
-
-
-@pytest.mark.parametrize(
-    "key",
-    [MANUAL_DECISION_TIMEOUT_ENV_KEY, DECISION_RECOMMENDATION_TIMEOUT_ENV_KEY],
-)
+@pytest.mark.parametrize("key", [MANUAL_DECISION_TIMEOUT_ENV_KEY])
 @pytest.mark.parametrize("value", ["not-a-number", "0", "-1", "nan", "inf"])
 def test_decision_budgets_reject_non_positive_values(
     tmp_path: Path,
@@ -957,47 +919,6 @@ def test_runs_dir_accepts_an_absolute_value(tmp_path: Path) -> None:
     assert Path(load_config(env_path=env_file).runs_dir) == target
 
 
-def test_run_dir_is_empty_by_default(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text("", encoding="utf-8")
-
-    assert load_config(env_path=env_file).run_dir == ""
-
-
-def test_run_dir_resolves_a_relative_value_against_the_sample_root(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(f"{RUN_DIR_ENV_KEY}=launcher-state\n", encoding="utf-8")
-
-    resolved = Path(load_config(env_path=env_file).run_dir)
-
-    assert resolved.is_absolute()
-    assert resolved.name == "launcher-state"
-
-
-def test_run_dir_accepts_an_absolute_value(tmp_path: Path) -> None:
-    target = tmp_path / "launcher-state"
-    env_file = tmp_path / ".env"
-    env_file.write_text(f"{RUN_DIR_ENV_KEY}={target}\n", encoding="utf-8")
-
-    assert Path(load_config(env_path=env_file).run_dir) == target
-
-
-def test_pure_followup_defaults_to_both_and_accepts_the_three_modes(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text("", encoding="utf-8")
-    assert load_config(env_path=env_file).pure_followup == "both"
-
-    for value in ("both", "task", "context"):
-        env_file.write_text(f"{PURE_FOLLOWUP_ENV_KEY}={value}\n", encoding="utf-8")
-        assert load_config(env_path=env_file).pure_followup == value
-
-
-def test_pure_followup_rejects_an_unknown_mode(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(f"{PURE_FOLLOWUP_ENV_KEY}=guessed\n", encoding="utf-8")
-
-    with pytest.raises(ValueError, match=PURE_FOLLOWUP_ENV_KEY):
-        load_config(env_path=env_file)
 
 
 def test_pure_hop_defaults_to_the_direct_ran_hop(tmp_path: Path) -> None:

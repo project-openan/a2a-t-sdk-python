@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final, Protocol
 
@@ -49,14 +48,6 @@ STAGE_PASSED: Final[str] = "passed"
 STAGE_FAILED: Final[str] = "failed"
 STAGE_RECORDED: Final[str] = "recorded"
 STAGE_ERROR: Final[str] = "error"
-
-#: Report bucket of each stage status, used by :func:`build_report` for the per-stage summary.
-_STAGE_BUCKET: Final[dict[str, str]] = {
-    STAGE_PASSED: "passed",
-    STAGE_FAILED: "failed",
-    STAGE_RECORDED: "recorded",
-    STAGE_ERROR: "error",
-}
 
 #: The case directory shipped next to this module.
 DEFAULT_CASES_DIR: Final[Path] = Path(__file__).resolve().parent / "cases"
@@ -163,18 +154,6 @@ def load_cases(cases_dir: Path = DEFAULT_CASES_DIR) -> list[dict[str, Any]]:
         cases.append(document)
     cases.sort(key=lambda item: item["id"])
     return cases
-
-
-def select_cases(cases: Sequence[dict[str, Any]], ids: Sequence[int]) -> list[dict[str, Any]]:
-    """Return the selected cases; an empty id list means every case."""
-    if not ids:
-        return list(cases)
-    wanted = set(ids)
-    selected = [case for case in cases if case["id"] in wanted]
-    missing = sorted(wanted - {case["id"] for case in selected})
-    if missing:
-        raise ValueError(f"unknown case ids: {missing}")
-    return selected
 
 
 def run_case(
@@ -525,10 +504,6 @@ def _assert_flag(case: Mapping[str, Any], *path: str) -> bool:
     return True if value is None else bool(value)
 
 
-def _append_note(note: str, extra: str) -> str:
-    return f"{note}; {extra}" if note else extra
-
-
 def build_client_with_env(env_path: Path | None = None) -> tuple[EvalPromptClient, Path]:
     """Build the client and return the temporary SDK env directory it was built from.
 
@@ -543,71 +518,3 @@ def build_client_with_env(env_path: Path | None = None) -> tuple[EvalPromptClien
     return A2ATClient(env_path=sdk_env.path, logger=None), sdk_env.directory
 
 
-def build_report(
-    outcomes: Sequence[CaseOutcome],
-    *,
-    stop_after: str,
-    started_at: str,
-) -> dict[str, object]:
-    """Build the JSON report of one run."""
-    counts = {
-        "total": len(outcomes),
-        "passed": sum(1 for outcome in outcomes if outcome.passed),
-        "failed": sum(1 for outcome in outcomes if not outcome.passed and outcome.error is None),
-        "error": sum(1 for outcome in outcomes if outcome.error is not None),
-    }
-    recorded = sum(
-        1
-        for outcome in outcomes
-        for stage in (*outcome.stages, *(outcome.interception or ()))
-        if stage.status == STAGE_RECORDED
-    )
-    counts["recordedStages"] = recorded
-    counts["stageErrors"] = sum(
-        1
-        for outcome in outcomes
-        for stage in (*outcome.stages, *(outcome.interception or ()))
-        if stage.status == STAGE_ERROR
-    )
-    stage_counts: dict[str, dict[str, int]] = {}
-    for outcome in outcomes:
-        for stage in (*outcome.stages, *(outcome.interception or ())):
-            bucket = stage_counts.setdefault(
-                stage.stage, {"passed": 0, "failed": 0, "recorded": 0, "error": 0}
-            )
-            bucket[_STAGE_BUCKET[stage.status]] += 1
-    counts["stages"] = stage_counts
-    return {
-        "schema": "osp-eval-run/v1",
-        "startedAt": started_at,
-        "finishedAt": _now_iso(),
-        "stopAfter": stop_after,
-        "cases": [outcome.to_dict() for outcome in outcomes],
-        "summary": counts,
-    }
-
-
-def _now_iso() -> str:
-    """Return the current UTC time in ISO 8601 form."""
-    return datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def _print_outcome(outcome: CaseOutcome, *, verbose: bool) -> None:
-    label = "PASS" if outcome.passed else "FAIL"
-    stage_text = " ".join(f"{stage.stage}={stage.status}" for stage in outcome.stages)
-    if outcome.interception is not None:
-        intercepted = " ".join(
-            f"{stage.stage}={stage.status}" for stage in outcome.interception
-        )
-        stage_text = f"{stage_text}  [interception: {intercepted}]"
-    display_name = " ".join(outcome.name.split())
-    print(f"[{outcome.case_id:>3}] {label}  {stage_text}  {display_name}")
-    if outcome.error:
-        print(f"      error: {outcome.error}")
-    if not verbose:
-        return
-    for stage in (*outcome.stages, *(outcome.interception or ())):
-        if stage.message:
-            print(f"      {stage.stage}: {stage.message}")
-        for diff in stage.diffs:
-            print(f"      {diff.path}: expected={diff.expected!r} actual={diff.actual!r}")

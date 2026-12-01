@@ -163,39 +163,6 @@ _RATE_TOKEN: Final[re.Pattern[str]] = re.compile(
     r"\d+(?:\.\d+)?\s*(?:Mbps|Mbit/s|Mbit\b|Mb/s)", re.IGNORECASE
 )
 
-#: One rate value, capturing the number so answers can be compared numerically. The OSP corpus
-#: writes rates as ``Mbit/s`` as often as ``Mbps``; a spelling the rule cannot see is a rate it
-#: cannot protect.
-_RATE_VALUE: Final[re.Pattern[str]] = re.compile(
-    r"([0-9]+(?:\.[0-9]+)?)\s*(?:Mbps|Mbit/s|Mbit\b|Mb/s)",
-    re.IGNORECASE,
-)
-
-
-def _rate_values(text: str) -> set[float]:
-    """Return every throughput value stated in one text, compared by number."""
-    return {float(match.group(1)) for match in _RATE_VALUE.finditer(text)}
-
-
-def repeats_already_sent(answer: str | None, sent_texts: Iterable[str]) -> bool:
-    """Return whether one automatic answer only restates rates this run already sent.
-
-    The vendor asks because the value it received was insufficient or rejected. Sending the same
-    rate again cannot answer it and, on a real NMS, walks straight into a repeated
-    ``TASK_STREAM_CONFLICT``. Only rates are compared: an answer may legitimately restate the
-    outage window, and a time-only sentence is never treated as a repeat.
-    """
-    if not isinstance(answer, str) or not answer.strip():
-        return False
-    answer_rates = _rate_values(answer)
-    if not answer_rates:
-        return False
-    sent_rates: set[float] = set()
-    for text in sent_texts:
-        sent_rates |= _rate_values(text)
-    return answer_rates <= sent_rates
-
-
 def _compact(value: object) -> str:
     """Return the separator-free comparison form of one value."""
     text = unicodedata.normalize("NFKC", str(value)).casefold()
@@ -315,7 +282,6 @@ def missing_item_labels(content: str) -> tuple[str, ...]:
 __all__ = [
     "asks_for_confirmation",
     "missing_item_labels",
-    "repeats_already_sent",
     "requires_operator_decision",
     "ungrounded_answer_fields",
 ]

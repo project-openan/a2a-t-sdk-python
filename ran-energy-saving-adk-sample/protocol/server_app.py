@@ -451,30 +451,6 @@ def build_server_runtime(
     )
 
 
-def build_server_app(
-    *,
-    agent_factory: ServerAgentFactory,
-    policy: Callable[[NegotiationState], PolicyDecision] | None = None,
-    precheck: TaskTPrecheck | None = None,
-    config: SampleConfig | None = None,
-    env_path: Path | None = None,
-    logger: logging.Logger | None = None,
-    protocol_mode: str = PROTOCOL_A2A_T,
-    pure_policy: PureTargetPolicy | None = None,
-) -> Starlette:
-    """Build only the Starlette app (see :func:`build_server_runtime` for the full runtime)."""
-    return build_server_runtime(
-        agent_factory=agent_factory,
-        policy=policy,
-        precheck=precheck,
-        config=config,
-        env_path=env_path,
-        logger=logger,
-        protocol_mode=protocol_mode,
-        pure_policy=pure_policy,
-    ).app
-
-
 def main() -> None:
     """Entry point: assemble the runtime and start uvicorn."""
     configure_logging()

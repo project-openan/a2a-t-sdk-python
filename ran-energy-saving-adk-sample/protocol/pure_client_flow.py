@@ -152,58 +152,6 @@ async def run_pure_client_flow(
     )
 
 
-async def continue_pure_client_flow(
-    *,
-    transport: ClientTransport,
-    text: str,
-    task_id: str | None,
-    context_id: str | None,
-    answer: Callable[[dict[str, object]], str | Awaitable[str]] | None = None,
-    on_answer: Callable[[dict[str, object], str], Awaitable[None]] | None = None,
-    max_rounds: int = 3,
-    call_timeout_seconds: float = DEFAULT_HTTP_TIMEOUT_SECONDS,
-    event_sink: Callable[[dict[str, object]], None] | None = None,
-    trace_sink: Callable[[dict[str, object]], None] | None = None,
-    followup: str = PURE_FOLLOWUP_BOTH,
-    plain_questions: bool = False,
-    message_ends_flow: bool = True,
-) -> ClientFlowResult:
-    """Answer a question the downstream asked after the original request phase ended.
-
-    The OSS Agent relays a downstream text question to its caller, then resumes the same
-    downstream context with the operator's answer. This function owns that second phase; it
-    shares the negotiation loop with :func:`run_pure_client_flow`.
-    """
-    transport_emits_events = _attach_event_sink(transport, event_sink)
-    result = ClientFlowResult()
-    request = _follow_up_request(
-        text,
-        task_id=task_id,
-        context_id=context_id,
-        followup=followup,
-    )
-    _emit_message_sent(request, text, trace_sink)
-    batch = await transport.send(request, _call_context(call_timeout_seconds))
-    _collect(result, batch, event_sink, transport_emits_events)
-    return await _drive_negotiation(
-        transport=transport,
-        result=result,
-        batch=batch,
-        answer=answer,
-        on_answer=on_answer,
-        max_rounds=max_rounds,
-        call_timeout_seconds=call_timeout_seconds,
-        event_sink=event_sink,
-        trace_sink=trace_sink,
-        followup=followup,
-        plain_questions=plain_questions,
-        transport_emits_events=transport_emits_events,
-        default_task_id=task_id,
-        default_context_id=context_id,
-        message_ends_flow=message_ends_flow,
-    )
-
-
 def _attach_event_sink(
     transport: ClientTransport,
     event_sink: Callable[[dict[str, object]], None] | None,
@@ -672,7 +620,6 @@ def _text(value: object) -> str | None:
 __all__ = [
     "DEFAULT_PURE_LABEL",
     "build_follow_up_request",
-    "continue_pure_client_flow",
     "is_empty_vendor_question",
     "is_plain_question",
     "pure_metadata",

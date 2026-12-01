@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from eval.osp.principles import NegotiationPrinciples, available_versions, load_principles
+from eval.osp.principles import NegotiationPrinciples, load_principles
 
 OSP_DIR = Path(__file__).resolve().parents[1] / "eval" / "osp"
 PRINCIPLES_PATH = OSP_DIR / "negotiation-principles.yaml"
@@ -35,7 +35,7 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version in available_versions()
+    assert principles.version == "2026-11-24.4"
 
 
 def test_a_requested_version_must_match_the_file(tmp_path: Path) -> None:
