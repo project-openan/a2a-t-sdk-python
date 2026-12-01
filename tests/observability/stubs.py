@@ -120,8 +120,9 @@ class FakeEventQueue:
 
 
 class FakeServerCallContext:
-    def __init__(self, headers: dict[str, str] | None = None) -> None:
-        self.state: dict[str, Any] = {"headers": dict(headers or {})}
+    def __init__(self, headers: dict[str, str] | None = None, state: dict[str, Any] | None = None) -> None:
+        self.state: dict[str, Any] = dict(state or {})
+        self.state.setdefault("headers", dict(headers or {}))
         self.requested_extensions: set[str] = set()
         self.tenant = ""
 

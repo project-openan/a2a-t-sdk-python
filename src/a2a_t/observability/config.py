@@ -10,7 +10,11 @@ unset fields are resolved from env in ``__post_init__`` so attribute access alwa
 yields a concrete value.
 
 Internal (non-exported) fields carry the business regexes, payload-extraction
-switches and redaction callback; they stay None-sentinels with lazily-resolved
+switches, redaction callback and the server-side parent-context provider
+(``parent_context_provider``: per-request ``Callable[[Any], Any] | None``
+returning ``Context | SpanContext | str | None``, coerced uniformly; called
+per request so it must be fast and non-blocking; exceptions are swallowed
+with a WARN and the next resolution tier applies). they stay None-sentinels with lazily-resolved
 ``resolved_*`` properties so env changes remain monkeypatch-friendly after
 construction. The ``invoke_*`` methods keep the v2 guarded-invocation surface,
 now backed by the configured regexes.
@@ -63,6 +67,7 @@ class A2ATObservabilityConfig:
     extract_response: bool | None = None
     payload_log_enabled: bool | None = None
     payload_log_max_length: int | None = None
+    parent_context_provider: Callable[[Any], Any] | None = None
     payload_redactor: Callable[[str], str] | None = None
 
     def __post_init__(self) -> None:

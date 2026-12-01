@@ -3,9 +3,13 @@
 Spans created (SERVER side, names per the a2a-java dashboard):
 
 - entry spans ``SendMessage`` / ``SendStreamingMessage`` / ``GetTask`` / ... of
-  SERVER kind, explicit parent = traceparent extracted from
-  ``context.state["headers"]`` (no ASGI middleware; a RequestContext-shaped
-  ``context.call_context.state["headers"]`` is honoured as a fallback), ending
+  SERVER kind, explicit parent resolved via a three-tier chain (spec C1):
+  traceparent extracted from ``context.state["headers"]`` (no ASGI middleware;
+  a RequestContext-shaped ``context.call_context.state["headers"]`` is honoured
+  as a fallback) → ``state["a2at.parent_traceparent"]`` carrier for non-HTTP
+  inbound → the configured ``parent_context_provider`` callback (Context |
+  SpanContext | str, uniformly coerced; errors swallowed with WARN) → the OTel
+  ambient default, ending
   when the method returns (sync) or when the stream ends (streaming, try/finally);
 - per-event SERVER spans ``SendStreamingMessage-event`` in the SAME trace as the
   entry span, associated via LINK (D7: no parent-child - long-running async
@@ -591,6 +595,8 @@ class A2ATPushSenderDecorator:
 class A2ATRequestHandlerDecorator:
     """Structural RequestHandler wrapper creating a2a-java-parity server spans (spec 3.3)."""
 
+    _PARENT_TRACEPARENT_STATE_KEY = "a2at.parent_traceparent"
+
     def __init__(self, inner: Any, *, config: A2ATObservabilityConfig | None = None) -> None:
         self._inner = inner
         self._config = config or A2ATObservabilityConfig()
@@ -717,10 +723,67 @@ class A2ATRequestHandlerDecorator:
             return None
 
     def _extract_parent_context(self, context: Any) -> Any | None:
+        """Three-tier parent resolution: headers > state carrier > provider > ambient.
+
+        Provider errors are swallowed (WARN) — observability never breaks business.
+        State carrier is looked up in both context.state and call_context.state
+        (mirroring _extract_headers). Provider returns Context | SpanContext | str.
+        """
+        # Tier 1: headers traceparent (existing behavior, highest priority)
         headers = _extract_headers(context)
-        if not headers:
-            return None
-        return extract_trace_context(headers)
+        if headers:
+            parent = extract_trace_context(headers)
+            if parent is not None:
+                return parent
+
+        # Tier 2: state carrier (a2at.parent_traceparent, for non-HTTP inbound)
+        tp = self._state_carrier_traceparent(context)
+        if tp:
+            from a2a_t.observability.propagation import context_from_traceparent
+
+            parent = context_from_traceparent(tp)
+            if parent is not None:
+                return parent
+
+        # Tier 3: provider (config callback)
+        provider = self._config.parent_context_provider
+        if provider is not None:
+            try:
+                result = provider(context)
+            except Exception:  # noqa: BLE001 - provider errors never break business
+                logger.warning("a2at: parent_context_provider raised; falling back to ambient", exc_info=True)
+                result = None
+            if result is not None:
+                from a2a_t.observability.propagation import _coerce_parent_context
+
+                parent = _coerce_parent_context(result)
+                if parent is not None:
+                    return parent
+
+        # Tier 4: ambient default (OTel start_span default — unchanged)
+        return None
+
+    def _state_carrier_traceparent(self, context: Any) -> str | None:
+        """Look up a2at.parent_traceparent in context.state and call_context.state."""
+        for state in self._iter_states(context):
+            value = state.get(self._PARENT_TRACEPARENT_STATE_KEY)
+            if isinstance(value, str) and value:
+                return value
+        return None
+
+    @staticmethod
+    def _iter_states(context: Any) -> list[Mapping[str, Any]]:
+        """Yield state dicts from context.state and context.call_context.state."""
+        states: list[Mapping[str, Any]] = []
+        state = _safe_getattr(context, "state")
+        if isinstance(state, Mapping):
+            states.append(state)
+        call_context = _safe_getattr(context, "call_context")
+        if call_context is not None:
+            state2 = _safe_getattr(call_context, "state")
+            if isinstance(state2, Mapping):
+                states.append(state2)
+        return states
 
     def _set_request_attributes(self, span: Any, params: Any, method: str) -> None:
         attrs = extract_request_attributes(params, method=method)

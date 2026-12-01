@@ -1153,3 +1153,111 @@ async def test_metric_config_disabled_records_no_metrics_but_spans(
     assert len(collected) == 2
     assert [span for span in exporter.get_finished_spans() if span.name == "SendStreamingMessage"]
     assert _metric_names(metric_reader) == set()
+
+
+class TestParentContextProvider:
+    """C1: three-tier parent resolution — headers > state[a2at.parent_traceparent] > provider > ambient."""
+
+    async def test_state_carrier_parent(self, exporter: InMemorySpanExporter) -> None:
+        """非 HTTP 入站：适配层在 state 写 a2at.parent_traceparent → server span 挂到该 traceparent"""
+        parent = _make_traceparent()
+        ctx = FakeServerCallContext(state={"a2at.parent_traceparent": parent[0]})
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T40", context_id="C40"))
+        decorator = A2ATRequestHandlerDecorator(inner)
+        await decorator.on_message_send(make_send_request({}, task_id="T40", context_id="C40"), ctx)
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == parent[1].span_id
+
+    async def test_call_context_state_carrier(self, exporter: InMemorySpanExporter) -> None:
+        """RequestContext 形态：call_context.state 写载体也能取到"""
+        parent = _make_traceparent()
+        ctx = FakeServerCallContext(state={})
+        ctx.call_context = SimpleNamespace(state={"a2at.parent_traceparent": parent[0]})
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T41", context_id="C41"))
+        decorator = A2ATRequestHandlerDecorator(inner)
+        await decorator.on_message_send(make_send_request({}, task_id="T41", context_id="C41"), ctx)
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == parent[1].span_id
+
+    async def test_provider_returns_traceparent_string(self, exporter: InMemorySpanExporter) -> None:
+        """provider 返回 traceparent 字符串 → 统一转换 → parent"""
+        parent = _make_traceparent()
+
+        def provider(ctx: Any) -> str:
+            return parent[0]
+
+        config = A2ATObservabilityConfig(parent_context_provider=provider)
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T42", context_id="C42"))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+        await decorator.on_message_send(make_send_request({}, task_id="T42", context_id="C42"), FakeServerCallContext())
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == parent[1].span_id
+
+    async def test_provider_returns_span_context(self, exporter: InMemorySpanExporter) -> None:
+        """provider 返回 SpanContext → 统一转换 → parent"""
+        parent = _make_traceparent()
+
+        def provider(ctx: Any) -> Any:
+            return parent[1]
+
+        config = A2ATObservabilityConfig(parent_context_provider=provider)
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T43", context_id="C43"))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+        await decorator.on_message_send(make_send_request({}, task_id="T43", context_id="C43"), FakeServerCallContext())
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == parent[1].span_id
+
+    async def test_provider_raises_swallows_and_falls_back(self, exporter: InMemorySpanExporter) -> None:
+        """provider 抛异常 → 吞掉 + WARN → 回落 ambient（新根）"""
+
+        def bad_provider(ctx: Any) -> Any:
+            raise RuntimeError("provider boom")
+
+        config = A2ATObservabilityConfig(parent_context_provider=bad_provider)
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T44", context_id="C44"))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+        await decorator.on_message_send(make_send_request({}, task_id="T44", context_id="C44"), FakeServerCallContext())
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is None
+
+    async def test_header_beats_state_carrier_beats_provider(self, exporter: InMemorySpanExporter) -> None:
+        """优先级：headers > state 载体 > provider"""
+        tp_header, sc_header = _make_traceparent()
+        tp_state, sc_state = _make_traceparent()
+        tp_provider, _ = _make_traceparent()
+
+        def provider(ctx: Any) -> str:
+            return tp_provider
+
+        config = A2ATObservabilityConfig(parent_context_provider=provider)
+        ctx = FakeServerCallContext(
+            state={"a2at.parent_traceparent": tp_state},
+            headers={"traceparent": tp_header},
+        )
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T45", context_id="C45"))
+        decorator = A2ATRequestHandlerDecorator(inner, config=config)
+        await decorator.on_message_send(make_send_request({}, task_id="T45", context_id="C45"), ctx)
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is not None
+        assert span.parent.span_id == sc_header.span_id  # headers 最高
+
+        # 去掉 headers → state 载体胜
+        ctx2 = FakeServerCallContext(state={"a2at.parent_traceparent": tp_state})
+        inner2 = FakeSimpleHandler(result=FakeMessage({}, task_id="T46", context_id="C46"))
+        decorator2 = A2ATRequestHandlerDecorator(inner2, config=config)
+        await decorator2.on_message_send(make_send_request({}, task_id="T46", context_id="C46"), ctx2)
+        span2 = next(s for s in exporter.get_finished_spans() if s.attributes.get("gen_ai.agent.a2at.task.id") == "T46")
+        assert span2.parent is not None
+        assert span2.parent.span_id == sc_state.span_id
+
+    async def test_no_config_no_change(self, exporter: InMemorySpanExporter) -> None:
+        """不配置 provider/state → 行为与批次一一致"""
+        inner = FakeSimpleHandler(result=FakeMessage({}, task_id="T47", context_id="C47"))
+        decorator = A2ATRequestHandlerDecorator(inner)
+        await decorator.on_message_send(make_send_request({}, task_id="T47", context_id="C47"), FakeServerCallContext())
+        span = next(s for s in exporter.get_finished_spans() if s.name == "SendMessage")
+        assert span.parent is None
