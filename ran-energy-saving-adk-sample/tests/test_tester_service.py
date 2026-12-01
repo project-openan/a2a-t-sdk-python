@@ -2044,7 +2044,7 @@ async def test_a_validate_only_batch_freezes_the_case_reference_and_intent(
     item = manager._batches[batch_id].items[0]
     assert item.trace_id == ""
     assert item.answer is None
-    assert item.refs["caseName"] == CASES[1]["name"]
+    assert item.refs["caseName"] == CASES[1]["name"]["zh"]
     assert str(item.refs["taskT"]).startswith("## Operation Type")
     assert item.refs["expectedIntent"] == CASES[1]["expect"]["intent"]
     assert item.intent is None  # the SDK intent extraction was removed; the stage is record-only
@@ -3783,11 +3783,15 @@ async def test_a_cancelled_sdk_checkout_does_not_reuse_its_client(
         return _PromptClient(), directory
 
     def blocking_run_case(
-        case: Mapping[str, Any], client: Any, *, stop_after: str = "validate"
+        case: Mapping[str, Any],
+        client: Any,
+        *,
+        stop_after: str = "validate",
+        language: str = "zh-CN",
     ) -> Any:
         started.set()
         release.wait(timeout=10)
-        return real_run_case(case, client, stop_after=stop_after)
+        return real_run_case(case, client, stop_after=stop_after, language=language)
 
     monkeypatch.setattr(service, "build_client_with_env", fake_build)
     monkeypatch.setattr(service, "run_case", blocking_run_case)
@@ -3856,10 +3860,14 @@ async def test_the_concurrent_sdk_stage_pools_clients_per_slot(
     real_run_case = service.run_case
 
     def blocking_run_case(
-        case: Mapping[str, Any], client: Any, *, stop_after: str = "validate"
+        case: Mapping[str, Any],
+        client: Any,
+        *,
+        stop_after: str = "validate",
+        language: str = "zh-CN",
     ) -> Any:
         barrier.wait(timeout=10)
-        return real_run_case(case, client, stop_after=stop_after)
+        return real_run_case(case, client, stop_after=stop_after, language=language)
 
     monkeypatch.setattr(service, "build_client_with_env", fake_build)
     monkeypatch.setattr(service, "run_case", blocking_run_case)
@@ -4194,10 +4202,14 @@ async def test_a_validate_only_item_still_runs_the_sdk_preflight(
     real_run_case = service.run_case
 
     def recording_run_case(
-        case: Mapping[str, Any], client: Any, *, stop_after: str = "validate"
+        case: Mapping[str, Any],
+        client: Any,
+        *,
+        stop_after: str = "validate",
+        language: str = "zh-CN",
     ) -> Any:
         calls.append(stop_after)
-        return real_run_case(case, client, stop_after=stop_after)
+        return real_run_case(case, client, stop_after=stop_after, language=language)
 
     monkeypatch.setattr(service, "run_case", recording_run_case)
     runs = _FakeRuns(_finish)

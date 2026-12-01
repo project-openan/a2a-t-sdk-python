@@ -26,6 +26,7 @@ from typing import Any, Final, Protocol
 import yaml
 from a2a_t.core.errors.exceptions import PromptGenerationError, SlotValidationError
 from protocol.messages import TASK_TEMPLATE_URI
+from shared.run_constants import LANGUAGE_ZH
 from shared.trace import trace_stage
 
 from eval.osp.compare import Diff, compare_task_t
@@ -54,6 +55,21 @@ DEFAULT_CASES_DIR: Final[Path] = Path(__file__).resolve().parent / "cases"
 
 #: The sample root (``a2a-t-sample/ran-energy-saving``).
 SAMPLE_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
+
+
+def case_name(value: object, language: str = LANGUAGE_ZH) -> str:
+    """Resolve a case ``name`` to the display string of one language.
+
+    A case may carry a bilingual name (``{zh, en}``); a plain string is returned unchanged so
+    fixtures and older documents keep working. English selects ``en``; every other language uses
+    Chinese, which is also the fallback when one translation is missing.
+    """
+    if isinstance(value, Mapping):
+        key = "en" if str(language).lower().startswith("en") else "zh"
+        resolved = value.get(key) or value.get("zh") or value.get("en")
+        return "" if resolved is None else str(resolved)
+    return "" if value is None else str(value)
+
 
 class EvalPromptClient(Protocol):
     """The SDK surface the runner needs; the real implementation is ``A2ATClient``."""
@@ -161,6 +177,7 @@ def run_case(
     client: EvalPromptClient,
     *,
     stop_after: str = "validate",
+    language: str = LANGUAGE_ZH,
 ) -> CaseOutcome:
     """Execute the stages of one case up to and including ``stop_after``.
 
@@ -178,9 +195,11 @@ def run_case(
     if stop_after not in STAGE_ORDER:
         raise ValueError(f"unsupported stop_after {stop_after!r}; expected one of {STAGE_ORDER}")
     if not (is_blocked_case(case) and has_followup(case)):
-        return _run_segment(case, client, stop_after=stop_after)
+        return _run_segment(case, client, stop_after=stop_after, language=language)
 
-    interception = _run_segment(interception_case(case), client, stop_after=stop_after)
+    interception = _run_segment(
+        interception_case(case), client, stop_after=stop_after, language=language
+    )
     if not _interception_held(interception):
         # The original request was not intercepted, so the gate never fired and the case has
         # nothing to judge: the corpus expectations describe the replacement request, which is not
@@ -193,7 +212,9 @@ def run_case(
             interception=_recorded_interception(interception.stages),
             followup_skipped=True,
         )
-    followup = _run_segment(followup_case(case), client, stop_after=stop_after)
+    followup = _run_segment(
+        followup_case(case), client, stop_after=stop_after, language=language
+    )
     return CaseOutcome(
         case_id=followup.case_id,
         name=followup.name,
@@ -234,6 +255,7 @@ def _run_segment(
     *,
     stop_after: str = "validate",
     include_intent: bool = True,
+    language: str = LANGUAGE_ZH,
 ) -> CaseOutcome:
     """Execute one request segment of a case up to and including ``stop_after``.
 
@@ -242,14 +264,14 @@ def _run_segment(
     """
     stages = STAGE_ORDER[: STAGE_ORDER.index(stop_after) + 1]
     case_id = int(case["id"])
-    name = str(case["name"])
+    name = case_name(case.get("name"), language)
 
     try:
         task_t = _generate_task_t(case, client)
     except PromptGenerationError as exc:
         code = str(getattr(exc, "code_str", ""))
         if code.startswith("slot."):
-            return _blocked_before_task_t(case, stages, exc)
+            return _blocked_before_task_t(case, stages, exc, language=language)
         message = f"{type(exc).__name__}: {exc}"
         return _error_outcome(case_id, name, stages, message)
     except Exception as exc:  # noqa: BLE001 - one bad case must not stop the batch
@@ -288,6 +310,8 @@ def _blocked_before_task_t(
     case: Mapping[str, Any],
     stages: Sequence[str],
     error: PromptGenerationError,
+    *,
+    language: str = LANGUAGE_ZH,
 ) -> CaseOutcome:
     """Handle a ``slot.*`` generation failure: the request is blocked before any Task-T exists.
 
@@ -295,7 +319,7 @@ def _blocked_before_task_t(
     stages cannot be observed, so they are recorded rather than turned into a false failure.
     """
     case_id = int(case["id"])
-    name = str(case["name"])
+    name = case_name(case.get("name"), language)
     expected_validate = case["expect"]["protocols"]["a2a-t"]["validate"]
     message = f"{getattr(error, 'code_str', 'slot.*')}: {error}"
     outcomes: list[StageOutcome] = []

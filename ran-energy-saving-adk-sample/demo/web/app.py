@@ -384,8 +384,9 @@ def create_app(
     # Install the run-id router before any run is built. Uvicorn also runs the lifespan, but the
     # ASGI test client may not, and an in-process server already emits on its own thread.
     set_global_sink(manager.route_external_span)
-    # One catalog instance is shared by the tester console.
-    case_catalog = CaseCatalog()
+    # One catalog instance is shared by the tester console. The process language resolves each
+    # case's bilingual ``name`` once, at snapshot build time.
+    case_catalog = CaseCatalog(language=config.language)
     # The independent decision-quality judge is a separate model; an unconfigured process passes
     # None and the appendix records every semantic check as unjudged.
     tester_judge = build_judge_client(config) if config.judge_configured else None

@@ -20,12 +20,16 @@
 
 `cases/*.yaml` 直接手工维护：没有生成器、没有 `--check`，改完跑
 `tests/test_osp_eval_cases.py` 校验数量、文件名契约与 schema 键。
+文件名使用纯英文 `<id>-<slug>-[blocked|pass|pass-with-terminology]-[Create|Modify].yaml`；
+`name` 为 `{zh, en}` 双语，catalog 在构建快照时按进程语言解析。
 
 ## 用例字段（摘要）
 
 ```yaml
 id: 12
-name: 缺速率可协商
+name:
+  zh: 缺速率可协商
+  en: Missing rate, negotiable
 user_input: "..."
 runner:
   scenario: night
