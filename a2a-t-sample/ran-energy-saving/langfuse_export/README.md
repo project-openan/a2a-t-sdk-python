@@ -8,7 +8,7 @@ transcript / raw-row / manifest / zip output, and no media download.
 ## API
 
 ```python
-export_metrics(config, trace_id, *, run_id=None, round_mode="legacy", expand_metadata=None)
+export_metrics(config, trace_id, *, run_id=None, expand_metadata=None)
     -> {"metrics": ..., "warnings": [...]}
 ```
 
@@ -16,7 +16,6 @@ export_metrics(config, trace_id, *, run_id=None, round_mode="legacy", expand_met
   report cells and notes.
 - A trace that cannot be found raises; the tester renders an empty cell and appends the warning.
 - `trace_id` accepts a raw id or a Langfuse trace URL; the URL host becomes the fetch host.
-- `round_mode` is `legacy` or `decision`.
 - Response caching belongs to the caller: settled results are stored under
   `runs/<runId>/langfuse-export/metrics.json`, and a fetch taken too soon after the run finished is
   cached as unsettled and refreshed later.

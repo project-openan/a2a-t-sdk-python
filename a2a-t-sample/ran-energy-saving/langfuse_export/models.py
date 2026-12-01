@@ -33,15 +33,6 @@ class Usage:
 
 
 @dataclass
-class MediaRef:
-    media_id: str
-    mime_type: str
-    source_type: str
-    field: str
-    raw_token: str
-
-
-@dataclass
 class Observation:
     id: str
     trace_id: str | None
@@ -65,7 +56,6 @@ class Observation:
     environment: str | None
     version: str | None
     usage: Usage
-    media_refs: list[MediaRef] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
     children: list["Observation"] = field(default_factory=list)
     depth: int = 0
