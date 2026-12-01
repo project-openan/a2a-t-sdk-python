@@ -12,6 +12,7 @@ Sample convention: the negotiation session id is the A2A ``contextId`` (design Â
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Mapping, Sequence
 from typing import Final
@@ -160,6 +161,31 @@ def normalize_negotiation_metadata(metadata: Mapping[str, object] | None) -> dic
         if value is not None:
             normalized[NEGOTIATION_T_EXTENSION_URI] = value
     return normalized
+
+
+def decode_extension_value(value: object) -> object:
+    """Decode one extension metadata value that a peer serialized as a JSON document.
+
+    The specification carries the value as rendered text, but the vendor side also sends a JSON
+    document serialized into that string, sometimes with a list root (``[{...}]``) rather than an
+    object. Only a string whose whole content parses as a JSON object or array is decoded: rendered
+    prompt text, malformed or truncated JSON and JSON scalars are returned unchanged. Nothing is
+    decoded recursively, so a value that was already structured passes through untouched. The
+    helper never raises, keeping the wire boundary as lenient as :func:`vendor_negotiation_value`.
+
+    This tolerance belongs to the sample's vendor adaptation layer, not to the SDK contract: the
+    SDK reads and writes the extension value as rendered text.
+    """
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text or text[0] not in "{[":
+        return value
+    try:
+        parsed = json.loads(text)
+    except (ValueError, RecursionError):
+        return value
+    return parsed if isinstance(parsed, (dict, list)) else value
 
 
 def parse_negotiation_context(metadata: Mapping[str, object] | None) -> NegotiationContext | None:
