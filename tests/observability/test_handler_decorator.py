@@ -1340,3 +1340,96 @@ class _ConfigIdDispatchPushSender(FakeDispatchPushSender):
         super().__init__(urls)
         for push_info in self.push_infos:
             push_info.id = config_id
+
+
+class TestPushOutboundTraceparent:
+    """D1: push 出站 traceparent 注入（httpx client event hook）。"""
+
+    def test_hook_installed_and_idempotent(self):
+        """_install_push_traceparent_hook 装上 request hook；二次安装幂等"""
+        import httpx
+
+        class HookTestSender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(event_hooks={"request": []})
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        sender = HookTestSender()
+        decorator = A2ATPushSenderDecorator(sender)
+        assert decorator._install_push_traceparent_hook() is True
+        hooks = sender._client._event_hooks.get("request", [])
+        assert len(hooks) == 1
+        assert getattr(hooks[0], "_a2at_push_hook", False) is True
+        # 幂等
+        assert decorator._install_push_traceparent_hook() is True
+        assert len(sender._client._event_hooks.get("request", [])) == 1
+
+    def test_no_client_returns_false(self):
+        """sender 无 _client → False，不抛异常"""
+        class NoClientSender:
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        decorator = A2ATPushSenderDecorator(NoClientSender())
+        assert decorator._install_push_traceparent_hook() is False
+
+    async def test_existing_hooks_preserved(self):
+        """已有 event_hooks 保留（追加不替换）"""
+        import httpx
+
+        async def existing_hook(request: Any) -> None:
+            pass
+
+        class Sender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(event_hooks={"request": [existing_hook]})
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        sender = Sender()
+        decorator = A2ATPushSenderDecorator(sender)
+        assert decorator._install_push_traceparent_hook() is True
+        hooks = sender._client._event_hooks.get("request", [])
+        assert len(hooks) == 2  # existing + ours
+        assert hooks[0] is existing_hook  # 保留在前面
+
+    async def test_injects_when_span_active(self):
+        """有活跃 push span 时出站请求头写入 traceparent；不覆盖已有 traceparent"""
+        import httpx
+
+        class RecordingSender:
+            def __init__(self) -> None:
+                self._client = httpx.AsyncClient(event_hooks={"request": []})
+
+            async def send_notification(self, task_id: str, event: Any) -> None:
+                pass
+
+        sender = RecordingSender()
+        decorator = A2ATPushSenderDecorator(sender)
+        decorator._install_push_traceparent_hook()
+
+        # 模拟：在 push span 激活期间发起 httpx 请求
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+        exporter = InMemorySpanExporter()
+        trace.set_tracer_provider(TracerProvider())
+        trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(exporter))
+
+        with trace.get_tracer("t").start_as_current_span("push-span") as span:
+            # 构造 httpx Request，调用 hook
+            req = httpx.Request("POST", "https://example.com/push", headers={})
+            hook = sender._client._event_hooks["request"][0]
+            await hook(req)
+            assert "traceparent" in req.headers
+            expected_span_id = f"{span.get_span_context().span_id:016x}"
+            assert req.headers["traceparent"].split("-")[2] == expected_span_id
+
+        # 已有 traceparent 不覆盖
+        req2 = httpx.Request("POST", "https://example.com/push", headers={"traceparent": "00-" + "a" * 32 + "-" + "b" * 16 + "-01"})
+        await hook(req2)
+        assert req2.headers["traceparent"] == "00-" + "a" * 32 + "-" + "b" * 16 + "-01"  # 未变

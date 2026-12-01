@@ -555,9 +555,54 @@ class A2ATPushSenderDecorator:
         wrapper._a2at_wrapped = True
         try:
             setattr(self._inner, "_dispatch_notification", _dispatch_with_span)
+            # D1: outbound traceparent injection rides the push sender's
+            # internal httpx client (push config cannot carry custom headers).
+            self._install_push_traceparent_hook()
             return True
         except Exception:  # noqa: BLE001
             logger.warning("a2at: failed to wrap _dispatch_notification", exc_info=True)
+            return False
+
+    def _install_push_traceparent_hook(self) -> bool:
+        """Inject traceparent into outbound push HTTP requests (spec D1).
+
+        Hooks the push sender's internal httpx.AsyncClient via event_hooks.
+        The push span's traceparent is written to request headers when a
+        valid span is current; existing headers (including traceparent and
+        X-A2A-Notification-Token) are never overwritten. Idempotent.
+        """
+        client = _safe_getattr(self._inner, "_client")
+        if client is None:
+            return False
+        try:
+            hooks = getattr(client, "_event_hooks", None)
+            if hooks is None:
+                return False
+            existing = hooks.setdefault("request", [])
+            if any(getattr(h, "_a2at_push_hook", False) for h in existing):
+                return True  # already instrumented
+
+            async def push_traceparent_hook(request: Any) -> None:
+                if not _otel_compat.is_enabled():
+                    return
+                try:
+                    current: Any = _otel_compat.get_current_span()
+                    ctx = current.get_span_context() if current is not None else None
+                    if ctx is not None and getattr(ctx, "is_valid", False):
+                        from a2a_t.observability.propagation import traceparent_from_span_context
+
+                        tp = traceparent_from_span_context(ctx)
+                        if tp is not None and "traceparent" not in request.headers:
+                            request.headers["traceparent"] = tp
+                except Exception:  # noqa: BLE001
+                    logger.warning("a2at: push traceparent injection failed", exc_info=True)
+
+            hook: Any = push_traceparent_hook
+            hook._a2at_push_hook = True
+            existing.append(push_traceparent_hook)
+            return True
+        except Exception:  # noqa: BLE001
+            logger.warning("a2at: failed to install push traceparent hook", exc_info=True)
             return False
 
     async def send_notification(self, task_id: str, event: Any) -> Any:
