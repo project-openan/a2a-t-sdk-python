@@ -42,8 +42,9 @@ decision agent is the author; the deterministic flow owns the performative and t
 - `accuracy`: terminal state and report presence. For a real-NMS run the recorded demo sequence
   and target are **not** compared; only the terminal state and report presence remain ground truth.
 
-The document is stored in `runs/client-state.sqlite3` and exported as CSV/xlsx by the tester.
-There is no separate metrics console or comparison page in this delivery.
+The run manager appends the document to `runs/metrics/run-metrics.jsonl` after the run finishes
+(best effort). The tester's metric columns are read from Langfuse, not from this file. There is no
+separate metrics console or comparison page in this delivery.
 
 ## 5. Langfuse
 

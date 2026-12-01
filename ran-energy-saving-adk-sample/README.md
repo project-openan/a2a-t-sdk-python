@@ -88,7 +88,7 @@ reference data and are not replayed.
 
 ```bash
 # Start the UI first, then open /tester.
-A2AT_SAMPLE_MODEL_MODE=live python run_demo.py --nms --ui
+python run_demo.py --nms --ui
 ```
 
 The acceptance run must target the real NMS; the local reference server is for pre-lab rehearsal

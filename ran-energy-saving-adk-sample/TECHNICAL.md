@@ -62,7 +62,7 @@ and report presence are compared.
 
 | File | Content |
 |---|---|
-| `runs/client-state.sqlite3` | conversations, turns, runs, negotiation events, task snapshots, metrics, ADK sessions |
+| `runs/client-state.sqlite3` | conversations, turns, runs, negotiation events, workflow roots, ADK sessions |
 | `runs/task-status.sqlite3` | local server Tasks |
 | `runs/gateway-task-status.sqlite3` | inbound gateway Tasks |
 | `runs/<runId>/wire.jsonl` | raw NMS exchange |
