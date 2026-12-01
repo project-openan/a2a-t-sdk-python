@@ -17,6 +17,24 @@ from a2a_t.observability.call_core import (
     write_client_call_attributes,
 )
 from a2a_t.observability.config import A2ATObservabilityConfig
+from a2a_t.observability.llm_stash import clear_llm_usage
+
+# spec §3.1.1 豁免键：usage 仅装饰器经 LLMUsageStash 自动写入，
+# 手工 API 无 stash 语义（"不适用"），不参与 parity 键集比较。
+_SPEC_EXEMPT_USAGE_KEYS = frozenset({
+    "gen_ai.usage.input_tokens",
+    "gen_ai.usage.output_tokens",
+    "gen_ai.request.model",
+})
+
+
+@pytest.fixture(autouse=True)
+def _clean_llm_usage_stash():
+    # 等价输入原则：清理上游测试泄漏的 LLMUsageStash ContextVar（全量套件下
+    # tests/llm 触发 llm_decorator.set_llm_usage 后未清理），两侧都从空 stash 起跑。
+    clear_llm_usage()
+    yield
+    clear_llm_usage()
 
 
 @pytest.fixture()
@@ -107,11 +125,16 @@ async def test_write_attributes_parity_guard_vs_decorator(exporter):
 
     decorator_attrs = dict(decorator_span.attributes or {})
     manual_attrs = dict(manual_span.attributes or {})
-    assert set(decorator_attrs) == set(manual_attrs), (
-        f"only-decorator={set(decorator_attrs) - set(manual_attrs)} "
-        f"only-manual={set(manual_attrs) - set(decorator_attrs)}"
+    # spec 豁免：gen_ai.usage.* / gen_ai.request.model 仅装饰器经 stash 写，
+    # 手工 API 不参与（§3.1.1 "不适用"）。
+    decorator_keys = set(decorator_attrs) - _SPEC_EXEMPT_USAGE_KEYS
+    manual_keys = set(manual_attrs) - _SPEC_EXEMPT_USAGE_KEYS
+    assert decorator_keys == manual_keys, (
+        f"only-decorator={decorator_keys - manual_keys} "
+        f"only-manual={manual_keys - decorator_keys}"
     )
-    assert manual_attrs == decorator_attrs
+    comparable = {k: v for k, v in decorator_attrs.items() if k not in _SPEC_EXEMPT_USAGE_KEYS}
+    assert {k: v for k, v in manual_attrs.items() if k not in _SPEC_EXEMPT_USAGE_KEYS} == comparable
 
 
 @pytest.mark.parametrize("error,expected", [
