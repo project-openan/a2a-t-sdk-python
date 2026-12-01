@@ -14,7 +14,12 @@ switches, redaction callback and the server-side parent-context provider
 (``parent_context_provider``: per-request ``Callable[[Any], Any] | None``
 returning ``Context | SpanContext | str | None``, coerced uniformly; called
 per request so it must be fast and non-blocking; exceptions are swallowed
-with a WARN and the next resolution tier applies). they stay None-sentinels with lazily-resolved
+with a WARN and the next resolution tier applies). ``otlp_headers``
+(``Mapping[str, str] | None``, ``repr=False``) carries OTLP exporter headers
+for authenticated collectors (e.g. Bearer tokens): it is excluded from ``repr``
+so secrets never leak into logs or exception traces; an explicit value beats
+the ``OTEL_EXPORTER_OTLP_HEADERS`` env var, which is resolved at setup time.
+They stay None-sentinels with lazily-resolved
 ``resolved_*`` properties so env changes remain monkeypatch-friendly after
 construction. The ``invoke_*`` methods keep the v2 guarded-invocation surface,
 now backed by the configured regexes.
@@ -26,7 +31,7 @@ import logging
 import os
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from a2a_t.observability.attributes import ATTR_AUTHORIZATION_POLICY_OPERATION_TYPE
@@ -67,6 +72,7 @@ class A2ATObservabilityConfig:
     extract_response: bool | None = None
     payload_log_enabled: bool | None = None
     payload_log_max_length: int | None = None
+    otlp_headers: Mapping[str, str] | None = field(default=None, repr=False)
     parent_context_provider: Callable[[Any], Any] | None = None
     payload_redactor: Callable[[str], str] | None = None
 

@@ -75,3 +75,25 @@ def test_task_type_multiline_heading_extraction() -> None:
     c = A2ATObservabilityConfig(task_type_regex=r"##\s*任务类型\(Task Type\)\s*\n+\s*(\S[^\n]*)")
     view = {"prompt": "## 任务类型(Task Type)\n\n新增基站开通\n\n要求\n"}
     assert c.invoke_task_type_provider(view) == "新增基站开通"
+
+
+# --------------------------------------------------------------------------------------
+# E1: otlp_headers — secret-safe exporter headers (repr=False)
+# --------------------------------------------------------------------------------------
+
+
+def test_otlp_headers_default_none() -> None:
+    from a2a_t.observability.config import A2ATObservabilityConfig
+
+    config = A2ATObservabilityConfig()
+    assert config.otlp_headers is None
+
+
+def test_otlp_headers_hidden_from_repr() -> None:
+    """E1: otlp_headers carries Bearer tokens; repr must never leak them into logs/exceptions."""
+    from a2a_t.observability.config import A2ATObservabilityConfig
+
+    config = A2ATObservabilityConfig(otlp_headers={"Authorization": "Bearer sk-secret"})
+    assert "sk-secret" not in repr(config)
+    assert "otlp_headers" not in repr(config)
+    assert config.otlp_headers == {"Authorization": "Bearer sk-secret"}

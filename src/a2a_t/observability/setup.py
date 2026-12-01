@@ -2,13 +2,15 @@
 
 Zero-code setup for all three signals (Trace/Metric/Log). Console exporter fallback
 when no OTLP endpoint is configured. Per-signal toggles respected. Existing user
-providers are never overridden.
+providers are never overridden. OTLP exporter headers: explicit ``otlp_headers``
+config > ``OTEL_EXPORTER_OTLP_HEADERS`` env > None.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from a2a_t.observability import _otel_compat
@@ -63,28 +65,53 @@ def ensure_otel_configured(config: A2ATObservabilityConfig | None = None) -> Non
     """Idempotent trigger: called by decorators on first use.
 
     When ``config`` is provided, its ``endpoint`` / ``protocol`` / ``service_name``
-    fields are honored (they already carry the env fallbacks resolved at config
-    construction, so an unset field keeps behaving like the env-only path);
-    ``None`` keeps the pure env behavior.
+    / ``otlp_headers`` fields are honored (they already carry the env fallbacks
+    resolved at config construction, so an unset field keeps behaving like the
+    env-only path; ``otlp_headers`` falls back to ``OTEL_EXPORTER_OTLP_HEADERS``
+    inside ``_do_setup``); ``None`` keeps the pure env behavior.
     """
     if _otel_configured or not _otel_compat.is_enabled():
         return
     if config is None:
         _do_setup()
         return
-    _do_setup(endpoint=config.endpoint, protocol=config.protocol, service_name=config.service_name)
+    _do_setup(
+        endpoint=config.endpoint,
+        protocol=config.protocol,
+        service_name=config.service_name,
+        headers=config.otlp_headers,
+    )
 
 
-def setup(endpoint: str | None = None, service_name: str | None = None) -> None:
+def setup(
+    endpoint: str | None = None, service_name: str | None = None, protocol: str | None = None
+) -> None:
     """Explicit setup entry point; parameters override env vars."""
     global _otel_configured
     if _otel_configured:
         return
-    _do_setup(endpoint=endpoint, service_name=service_name)
+    _do_setup(endpoint=endpoint, service_name=service_name, protocol=protocol)
+
+
+def _resolve_otlp_headers(explicit: Mapping[str, str] | None = None) -> dict[str, str] | None:
+    """OTLP header priority: explicit config > ``OTEL_EXPORTER_OTLP_HEADERS`` env > None.
+
+    Env format follows the OTel spec (``key1=value1,key2=value2``); entries without
+    ``=`` are skipped so one malformed pair cannot take the whole auto-config down.
+    """
+    if explicit:
+        return dict(explicit)
+    raw = os.getenv("OTEL_EXPORTER_OTLP_HEADERS")
+    if not raw:
+        return None
+    return dict(item.split("=", 1) for item in raw.split(",") if "=" in item)
 
 
 def _do_setup(
-    endpoint: str | None = None, service_name: str | None = None, protocol: str | None = None
+    endpoint: str | None = None,
+    service_name: str | None = None,
+    protocol: str | None = None,
+    headers: Mapping[str, str] | None = None,
 ) -> None:
     global _otel_configured
     if not _otel_compat.otel_installed:
@@ -107,8 +134,11 @@ def _do_setup(
             service_name or os.getenv("OTEL_SERVICE_NAME") or os.getenv("A2AT_SERVICE_NAME") or "a2a-t-agent"
         )
         resolved_protocol = _normalize_protocol(protocol)
+        resolved_headers = _resolve_otlp_headers(headers)
         resource = _build_resource(resolved_name)
-        span_exporter, metric_exporter, log_exporter = _build_exporters(resolved_endpoint, resolved_protocol)
+        span_exporter, metric_exporter, log_exporter = _build_exporters(
+            resolved_endpoint, resolved_protocol, headers=resolved_headers
+        )
 
         # Step 3: Providers (per-signal)
         if span_exporter is not None and _otel_compat.is_trace_enabled():
@@ -153,28 +183,28 @@ def _build_console_exporters() -> tuple[Any, Any, Any]:
     return ConsoleSpanExporter(), ConsoleMetricExporter(), ConsoleLogExporter()
 
 
-def _build_http_exporters(endpoint: str) -> tuple[Any, Any, Any]:
+def _build_http_exporters(endpoint: str, headers: dict[str, str] | None = None) -> tuple[Any, Any, Any]:
     from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
     base = endpoint.rstrip("/")
     return (
-        OTLPSpanExporter(endpoint=f"{base}/v1/traces"),
-        OTLPMetricExporter(endpoint=f"{base}/v1/metrics"),
-        OTLPLogExporter(endpoint=f"{base}/v1/logs"),
+        OTLPSpanExporter(endpoint=f"{base}/v1/traces", headers=headers),
+        OTLPMetricExporter(endpoint=f"{base}/v1/metrics", headers=headers),
+        OTLPLogExporter(endpoint=f"{base}/v1/logs", headers=headers),
     )
 
 
-def _build_grpc_exporters(endpoint: str) -> tuple[Any, Any, Any]:
+def _build_grpc_exporters(endpoint: str, headers: dict[str, str] | None = None) -> tuple[Any, Any, Any]:
     from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
     from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
     from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 
     return (
-        OTLPSpanExporter(endpoint=endpoint),
-        OTLPMetricExporter(endpoint=endpoint),
-        OTLPLogExporter(endpoint=endpoint),
+        OTLPSpanExporter(endpoint=endpoint, headers=headers),
+        OTLPMetricExporter(endpoint=endpoint, headers=headers),
+        OTLPLogExporter(endpoint=endpoint, headers=headers),
     )
 
 
@@ -184,7 +214,9 @@ def _console_exporter_enabled() -> bool:
     return os.getenv("A2AT_CONSOLE_EXPORTER", "true").strip().lower() not in {"0", "false", "no", "off"}
 
 
-def _build_exporters(endpoint: str | None, protocol: str) -> tuple[Any, Any, Any]:
+def _build_exporters(
+    endpoint: str | None, protocol: str, headers: dict[str, str] | None = None
+) -> tuple[Any, Any, Any]:
     if endpoint is None:
         if not _console_exporter_enabled():
             logger.info(
@@ -196,8 +228,8 @@ def _build_exporters(endpoint: str | None, protocol: str) -> tuple[Any, Any, Any
 
     try:
         if protocol == "http/protobuf":
-            return _build_http_exporters(endpoint)
-        return _build_grpc_exporters(endpoint)
+            return _build_http_exporters(endpoint, headers)
+        return _build_grpc_exporters(endpoint, headers)
     except ImportError:
         if not _console_exporter_enabled():
             logger.warning(

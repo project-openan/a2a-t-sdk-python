@@ -137,7 +137,7 @@ def test_setup_sdk_missing_no_crash(monkeypatch) -> None:
 
 
 def test_ensure_otel_configured_honors_explicit_config(monkeypatch) -> None:
-    """A config-provided ensure call forwards endpoint/protocol/service_name to _do_setup."""
+    """A config-provided ensure call forwards endpoint/protocol/service_name/otlp_headers to _do_setup."""
     from a2a_t.observability.config import A2ATObservabilityConfig
     from a2a_t.observability.setup import ensure_otel_configured
 
@@ -150,7 +150,7 @@ def test_ensure_otel_configured_honors_explicit_config(monkeypatch) -> None:
         config=A2ATObservabilityConfig(endpoint="http://test:4317", protocol="http/protobuf", service_name="svc")
     )
 
-    assert captured == {"endpoint": "http://test:4317", "protocol": "http/protobuf", "service_name": "svc"}
+    assert captured == {"endpoint": "http://test:4317", "protocol": "http/protobuf", "service_name": "svc", "headers": None}
 
 
 def test_ensure_otel_configured_without_config_keeps_env_behavior(monkeypatch) -> None:
@@ -193,7 +193,7 @@ async def test_handler_decorator_passes_config_to_setup(monkeypatch) -> None:
     setup_module = importlib.import_module("a2a_t.observability.setup")
     captured = {}
 
-    def spy_build_exporters(endpoint, protocol):
+    def spy_build_exporters(endpoint, protocol, headers=None):
         captured["endpoint"] = endpoint
         captured["protocol"] = protocol
         # Console exporters: the fake endpoint must never actually dial the network.
@@ -259,11 +259,11 @@ def test_config_protocol_alias_and_case_normalized(monkeypatch) -> None:
     setup_module = importlib.import_module("a2a_t.observability.setup")
     calls: list[tuple[str, str]] = []
 
-    def fake_http(endpoint: str):
+    def fake_http(endpoint: str, headers=None):
         calls.append(("http", endpoint))
         return None, None, None
 
-    def fake_grpc(endpoint: str):
+    def fake_grpc(endpoint: str, headers=None):
         calls.append(("grpc", endpoint))
         return None, None, None
 
@@ -285,11 +285,11 @@ def test_config_protocol_invalid_falls_back_to_grpc_with_warning(monkeypatch, ca
     setup_module = importlib.import_module("a2a_t.observability.setup")
     calls: list[str] = []
 
-    def fake_http(endpoint: str):
+    def fake_http(endpoint: str, headers=None):
         calls.append("http")
         return None, None, None
 
-    def fake_grpc(endpoint: str):
+    def fake_grpc(endpoint: str, headers=None):
         calls.append("grpc")
         return None, None, None
 
@@ -302,3 +302,125 @@ def test_config_protocol_invalid_falls_back_to_grpc_with_warning(monkeypatch, ca
 
     assert calls == ["grpc"]
     assert any("thrift" in record.message for record in caplog.records)
+
+
+# --------------------------------------------------------------------------------------
+# E1+E2: otlp_headers wiring (explicit config > env > None) + setup(protocol=...)
+# --------------------------------------------------------------------------------------
+
+
+def test_setup_with_protocol_param(monkeypatch) -> None:
+    """E2: setup(protocol=...) is forwarded to _build_exporters, overriding the env default."""
+    from a2a_t.observability import setup
+
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+    captured = {}
+
+    def spy(endpoint, protocol, headers=None):
+        captured["protocol"] = protocol
+        return None, None, None
+
+    monkeypatch.setattr(setup_module, "_build_exporters", spy)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    monkeypatch.setenv("A2AT_EXPORTER_PROTOCOL", "grpc")
+
+    setup(protocol="http/protobuf")
+    assert captured["protocol"] == "http/protobuf"
+
+
+def test_otlp_headers_explicit_config_forwarded_to_all_protocols(monkeypatch) -> None:
+    """E1: config.otlp_headers reach both the http and the grpc exporter builders."""
+    from a2a_t.observability.config import A2ATObservabilityConfig
+
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+    captured = {}
+
+    def fake_http(endpoint, headers=None):
+        captured["http"] = headers
+        return None, None, None
+
+    def fake_grpc(endpoint, headers=None):
+        captured["grpc"] = headers
+        return None, None, None
+
+    monkeypatch.setattr(setup_module, "_build_http_exporters", fake_http)
+    monkeypatch.setattr(setup_module, "_build_grpc_exporters", fake_grpc)
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_HEADERS", raising=False)
+
+    secret = {"Authorization": "Bearer sk-secret"}
+    config = A2ATObservabilityConfig(
+        endpoint="http://collector:4318", protocol="http/protobuf", otlp_headers=secret
+    )
+    setup_module.ensure_otel_configured(config)
+    assert captured["http"] == secret
+
+    setup_module._otel_configured = False
+    config = A2ATObservabilityConfig(endpoint="http://collector:4317", protocol="grpc", otlp_headers=secret)
+    setup_module.ensure_otel_configured(config)
+    assert captured["grpc"] == secret
+
+
+def test_otlp_headers_env_fallback(monkeypatch) -> None:
+    """E1: OTEL_EXPORTER_OTLP_HEADERS is honored when the config field is unset."""
+    from a2a_t.observability.config import A2ATObservabilityConfig
+
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+    captured = {}
+
+    def fake_http(endpoint, headers=None):
+        captured["http"] = headers
+        return None, None, None
+
+    monkeypatch.setattr(setup_module, "_build_http_exporters", fake_http)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer env-token,X-Tenant=acme")
+
+    config = A2ATObservabilityConfig(endpoint="http://collector:4318", protocol="http/protobuf")
+    setup_module.ensure_otel_configured(config)
+    assert captured["http"] == {"Authorization": "Bearer env-token", "X-Tenant": "acme"}
+
+
+def test_otlp_headers_explicit_beats_env(monkeypatch) -> None:
+    """E1: explicit config headers win over OTEL_EXPORTER_OTLP_HEADERS."""
+    from a2a_t.observability.config import A2ATObservabilityConfig
+
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+    captured = {}
+
+    def fake_http(endpoint, headers=None):
+        captured["http"] = headers
+        return None, None, None
+
+    monkeypatch.setattr(setup_module, "_build_http_exporters", fake_http)
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Bearer env-token")
+
+    config = A2ATObservabilityConfig(
+        endpoint="http://collector:4318",
+        protocol="http/protobuf",
+        otlp_headers={"Authorization": "Bearer cfg-token"},
+    )
+    setup_module.ensure_otel_configured(config)
+    assert captured["http"] == {"Authorization": "Bearer cfg-token"}
+
+
+def test_http_exporters_receive_headers_on_all_three_signals() -> None:
+    """E1: real OTLP http exporters — trace/metric/log constructors all get the headers."""
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+
+    exporters = setup_module._build_http_exporters(
+        "http://collector:4318", headers={"Authorization": "Bearer x"}
+    )
+    assert len(exporters) == 3
+    for exporter in exporters:
+        assert dict(getattr(exporter, "_headers", None) or {}) == {"Authorization": "Bearer x"}
+
+
+def test_grpc_exporters_receive_headers_on_all_three_signals() -> None:
+    """E1: real OTLP grpc exporters — trace/metric/log constructors all get the headers."""
+    setup_module = importlib.import_module("a2a_t.observability.setup")
+
+    exporters = setup_module._build_grpc_exporters(
+        "http://collector:4317", headers={"Authorization": "Bearer x"}
+    )
+    assert len(exporters) == 3
+    for exporter in exporters:
+        assert dict(getattr(exporter, "_headers", None) or {}) == {"Authorization": "Bearer x"}
