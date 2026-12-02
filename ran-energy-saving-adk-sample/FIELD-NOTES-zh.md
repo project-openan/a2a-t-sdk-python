@@ -25,6 +25,30 @@
 | Task-T 抽取被拦截 | 运维原文、`slot.*` 错误码、模型端点 |
 | Task 停在 `SUBMITTED` | 厂商状态推送/订阅；wire 日志确认是否收到推送 |
 
+## Run 与 Task 状态
+
+```mermaid
+stateDiagram-v2
+    [*] --> Intake
+    Intake --> Blocked: slot.* 失败
+    Intake --> TaskTReady: Task-T 生成
+    TaskTReady --> Dispatched
+    Dispatched --> Waiting: SUBMITTED
+    Waiting --> Working: WORKING
+    Working --> Negotiating: INPUT_REQUIRED / Negotiation-T propose
+    Negotiating --> Negotiating: 下一轮
+    Negotiating --> Working: accept
+    Negotiating --> Terminal: reject / abort / 轮次预算耗尽
+    Waiting --> Terminal: FAILED / CANCELED
+    Working --> Terminal: COMPLETED / FAILED / CANCELED
+    Terminal --> Report
+    Report --> [*]
+    Blocked --> [*]
+```
+
+run 生命周期不等于 HTTP/SSE 观察窗口。长任务跟踪让 `Waiting`/`Working` 在同步窗口结束后继续
+存活；只有下游终态、显式取消或运维停止才结束 run。
+
 ## 规则
 
 - 运维原文是 Task-T 的唯一输入，客户端不得“修正”它。

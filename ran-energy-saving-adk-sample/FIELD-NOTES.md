@@ -26,6 +26,31 @@ the OSS proxy, MIE approval and the observation consoles no longer apply.
 | Task-T blocked by slot extraction | operator text, `slot.*` error code, model endpoint |
 | Task stuck in `SUBMITTED` | vendor status push/subscription; wire log shows whether a push arrived |
 
+## Run and Task states
+
+```mermaid
+stateDiagram-v2
+    [*] --> Intake
+    Intake --> Blocked: slot.* failure
+    Intake --> TaskTReady: Task-T generated
+    TaskTReady --> Dispatched
+    Dispatched --> Waiting: SUBMITTED
+    Waiting --> Working: WORKING
+    Working --> Negotiating: INPUT_REQUIRED / Negotiation-T propose
+    Negotiating --> Negotiating: next round
+    Negotiating --> Working: accept
+    Negotiating --> Terminal: reject / abort / round budget exhausted
+    Waiting --> Terminal: FAILED / CANCELED
+    Working --> Terminal: COMPLETED / FAILED / CANCELED
+    Terminal --> Report
+    Report --> [*]
+    Blocked --> [*]
+```
+
+The run lifecycle is separate from the HTTP/SSE observation window. Long-task tracking keeps
+`Waiting`/`Working` alive after the synchronous window; only a downstream terminal state, an
+explicit cancel or an operator stop ends the run.
+
 ## Rules
 
 - The operator's original text is the only Task-T input; never "fix" it in the client.

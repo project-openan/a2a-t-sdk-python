@@ -48,6 +48,27 @@ assert:
 - 真机 run 的 accuracy 只比较终态与报告是否存在；演示录制序列不参与评分。
 - 拦截命中时，原始请求按 record-only 记录，不继续下发。
 
+## 意图键 ↔ Task-T 映射
+
+语料的 11 个意图键是判定契约；Task-T 模板的 `{{...}}` 只有 6 个参数槽。两者不是一一对应，
+其余意图键落在 Task-T 的散文段落里：
+
+| 意图键 | Task-T 位置 | 客户端参数 |
+|---|---|---|
+| Operation type | Operation Type | `operationType` |
+| Energy saving region | Task Object | `region` |
+| Gain target | Task Target（定量） | `energySavingGoal` |
+| Energy saving aggressiveness | Task Target（定性） | `energySavingGoal` |
+| Guaranteed throughput target by zone | Task Context 7 | `guaranteedThroughputTarget` |
+| Scenario-based energy saving | Task Context 7（站点级） | `siteList` / `backgroundEvent` |
+| Energy saving cell RAT | Task Context 1 | 散文 |
+| Energy saving time | Task Context 2 | 散文 |
+| Lossless experience requirement | Task Context 4 | 散文 |
+| Carrier shutdown frequency requirements | Task Context 5 | 散文 |
+| Frequencies that can be shut down | Task Context 6 | 散文 |
+
+新增业务字段时先改这张表和语料，再改实现；不要让意图键直接变成 Task-T 参数。
+
 ## 运行
 
 在 Web UI 打开 `/tester`，选择用例与协议后启动批次；或使用批次 API：
