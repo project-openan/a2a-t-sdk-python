@@ -119,7 +119,8 @@ Web UI 保留 approval 1（`--mode confirm`）；confirm 模式还会在工程�
 
 `/tester` 使用用例集（`testing/corpus/cases`）对配置的端点执行验收，并导出 xlsx 报告，包含
 Task-T、校验、发送、协商、accepted、working、final 各阶段证据。客户端始终使用 live 决策
-agent；Q/P 列仅作为期望参考，不再回放。
+agent；用例中记录的协商答复（`expect.protocols.<protocol>.negotiation.rounds`）仅作为期望
+参考，不再回放。
 
 ```bash
 # 先启动 UI，再打开 /tester。
