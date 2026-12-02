@@ -27,24 +27,24 @@ from unittest.mock import patch
 import uvicorn
 from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest
-from demo.agents.server_agent.factory import build_server_agent
-from demo.composition import (
-    build_demo_negotiation_policy,
-    build_demo_task_t_precheck,
-)
 from ossagent.business.scenario import LANGUAGE_EN, ExpectedStep
 from ossagent.composition import build_ossagent_runtime
 from ossagent.decision.provider import AdkDecisionProvider
 from ossagent.runtime.client_flow import ClientFlowResult, ClientTransport
 from ossagent.runtime.client_runtime import MODE_AUTO
 from protocol.messages import is_negotiation_message, metadata_to_dict, parse_negotiation_context
-from protocol.server_app import ServerRuntime, build_server_runtime
 from shared.config import (
     DISCOVERY_DIRECT,
     MODEL_MODE_LIVE,
     TRANSPORT_SSE,
     SampleConfig,
 )
+from testing.mock_nms.agent.factory import build_server_agent
+from testing.mock_nms.composition import (
+    build_demo_negotiation_policy,
+    build_demo_task_t_precheck,
+)
+from testing.mock_nms.server_app import ServerRuntime, build_server_runtime
 
 from tests.support.adk_fake_model import build_client_script, build_fake_model
 from tests.support.scenario_scripts import scripted_decisions_for

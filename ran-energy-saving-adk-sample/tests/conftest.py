@@ -16,8 +16,10 @@ SAMPLE_ROOT = Path(__file__).resolve().parents[1]
 if str(SAMPLE_ROOT) not in sys.path:
     sys.path.insert(0, str(SAMPLE_ROOT))
 TESTS_ROOT = Path(__file__).resolve().parent
+# Appended, never prepended: ``tests/ossagent`` and ``tests/testing`` would otherwise shadow the
+# sample's ``ossagent`` and ``testing`` packages.
 if str(TESTS_ROOT) not in sys.path:
-    sys.path.insert(0, str(TESTS_ROOT))
+    sys.path.append(str(TESTS_ROOT))
 
 from ossagent.business.scenario import LANGUAGE_EN  # noqa: E402
 from shared.config import (  # noqa: E402
@@ -137,8 +139,8 @@ def stub_live_models(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(intent_module, "build_traced_adk_model", traced_model)
 
-    import demo.agents.server_agent.factory as server_factory
-    from demo import ran_data
+    import testing.mock_nms.agent.factory as server_factory
+    from testing.mock_nms import ran_data
 
     def planner_model(config: object = None, *, operation: str = "Create", existing_plan_id: str = "") -> object:
         del config

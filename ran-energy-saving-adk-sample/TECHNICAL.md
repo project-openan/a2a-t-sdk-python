@@ -8,8 +8,8 @@ the OSS proxy, MIE approval and the internal observation/review consoles.
 
 | Process | Module | Default port | Role |
 |---|---|---:|---|
-| Web UI | `demo.web.serve` | 8080 | presentation + `/tester` + `/status` |
-| Local RAN server | `protocol.server_app` | 8000 | reference server for pre-lab runs |
+| Web UI | `web.serve` | 8080 | presentation + `/tester` + `/status` |
+| Local RAN server | `testing.mock_nms.server_app` | 8000 | reference server for pre-lab runs |
 | Callback receiver | inside UI | 9000 | NMS push notifications |
 
 A real-NMS deployment is `UI → vendor NMS`. The UI process is the only long-lived client
@@ -19,7 +19,7 @@ process; the local reference server is optional and only used for pre-lab runs.
 flowchart LR
     operator(["Engineer"])
 
-    subgraph UI["Web UI process — demo.web.serve :8080"]
+    subgraph UI["Web UI process — web.serve :8080"]
         presentation["Presentation / Run Explorer"]
         tester["/tester acceptance console"]
         status["/status (read-only)"]
@@ -38,7 +38,7 @@ flowchart LR
         nms_token["Token endpoint"]
     end
 
-    subgraph REF["Local RAN reference server — protocol.server_app :8000 (optional)"]
+    subgraph REF["Local RAN reference server — testing.mock_nms.server_app :8000 (optional)"]
         ref_a2a["A2A-T + standard A2A"]
         ref_store[("runs/task-status.sqlite3")]
         ref_a2a --> ref_store
@@ -91,8 +91,10 @@ How to read the diagram:
 3. **Decision model** (`ossagent/decision/decision_model.py`): authors negotiation replies and
    the accept/reject/abort decision from the server proposal, the original request and the frozen
    negotiation principles.
-4. **Deterministic rules** decide protocol correctness: performatives, rounds, Task lifecycle,
-   terminal states and precondition checks. The model never owns those.
+4. **Deterministic runtime** (`ossagent/runtime`): owns performatives, rounds, Task lifecycle,
+   terminal states and precondition checks. The reference server's
+   `testing/mock_nms/negotiation_policy.py` is the server-side counterpart, not a client rule.
+   The model never owns any of those.
 
 There is no offline or scripted decision provider in the product. Unit tests use the doubles in
 `tests/support/`; acceptance runs use the live endpoint.
@@ -132,5 +134,5 @@ and report presence are compared.
 
 - Unit tests: `pytest tests -q` with the test-only model/SDK doubles.
 - Acceptance: `/tester` against the real NMS, plus the eight business scenarios.
-- Lint: `ruff check shared protocol demo tests run_demo.py`.
+- Lint: `ruff check ossagent testing web protocol shared tests run_demo.py`.
 - The sample is not part of CI; the local suite is the only automated gate.

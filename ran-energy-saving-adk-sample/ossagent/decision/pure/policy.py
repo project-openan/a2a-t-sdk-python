@@ -1,6 +1,6 @@
 """Demo business rules of the pure A2A target negotiation.
 
-The protocol module (:mod:`protocol.pure_a2a`) knows how to ask and resume a Task; this module
+The protocol module (:mod:`testing.mock_nms.pure_a2a`) knows how to ask and resume a Task; this module
 knows the RAN dataset's baseline/corrected targets and the deterministic answers used by the
 demo and tests. Keeping the two apart lets the pure mode reuse the demonstration data
 without teaching the protocol layer about any scenario.

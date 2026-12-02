@@ -7,8 +7,8 @@ OSS 代理、MIE 审批以及内部观测/审核控制台的说明已不再适�
 
 | 进程 | 模块 | 默认端口 | 职责 |
 |---|---|---:|---|
-| Web UI | `demo.web.serve` | 8080 | presentation + `/tester` + `/status` |
-| 本地 RAN 服务端 | `protocol.server_app` | 8000 | 进场前自测的参考服务端 |
+| Web UI | `web.serve` | 8080 | presentation + `/tester` + `/status` |
+| 本地 RAN 服务端 | `testing.mock_nms.server_app` | 8000 | 进场前自测的参考服务端 |
 | 回调接收 | UI 内部 | 9000 | 网管推送 |
 
 真机部署为 `UI → 厂商网管`。UI 进程是唯一长期运行的客户端进程；本地参考服务端是可选项，
@@ -18,7 +18,7 @@ OSS 代理、MIE 审批以及内部观测/审核控制台的说明已不再适�
 flowchart LR
     operator(["运维工程师"])
 
-    subgraph UI["Web UI 进程 — demo.web.serve :8080"]
+    subgraph UI["Web UI 进程 — web.serve :8080"]
         presentation["Presentation / Run Explorer"]
         tester["/tester 验收台"]
         status["/status（只读）"]
@@ -37,7 +37,7 @@ flowchart LR
         nms_token["Token 端点"]
     end
 
-    subgraph REF["本地 RAN 参考服务端 — protocol.server_app :8000（可选）"]
+    subgraph REF["本地 RAN 参考服务端 — testing.mock_nms.server_app :8000（可选）"]
         ref_a2a["A2A-T + 标准 A2A"]
         ref_store[("runs/task-status.sqlite3")]
         ref_a2a --> ref_store
@@ -86,8 +86,8 @@ flowchart LR
    通过证据，不再做第二次内容校验。
 3. **决策模型**（`ossagent/decision/decision_model.py`）：依据服务端提案、运维原文与冻结的协商
    原则，产生协商答复及 accept/reject/abort 决策。
-4. **确定性规则**决定协议正确性：performative、轮次、Task 生命周期、终态与前置条件。模型不拥有
-   这些判断。
+4. **确定性运行时**（`ossagent/runtime`）负责 performative、轮次、Task 生命周期、终态与前置条件；
+   参考服务端对应的是 `testing/mock_nms/negotiation_policy.py`，不是客户端规则。模型不拥有这些判断。
 
 产品中不存在 offline/scripted 决策 provider。单元测试使用 `tests/support/` 下的 test-only
 double；验收使用 live 端点。
@@ -124,5 +124,5 @@ double；验收使用 live 端点。
 
 - 单元测试：`pytest tests -q`，使用 test-only 模型/SDK double。
 - 验收：`/tester` 对真机网管执行，并覆盖八个业务场景。
-- 静态检查：`ruff check shared protocol demo tests run_demo.py`。
+- 静态检查：`ruff check ossagent testing web protocol shared tests run_demo.py`。
 - 样例不在 CI 中运行，本地全量套件是唯一自动化门禁。

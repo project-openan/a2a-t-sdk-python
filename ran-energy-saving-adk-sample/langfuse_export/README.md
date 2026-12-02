@@ -2,7 +2,7 @@
 
 This package is a metrics-only Langfuse client used by `/tester`. It does one thing: turn one
 Langfuse trace id into the metrics document the arbitration sheet consumes
-(`demo/web/tester/langfuse_columns.py`). It is not a general exporter — there is no CLI, no
+(`testing/tester/langfuse_columns.py`). It is not a general exporter — there is no CLI, no
 transcript / raw-row / manifest / zip output, and no media download.
 
 ## API
