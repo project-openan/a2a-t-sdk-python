@@ -24,7 +24,7 @@ flowchart LR
         tester["/tester acceptance console"]
         status["/status (read-only)"]
         receiver["Webhook receiver :9000"]
-        runtime["Client run (RunManager)<br/>intent agent → SDK slot extraction → Task-T<br/>client decision agent → negotiation replies"]
+        runtime["Client run (RunManager)<br/>request understanding → SDK slot extraction → Task-T<br/>client decision agent → negotiation replies"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
@@ -57,9 +57,9 @@ flowchart LR
 
 How to read the diagram:
 
-- A run is created in the UI and executes the decision chain in the same process: the intent
-  agent, the SDK slot extraction/validation, the client decision agent and the deterministic
-  protocol rules.
+- A run is created in the UI and executes the decision chain in the same process: request
+  understanding, the SDK slot extraction/validation, the client decision agent and the
+  deterministic protocol rules.
 - The client talks to the vendor NMS with **either** A2A-T (Task-T + Negotiation-T) **or**
   standard A2A (message + `TASK_STATE_INPUT_REQUIRED` continuation). The protocol is selected per
   run; `--protocol both` exposes both forms on the same agent.
@@ -84,8 +84,8 @@ How to read the diagram:
 
 ## 3. Decision ownership
 
-1. **Intent layer** (`demo/agents/intent_agent`): display and approval 1 only. It never rewrites
-   the request and never produces Task-T values.
+1. **Request understanding** (`demo/request_understanding`): display and approval 1 only. It
+   never rewrites the request and never produces Task-T values.
 2. **SDK slot extraction and validation**: the only source of the Task-T and of the structured
    validation verdict.
 3. **Client decision agent** (`demo/agents/client_agent`): authors negotiation replies and the

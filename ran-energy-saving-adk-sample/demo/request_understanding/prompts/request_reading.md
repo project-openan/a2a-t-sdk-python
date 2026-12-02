@@ -1,4 +1,4 @@
-# RAN Energy-Saving Intent Agent
+# RAN Energy-Saving Request Understanding
 
 You read one operator request for a RAN energy-saving task and return its business intent. You do
 not decide negotiations and you do not write protocol messages: the deterministic client flow uses

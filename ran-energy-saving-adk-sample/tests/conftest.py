@@ -128,11 +128,13 @@ def stub_live_models(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(model_factory, "build_traced_adk_model", traced_model)
     import demo.agents.client_agent.agent as client_agent
-    import demo.agents.intent_agent.agent as intent_agent
     import demo.intent as intent_module
+    import demo.request_understanding.reader as request_understanding
 
     monkeypatch.setattr(client_agent, "build_adk_model", lambda config=None: build_fake_model())
-    monkeypatch.setattr(intent_agent, "build_adk_model", lambda config=None: build_fake_model())
+    monkeypatch.setattr(
+        request_understanding, "build_adk_model", lambda config=None: build_fake_model()
+    )
     monkeypatch.setattr(intent_module, "build_traced_adk_model", traced_model)
 
     import demo.agents.server_agent.factory as server_factory
