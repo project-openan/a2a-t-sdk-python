@@ -24,7 +24,7 @@ flowchart LR
         tester["/tester acceptance console"]
         status["/status (read-only)"]
         receiver["Webhook receiver :9000"]
-        runtime["Client run (RunManager)<br/>request understanding → SDK slot extraction → Task-T<br/>decision model → negotiation replies"]
+        runtime["OSS Agent runtime<br/>RunManager · client flow · NMS transport<br/>(internals in 1.1)"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
@@ -71,6 +71,67 @@ How to read the diagram:
   roots, ADK sessions); `runs/<runId>/wire.jsonl` keeps the raw exchange of each run;
   `runs/task-status.sqlite3` belongs to the local reference server.
 - Trace, Langfuse and metrics export is best-effort and never changes a protocol result.
+
+### 1.1 OSS Agent run internals
+
+The topology above deliberately stops at the process boundary. Inside the UI process the OSS
+Agent runs one deterministic pipeline; only the decision step is model-backed.
+
+```mermaid
+flowchart TB
+    operator(["Operator request"])
+
+    subgraph display["Display path — never sends"]
+        understanding["Request understanding<br/>ossagent/understanding<br/>display + approval 1 only"]
+    end
+
+    subgraph prepare["Task-T preparation — SDK owns the values"]
+        extraction["SDK slot extraction<br/>from the operator's original text"]
+        taskt["Task-T<br/>slot.* failure blocks before this point"]
+        extraction --> taskt
+    end
+
+    subgraph runtime["Deterministic client runtime — ossagent/runtime"]
+        manager["RunManager<br/>run lifecycle · long-task tracking"]
+        flow["Client flow<br/>performatives · rounds · Task state"]
+        store[("Client store<br/>client-state.sqlite3<br/>wire.jsonl")]
+        transport["NMS transport<br/>SSE / webhook"]
+        manager --> flow
+        flow --> transport
+        manager --> store
+    end
+
+    subgraph decision["Decision subsystem — ossagent/decision"]
+        provider["Decision provider<br/>ADK or operator"]
+        model["Decision model<br/>accept / reject / abort / counter"]
+        policy["Client policy + grounding<br/>acceptance limits · ungrounded values"]
+        provider --> model
+        provider --- policy
+    end
+
+    nms["Vendor NMS or local reference server"]
+    report(["Run report / transcript"])
+
+    operator --> understanding
+    operator --> extraction
+    taskt --> flow
+    flow <-->|"one inbound proposal → one decision"| provider
+    transport <-->|"A2A-T or standard A2A"| nms
+    store --> report
+```
+
+Reading the pipeline:
+
+- Request understanding is a **side path**: it produces the display/approval reading and never
+  contributes Task-T values.
+- The SDK extraction is the only producer of Task-T; a `slot.*` failure stops the run before a
+  Task-T exists.
+- `RunManager` owns the run, long-task tracking and persistence; `client_flow` owns performatives,
+  rounds, preconditions and terminal handling.
+- The decision provider is model-backed in automatic mode and operator-backed in confirm/manual
+  mode. It returns a decision; it never emits a performative or advances a round.
+- The pure A2A hop uses `ossagent/runtime/pure_client_flow.py` and `ossagent/decision/pure/` but
+  keeps the same ownership split.
 
 ## 2. Protocol paths
 

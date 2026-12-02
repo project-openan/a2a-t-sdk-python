@@ -23,7 +23,7 @@ flowchart LR
         tester["/tester 验收台"]
         status["/status（只读）"]
         receiver["Webhook 接收端 :9000"]
-        runtime["客户端 run（RunManager）<br/>请求理解 → SDK slot 抽取 → Task-T<br/>决策模型 → 协商答复"]
+        runtime["OSS Agent 运行时<br/>RunManager · client flow · NMS transport<br/>（内部结构见 1.1）"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
@@ -68,6 +68,65 @@ flowchart LR
   sessions）；`runs/<runId>/wire.jsonl` 保存每个 run 的原始报文；`runs/task-status.sqlite3`
   属于本地参考服务端。
 - trace、Langfuse、metrics 导出为 best-effort，不改变协议结果。
+
+### 1.1 OSS Agent 运行时内部
+
+上面的拓扑刻意停在进程边界。在 UI 进程内部，OSS Agent 走一条确定性流水线，只有决策步骤由
+模型驱动。
+
+```mermaid
+flowchart TB
+    operator(["运维请求"])
+
+    subgraph display["展示路径 — 不参与发送"]
+        understanding["请求理解<br/>ossagent/understanding<br/>仅展示与 approval 1"]
+    end
+
+    subgraph prepare["Task-T 准备 — 业务值由 SDK 拥有"]
+        extraction["SDK slot 抽取<br/>唯一输入是运维原文"]
+        taskt["Task-T<br/>slot.* 失败在此前拦截"]
+        extraction --> taskt
+    end
+
+    subgraph runtime["确定性客户端运行时 — ossagent/runtime"]
+        manager["RunManager<br/>run 生命周期 · 长任务跟踪"]
+        flow["Client flow<br/>performative · 轮次 · Task 状态"]
+        store[("客户端存储<br/>client-state.sqlite3<br/>wire.jsonl")]
+        transport["NMS transport<br/>SSE / webhook"]
+        manager --> flow
+        flow --> transport
+        manager --> store
+    end
+
+    subgraph decision["决策子系统 — ossagent/decision"]
+        provider["决策 provider<br/>ADK 或 operator"]
+        model["决策模型<br/>accept / reject / abort / counter"]
+        policy["客户端策略 + grounding<br/>接受边界 · 未落地的值"]
+        provider --> model
+        provider --- policy
+    end
+
+    nms["厂商网管或本地参考服务端"]
+    report(["Run 报告 / 对话记录"])
+
+    operator --> understanding
+    operator --> extraction
+    taskt --> flow
+    flow <-->|"一个入站提案 → 一个决策"| provider
+    transport <-->|"A2A-T 或标准 A2A"| nms
+    store --> report
+```
+
+读图要点：
+
+- 请求理解是**旁路**：只产出展示与审批用的解读，绝不向 Task-T 提供业务值。
+- SDK slot 抽取是 Task-T 的唯一生产者；`slot.*` 失败会在 Task-T 存在之前终止 run。
+- `RunManager` 负责 run 生命周期、长任务跟踪与持久化；`client_flow` 负责 performative、轮次、
+  前置条件与终态处理。
+- 自动模式下决策 provider 由模型支撑，confirm/manual 模式下由运维输入支撑。它只返回决策，
+  不发送 performative，也不推进轮次。
+- pure A2A 链路使用 `ossagent/runtime/pure_client_flow.py` 与 `ossagent/decision/pure/`，但
+  保持相同的职责划分。
 
 ## 2. 协议链路
 
