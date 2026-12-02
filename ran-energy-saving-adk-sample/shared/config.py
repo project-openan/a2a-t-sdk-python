@@ -343,7 +343,7 @@ def _resolved_dir(values: dict[str, str | None], key: str, default: Path) -> str
 def _pure_hop(values: dict[str, str | None], discovery: str) -> str:
     """Resolve the hop of a standard A2A request, rejecting an unsupported value.
 
-    A vendor-NMS deployment defaults to the direct hop: the client agent is the only agent layer,
+    A vendor-NMS deployment defaults to the direct hop: the OSS Agent is the only client layer,
     so the NMS Task is the only Task. A local deployment defaults to the direct RAN Agent hop.
     """
     explicit = _env_value(values, PURE_HOP_ENV_KEY, "").strip().lower()

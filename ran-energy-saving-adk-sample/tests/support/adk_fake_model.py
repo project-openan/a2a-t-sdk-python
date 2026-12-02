@@ -5,7 +5,7 @@ system instruction or message contents (the ADK identity processor injects the a
 serves the script's turns in order. Turn progress is derived from the number of function-response
 parts already present in the request, so the model is stateless and safe to share across sessions.
 
-The deterministic tests use this fake model for the **client decision agent** only; the server is a
+The deterministic tests use this fake model for the **decision model** only; the server is a
 deterministic A2A executor with no ADK model. Tests can still inject custom scripts with
 :func:`build_fake_model`, and the scored scenarios build their client script with
 :func:`build_client_script`.
@@ -31,8 +31,8 @@ from shared.models import NegotiationDecision
 #: Model name reported by the fake model.
 DEFAULT_MODEL_NAME = "fake-ran-energy-saving"
 
-#: Client agent name; the test script is keyed by it.
-CLIENT_AGENT_NAME = "ran_energy_request_agent"
+#: Decision model name; the test script is keyed by it.
+DECISION_MODEL_NAME = "ran_energy_negotiation_decision"
 
 #: Final text served when a script runs out of turns.
 DEFAULT_FINAL_TEXT = "RAN energy-saving task completed."
@@ -117,9 +117,9 @@ class FakeScript:
     progress: Literal["function_responses", "model_turns"] = PROGRESS_FUNCTION_RESPONSES
 
 
-#: Client agent script: one structured decision, no tool call.
+#: Decision model script: one structured decision, no tool call.
 DEFAULT_CLIENT_SCRIPT = FakeScript(
-    marker=CLIENT_AGENT_NAME,
+    marker=DECISION_MODEL_NAME,
     turns=(
         FakeTurn(
             text=(
@@ -260,15 +260,15 @@ def build_client_script(decisions: Sequence[NegotiationDecision]) -> FakeScript:
     """Build the client decision script returning one structured decision per turn.
 
     The script uses the same marker as :data:`DEFAULT_CLIENT_SCRIPT`, so it matches the
-    ``ran_energy_request_agent`` instruction. Its turns issue no tool calls, so it advances on the
-    model turns of the ADK session: one recorded negotiation round asks the client agent for exactly
+    ``ran_energy_negotiation_decision`` instruction. Its turns issue no tool calls, so it advances on the
+    model turns of the ADK session: one recorded negotiation round asks the decision model for exactly
     one decision.
 
     Args:
         decisions: Decisions returned in order; each becomes one JSON-text model turn.
     """
     return FakeScript(
-        marker=CLIENT_AGENT_NAME,
+        marker=DECISION_MODEL_NAME,
         turns=tuple(
             FakeTurn(text=decision.model_dump_json(exclude_none=True)) for decision in decisions
         ),

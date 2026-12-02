@@ -36,6 +36,13 @@ from a2a.utils.constants import TransportProtocol
 from a2a_t.client.a2at_client import A2ATClient
 from a2a_t.core.metadata import NegotiationContext
 from dotenv import dotenv_values
+from ossagent.decision.policy import ClientPolicy
+from ossagent.decision.provider import (
+    AdkDecisionProvider,
+    ConfirmingDecisionProvider,
+    ManualDecisionProvider,
+    NegotiationDecisionProvider,
+)
 from shared.agent_card import AGENT_CARD_NAME, AGENT_CARD_ORGANIZATION
 from shared.config import (
     DISCOVERY_NMS,
@@ -89,13 +96,6 @@ from protocol.client_flow import (
     SseClientTransport,
     WebhookClientTransport,
     run_client_flow,
-)
-from protocol.client_policy import ClientPolicy
-from protocol.decision_provider import (
-    AdkDecisionProvider,
-    ConfirmingDecisionProvider,
-    ManualDecisionProvider,
-    NegotiationDecisionProvider,
 )
 from protocol.discovery import DiscoveredAgent, discover_agent
 from protocol.intent import (
@@ -307,7 +307,7 @@ def _decision_provider(
     mode: str,
     *,
     model: Any | None = None,
-    client_agent_factory: Callable[[Any], Any] | None = None,
+    decision_model_factory: Callable[[Any], Any] | None = None,
 ) -> NegotiationDecisionProvider:
     """Build the decision provider of one client mode.
 
@@ -329,7 +329,7 @@ def _decision_provider(
             config,
             run_spec,
             model=model,
-            client_agent_factory=client_agent_factory,
+            decision_model_factory=decision_model_factory,
         )
     raise ClientRuntimeError(f"Unsupported client mode: {mode}; expected one of {SUPPORTED_MODES}")
 
@@ -339,7 +339,7 @@ def _build_adk_decision_provider(
     run_spec: RunSpec,
     *,
     model: Any | None,
-    client_agent_factory: Callable[[Any], Any] | None,
+    decision_model_factory: Callable[[Any], Any] | None,
 ) -> AdkDecisionProvider:
     """Build one ADK decision provider for automatic decisions or manual-answer structuring."""
     # The traced wrapper keeps the ADK decision turns visible in the trace timeline. The original
@@ -349,7 +349,7 @@ def _build_adk_decision_provider(
         model=build_traced_adk_model(config, model=model),
         user_request=run_spec.user_request,
         session_db_path=config.client_db_path,
-        agent_factory=client_agent_factory,
+        agent_factory=decision_model_factory,
         policy=ClientPolicy.from_config(config),
     )
 
@@ -769,7 +769,7 @@ class ClientRuntime:
                         event_sink=event_sink,
                         trace_sink=sink,
                         # A direct hop continues the vendor Task; the local hop continues the
-                        # client agent's outer Task and lets it forward to its binding.
+                        # OSS Agent's outer Task and lets it forward to its binding.
                         task_id=(target_task_id if direct_hop else target_server_task_id)
                         if modify_mode
                         else None,
@@ -1000,7 +1000,7 @@ async def build_client_runtime(
     run_id: str = "",
     env_path: Path | None = None,
     trace_sink: Callable[[dict[str, object]], None] | None = None,
-    client_agent_factory: Callable[[Any], Any] | None = None,
+    decision_model_factory: Callable[[Any], Any] | None = None,
     pure_answer: Callable[[dict[str, object]], str | Awaitable[str]] | None = None,
     intent_processor_factory: Callable[[SampleConfig], IntentProcessor] | None = None,
     prepared_task_t: str | None = None,
@@ -1019,7 +1019,7 @@ async def build_client_runtime(
         env_path: source ``.env`` used for discovery and for the per-run SDK ``.env``.
         trace_sink: optional trace sink attached **before** the SDK and ADK clients are
             built, so their LLM/tool producers are traced from the first call.
-        client_agent_factory: optional builder of the ADK decision agent from its model.
+        decision_model_factory: optional builder of the decision model from its model.
         pure_answer: callback answering one pure ``INPUT_REQUIRED`` event. Pure mode skips the
             A2A-T SDK facade and the negotiation decision provider entirely.
         intent_processor_factory: optional builder of the business intent layer; when omitted,
@@ -1180,7 +1180,7 @@ async def build_client_runtime(
                         config,
                         run_spec,
                         model=None,
-                        client_agent_factory=client_agent_factory,
+                        decision_model_factory=decision_model_factory,
                     )
                 except Exception as exc:  # noqa: BLE001 - optional preview capability
                     _LOGGER.warning("manual answer parsing unavailable: %s", exc)
@@ -1189,7 +1189,7 @@ async def build_client_runtime(
                 config,
                 run_spec,
                 mode,
-                client_agent_factory=client_agent_factory,
+                decision_model_factory=decision_model_factory,
             )
             if isinstance(provider, ConfirmingDecisionProvider):
                 # The confirmation mode already builds an ADK provider for its recommendation;
@@ -1205,7 +1205,7 @@ async def build_client_runtime(
                         config,
                         run_spec,
                         model=None,
-                        client_agent_factory=client_agent_factory,
+                        decision_model_factory=decision_model_factory,
                     )
                 except Exception as exc:  # noqa: BLE001 - optional preview capability
                     _LOGGER.warning("manual answer parsing unavailable: %s", exc)

@@ -1,4 +1,4 @@
-"""SQLite persistence of the client agent's conversations, runs and negotiations.
+"""SQLite persistence of the OSS Agent's conversations, runs and negotiations.
 
 The client and the RAN server are two systems with two databases:
 

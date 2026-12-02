@@ -2483,7 +2483,7 @@ function renderProtocol() {
         : ui.copy.protocol.a2at;
   }
   // The deployment decides the pure-A2A topology: the local demo calls the local RAN Agent, the
-  // vendor NMS is a black box the client agent addresses directly, and the direct pure hop calls
+  // vendor NMS is a black box the OSS Agent addresses directly, and the direct pure hop calls
   // that NMS itself.
   const nms = Boolean(ui.meta?.nmsTasksEnabled);
   const direct = pure && hopOf() === "nms";

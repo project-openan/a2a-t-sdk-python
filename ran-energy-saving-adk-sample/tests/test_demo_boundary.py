@@ -23,7 +23,7 @@ def _child_env() -> dict[str, str]:
 _CORE_MODULES = (
     "protocol.client_runtime",
     "protocol.client_service",
-    "protocol.decision_provider",
+    "ossagent.decision.provider",
     "protocol.pre_task_negotiation",
     "protocol.negotiation_policy",
     "protocol.server_app",

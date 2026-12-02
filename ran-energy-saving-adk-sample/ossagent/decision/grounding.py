@@ -23,9 +23,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from shared.models import NegotiationProposeView
-
 from protocol.target_grammar import find_segments
+from shared.models import NegotiationProposeView
 
 
 #: One Task-T value the automatic decision may not send.

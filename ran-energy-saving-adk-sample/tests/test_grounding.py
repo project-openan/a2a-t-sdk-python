@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from protocol.grounding import find_ungrounded, grounding_reask_text, server_target_rates
+from ossagent.decision.grounding import find_ungrounded, grounding_reask_text, server_target_rates
 from shared.models import NegotiationAreaOption, NegotiationOptions, NegotiationProposeView
 
 _TARGET = "{00:00~07:00,2Mbps}, {07:00~23:00,20Mbps}, {23:00~24:00,2Mbps}"

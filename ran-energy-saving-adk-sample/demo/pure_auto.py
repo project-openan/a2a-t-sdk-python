@@ -6,7 +6,7 @@ vendor negotiates in prose. The answer is built in two tiers:
 1. a deterministic plan (:mod:`demo.pure_concession`) when the terse question has a value the
    request itself implies (a rate-quality term, a bare rate, or a long-outage concession);
 2. the ADK decision agent for everything else, sanitized by
-   :func:`protocol.pure_answer_guard.sanitize_pure_decision` and rendered as free text.
+   :func:`ossagent.decision.pure_guard.sanitize_pure_decision` and rendered as free text.
 
 A value the client does not own is never invented. The NMS owns the network inventory (regions,
 sites, RAT capabilities, frequencies), so when a question asks for one and neither tier can ground
@@ -21,11 +21,11 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any, Final
 
-from protocol.client_policy import ClientPolicy
-from protocol.decision_provider import NegotiationDecisionProvider
-from protocol.grounding import server_target_rates
-from protocol.manual_answer import missing_item_labels
-from protocol.pure_answer_guard import sanitize_pure_decision
+from ossagent.decision.grounding import server_target_rates
+from ossagent.decision.manual_answer import missing_item_labels
+from ossagent.decision.policy import ClientPolicy
+from ossagent.decision.provider import NegotiationDecisionProvider
+from ossagent.decision.pure_guard import sanitize_pure_decision
 from protocol.pure_client_flow import pure_proposal_view
 from shared.models import DecisionBasis, NegotiationDecision
 

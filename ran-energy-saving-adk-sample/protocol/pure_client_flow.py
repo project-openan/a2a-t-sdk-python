@@ -17,6 +17,8 @@ from typing import Final
 from a2a.client.client import ClientCallContext
 from a2a.types import Role, SendMessageRequest
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
+from ossagent.decision.grounding import server_target_rates
+from ossagent.decision.manual_answer import requires_operator_decision
 from shared.config import (
     DEFAULT_HTTP_TIMEOUT_SECONDS,
     PURE_FOLLOWUP_BOTH,
@@ -33,8 +35,6 @@ from protocol.client_flow import (
     _fill_result,
     _final_state,
 )
-from protocol.grounding import server_target_rates
-from protocol.manual_answer import requires_operator_decision
 from protocol.messages import is_negotiation_message, metadata_to_dict
 
 _LOGGER = logging.getLogger("ran_energy_saving.pure_client_flow")
@@ -349,7 +349,7 @@ def _pending_negotiation(
 
     The local sample tags a negotiation with its ``pure`` metadata; a real NMS returns a standard
     A2A status without that tag. An ``approval`` phase belongs to the RAN Agent and is not
-    answered by the client agent.
+    answered by the decision model.
 
     A vendor that does not negotiate at the protocol level answers a pure request with a plain
     agent ``message`` (no Task, no negotiation metadata). ``allow_plain_question`` makes that

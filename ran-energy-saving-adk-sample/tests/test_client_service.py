@@ -15,6 +15,7 @@ from a2a.types import Artifact, Message, Role, Task, TaskState, TaskStatus
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
 from demo.catalog import DemoRunCatalog
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
+from ossagent.decision.provider import CLIENT_APP_NAME, CLIENT_USER_ID, DecisionTimeoutError
 from protocol.client_flow import ClientFlowResult, CorrectionProvider, CorrectionRequest
 from protocol.client_service import RunConflictError, RunManager
 from protocol.client_service.run_manager import HANDED_OVER
@@ -23,7 +24,6 @@ from protocol.client_store import (
     SqliteClientStore,
     read_client_run_detail,
 )
-from protocol.decision_provider import CLIENT_APP_NAME, CLIENT_USER_ID, DecisionTimeoutError
 from shared.config import SampleConfig
 from shared.metrics import render_prometheus, reset_metrics
 from shared.models import NegotiationDecision, NegotiationProposeView

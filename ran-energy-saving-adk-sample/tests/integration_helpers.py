@@ -34,9 +34,9 @@ from demo.composition import (
     build_demo_task_t_precheck,
 )
 from demo.scenario import LANGUAGE_EN, ExpectedStep
+from ossagent.decision.provider import AdkDecisionProvider
 from protocol.client_flow import ClientFlowResult, ClientTransport
 from protocol.client_runtime import MODE_AUTO
-from protocol.decision_provider import AdkDecisionProvider
 from protocol.messages import is_negotiation_message, metadata_to_dict, parse_negotiation_context
 from protocol.server_app import ServerRuntime, build_server_runtime
 from shared.config import (

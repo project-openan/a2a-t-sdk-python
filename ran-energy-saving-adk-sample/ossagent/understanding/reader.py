@@ -17,7 +17,7 @@ from google.adk.agents import LlmAgent
 from google.adk.models.base_llm import BaseLlm
 from shared.model_factory import build_adk_model
 
-from demo.request_understanding.schema import BusinessIntent
+from ossagent.understanding.schema import BusinessIntent
 
 #: Name of the request-understanding model call.
 REQUEST_UNDERSTANDING_NAME = "ran_energy_request_understanding"

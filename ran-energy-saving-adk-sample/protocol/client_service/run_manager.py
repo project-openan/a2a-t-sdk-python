@@ -21,6 +21,8 @@ from a2a.types import GetTaskRequest, TaskState
 from a2a_t.core.metadata import NegotiationContext
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
+from ossagent.decision.manual_answer import missing_item_labels
+from ossagent.decision.provider import DecisionTimeoutError, sweep_stale_sessions
 from shared.config import (
     DISCOVERY_DIRECT,
     DISCOVERY_NMS,
@@ -93,8 +95,6 @@ from protocol.client_store import (
     now_iso,
 )
 from protocol.client_store.store import _pid_alive
-from protocol.decision_provider import DecisionTimeoutError, sweep_stale_sessions
-from protocol.manual_answer import missing_item_labels
 from protocol.pure_client_flow import build_follow_up_request, pure_proposal_view
 from protocol.run_metrics import append_metrics_jsonl, build_run_metrics
 from protocol.run_spec import RunCatalog
@@ -424,7 +424,7 @@ def _recommendation_frame(
     else:
         frame["recommendationUnavailable"] = True
         frame["recommendationError"] = (
-            recommendation_error or "The client agent produced no recommendation for this proposal."
+            recommendation_error or "The decision model produced no recommendation for this proposal."
         )
     return frame
 
@@ -1108,7 +1108,7 @@ class RunManager:
             negotiation_principles=resolved_negotiation_principles,
             principles_version=resolved_principles_version,
         )
-        # A tester run's reply is the client agent's own decision: it must see the basis and must
+        # A tester run's reply is the OSS Agent's own decision: it must see the basis and must
         # not be rewritten by the process policy. Every other run keeps both defaults.
         if _is_tester_source(run.source):
             run.decision_basis = DecisionBasis(
@@ -1713,7 +1713,7 @@ class RunManager:
                 runtime_kwargs["prepared_task_t"] = run.prepared_task_t
                 runtime_kwargs["prepared_filled"] = run.prepared_filled
             if run.protocol == PROTOCOL_PURE and _is_tester_source(run.source):
-                # A tester pure run asks the client agent for its answer instead of letting the
+                # A tester pure run asks the decision model for its answer instead of letting the
                 # process policy apply the case conditions; this is test-side input, not a
                 # protocol fact.
                 runtime_kwargs["pure_reply_source"] = "agent"

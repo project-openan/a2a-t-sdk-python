@@ -29,7 +29,7 @@ from shared.json_text import iter_json_objects
 from shared.model_factory import build_traced_adk_model
 from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 
-from demo.request_understanding import BusinessIntent, build_request_reader
+from ossagent.understanding import BusinessIntent, build_request_reader
 
 _LOGGER = logging.getLogger("ran_energy_saving.intent")
 

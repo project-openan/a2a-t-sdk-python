@@ -23,7 +23,7 @@ flowchart LR
         tester["/tester 验收台"]
         status["/status（只读）"]
         receiver["Webhook 接收端 :9000"]
-        runtime["客户端 run（RunManager）<br/>请求理解 → SDK slot 抽取 → Task-T<br/>客户端决策 agent → 协商答复"]
+        runtime["客户端 run（RunManager）<br/>请求理解 → SDK slot 抽取 → Task-T<br/>决策模型 → 协商答复"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
@@ -72,20 +72,19 @@ flowchart LR
 ## 2. 协议链路
 
 - **A2A-T**：Task-T + Negotiation-T 扩展。SDK 从运维原文抽取 slot 并生成 Task-T；`slot.*`
-  失败在 Task-T 生成前拦截，客户端 agent 应答
-  information / target / feasibility 提案。
-- **标准 A2A**：普通消息 + `TASK_STATE_INPUT_REQUIRED` 续传。两条链路使用同一个决策 agent 和
+  失败在 Task-T 生成前拦截，决策模型应答 information / target / feasibility 提案。
+- **标准 A2A**：普通消息 + `TASK_STATE_INPUT_REQUIRED` 续传。两条链路使用同一个决策模型和
   同一套 run/task 存储。
 - pure hop 只支持**直连**：`UI → 网管` 或 `UI → 本地服务端`。已废弃的
   `UI → OSS Agent → downstream` 代理不在交付范围内。
 
 ## 3. 决策职责
 
-1. **请求理解**（`demo/request_understanding`）：仅用于展示与 approval 1，不重写请求、不生成
+1. **请求理解**（`ossagent/understanding`）：仅用于展示与 approval 1，不重写请求、不生成
    Task-T 业务值。
 2. **SDK slot 抽取**：Task-T 的唯一来源；抽取失败在 Task-T 生成前拦截，生成成功只记录为本地
    通过证据，不再做第二次内容校验。
-3. **客户端决策 agent**（`demo/agents/client_agent`）：依据服务端提案、运维原文与冻结的协商
+3. **决策模型**（`ossagent/decision/decision_model.py`）：依据服务端提案、运维原文与冻结的协商
    原则，产生协商答复及 accept/reject/abort 决策。
 4. **确定性规则**决定协议正确性：performative、轮次、Task 生命周期、终态与前置条件。模型不拥有
    这些判断。

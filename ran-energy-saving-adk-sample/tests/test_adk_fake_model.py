@@ -11,7 +11,7 @@ from google.genai import types
 from shared.models import NegotiationDecision
 
 from tests.support.adk_fake_model import (
-    CLIENT_AGENT_NAME,
+    DECISION_MODEL_NAME,
     DEFAULT_FINAL_TEXT,
     PROGRESS_MODEL_TURNS,
     FakeLlm,
@@ -40,7 +40,7 @@ async def _collect(model: FakeLlm, request: LlmRequest) -> list[LlmResponse]:
 @pytest.mark.asyncio
 async def test_client_script_returns_a_negotiation_decision() -> None:
     model = build_fake_model()
-    request = _request(CLIENT_AGENT_NAME, "Decide on the proposed energy-saving plan.")
+    request = _request(DECISION_MODEL_NAME, "Decide on the proposed energy-saving plan.")
 
     responses = await _collect(model, request)
 
@@ -64,7 +64,7 @@ def test_build_client_script_returns_the_decisions_in_order() -> None:
 
     script = build_client_script(decisions)
 
-    assert script.marker == CLIENT_AGENT_NAME
+    assert script.marker == DECISION_MODEL_NAME
     assert script.progress == PROGRESS_MODEL_TURNS
     parsed = [json.loads(turn.text or "") for turn in script.turns]
     assert [item["action"] for item in parsed] == ["counter", "accept"]
@@ -81,7 +81,7 @@ async def test_client_script_advances_on_model_turns() -> None:
         ]
     )
     model = build_fake_model([script])
-    request = _request(CLIENT_AGENT_NAME)
+    request = _request(DECISION_MODEL_NAME)
 
     first = (await _collect(model, request))[0]
     first_text = (first.content.parts or [])[0].text if first.content is not None else None

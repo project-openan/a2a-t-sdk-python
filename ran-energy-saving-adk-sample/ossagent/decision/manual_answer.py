@@ -1,7 +1,7 @@
 """Manual-answer helpers of the client negotiation flow.
 
 The presentation lets an engineer answer a server proposal in natural language. The answer is not
-sent as free text blindly: the client agent structures it into a ``NegotiationDecision`` first, the
+sent as free text blindly: the decision model structures it into a ``NegotiationDecision`` first, the
 engineer previews the parsed values, and only then does the normal decision endpoint submit it.
 
 This module owns the proposal-text parsing used to show the requested items and to ground the
