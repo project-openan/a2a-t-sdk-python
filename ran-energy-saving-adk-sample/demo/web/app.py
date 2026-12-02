@@ -32,7 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from eval.osp.catalog import CaseCatalog
+from eval.corpus.catalog import CaseCatalog
 from langfuse_export.config import Config as LangfuseConfig
 from langfuse_export.config import ConfigError as LangfuseConfigError
 from langfuse_export.config import load_config as load_langfuse_config
@@ -998,7 +998,7 @@ def create_app(
             )
         run.pending_decision = False
         run.pending_answer_source = source.strip() if isinstance(source, str) and source.strip() else None
-        # OSP `AQ`: the answer moment is here, not when the grounded decision is recorded later.
+        # Acceptance-report `AQ`: the answer moment is here, not when the grounded decision is recorded later.
         run.mark_decision_answered()
         set_answer_text = getattr(provider, "set_answer_text", None)
         if callable(set_answer_text):

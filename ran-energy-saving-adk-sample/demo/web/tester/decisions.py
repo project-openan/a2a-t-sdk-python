@@ -1,4 +1,4 @@
-"""Per-case reference replies derived from the OSP YAML.
+"""Per-case reference replies derived from the case YAML.
 
 The A2A P column is the recorded plain-text answer to the intermediary hop. The tester no longer
 replays it: it is exported next to the case so the client agent's own answer can be reviewed

@@ -102,7 +102,7 @@ def pure_answer_from_event(
 
 
 #: One deterministic sentence per Task-T parameter, in reading order. The wording follows the
-#: answers the OSP evaluation set records for the vendor's plain-A2A dialogue ("The region is X.",
+#: answers the case corpus records for the vendor's plain-A2A dialogue ("The region is X.",
 #: "Set the guaranteed throughput targets: ..."), so the vendor can parse the value it asked for.
 _ANSWER_TEMPLATES: Final[tuple[tuple[str, str], ...]] = (
     ("region", "The region is {value}."),

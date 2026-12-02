@@ -287,11 +287,11 @@ class RunState:
     _producer_spans: dict[str, str] = field(default_factory=dict, repr=False)
     _nego_seq: int = field(default=0, repr=False)
     _user_turn_id: str | None = field(default=None, repr=False)
-    #: The first Task creation/modification success is recorded once per run (OSP `AN`).
+    #: The first Task creation/modification success is recorded once per run (acceptance-report `AN`).
     _task_created_emitted: bool = field(default=False, repr=False)
     #: The business intent is promoted to its own span once per run (A2A-T or pure hop).
     _intent_span_emitted: bool = field(default=False, repr=False)
-    #: Wall-clock and monotonic time the engineer answered a negotiation (OSP `AQ`).
+    #: Wall-clock and monotonic time the engineer answered a negotiation (acceptance-report `AQ`).
     _decision_answered_at: tuple[str, float] | None = field(default=None, repr=False)
     _persist_tasks: set[asyncio.Task[object]] = field(default_factory=set, repr=False)
     _recorder: TraceRecorder = field(init=False, repr=False)
@@ -362,7 +362,7 @@ class RunState:
         """Record the engineer's answer time before the decision is structured and grounded.
 
         The decision span is written after the manual structurer and the grounding pass, so its
-        own timestamp is later than the click. OSP's negotiation latency uses the answer moment.
+        own timestamp is later than the click. The acceptance metric's negotiation latency uses the answer moment.
         """
         self._decision_answered_at = (_now_iso(), time.perf_counter())
 
@@ -705,7 +705,7 @@ class RunState:
             round_number = value if isinstance(value, int) and not isinstance(value, bool) else None
         context_value = entry.get("contextId")
         # A proposal keeps the kind its performative gives it: the phase export uses it as the
-        # client-side negotiation-start carrier (OSP AJ), and the "message" envelope would hide
+        # client-side negotiation-start carrier (acceptance-report AJ), and the "message" envelope would hide
         # it among every other inbound message.
         span_kind = "propose" if entry.get("kind") == "propose" else str(event.get("kind") or "event")
         if span_kind != "propose" and isinstance(pure_detail, Mapping) and pure_detail.get("kind") == "negotiation":
@@ -803,7 +803,7 @@ class RunState:
         event: Mapping[str, object],
         server_intent: Mapping[str, object] | None = None,
     ) -> None:
-        """Record the first Task creation/modification success (OSP ``AN``).
+        """Record the first Task creation/modification success (acceptance-report ``AN``).
 
         ``TASK_STATE_SUBMITTED`` is the A2A-defined success signal and works for Create and
         Modify alike; the business text is locale-dependent. The structured payload the
@@ -932,7 +932,7 @@ class RunState:
         )
         if self.pending_answer_source:
             entry["answerSource"] = self.pending_answer_source
-        # OSP `AQ`: use the engineer's answer time as the span start (the span is written after
+        # Acceptance-report `AQ`: use the engineer's answer time as the span start (the span is written after
         # the manual structurer and the grounding pass). Automatic decisions keep the default.
         answered = self._decision_answered_at
         self._decision_answered_at = None

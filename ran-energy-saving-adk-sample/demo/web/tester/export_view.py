@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
-from eval.osp.compare import (
+from eval.corpus.compare import (
     INTENT_ROW_ADDED,
     INTENT_ROW_CHANGED,
     INTENT_ROW_MISSING,
@@ -30,7 +30,7 @@ from eval.osp.compare import (
     structure_diffs,
     structure_equal,
 )
-from eval.osp.intent_schema import OSP_INTENT_KEYS
+from eval.corpus.intent_schema import CORPUS_INTENT_KEYS
 from protocol.client_service import RunState
 
 from demo.web.tester.messages import TesterMessages
@@ -311,9 +311,9 @@ def render_intent_diff(
 ) -> str:
     """Render the difference between the reference and the answer intent.
 
-    An OSP intent is compared with the same normalization the pass/fail decision uses, so a
+    A corpus intent is compared with the same normalization the pass/fail decision uses, so a
     notation-only difference is reported as an expression difference instead of a value change.
-    A document outside the OSP schema falls back to a structural walk. ``完全一致`` when both
+    A document outside the corpus schema falls back to a structural walk. ``完全一致`` when both
     documents agree; ``""`` when the answer intent was not collected (pure A2A or a batch that
     stopped before the SDK stages).
 
@@ -323,7 +323,7 @@ def render_intent_diff(
         messages = TesterMessages()
     if not isinstance(expected, Mapping) or not isinstance(actual, Mapping):
         return ""
-    if _is_osp_intent(expected) and _is_osp_intent(actual):
+    if _is_corpus_intent(expected) and _is_corpus_intent(actual):
         lines = [
             line
             for row in flatten_intent(expected, actual)
@@ -360,7 +360,7 @@ def intent_structure(
     ):
         return {"semantic": "unavailable", "structure": "unavailable", "diffs": []}
     rows = flatten_intent(expected, actual)
-    # A document outside the OSP schema has no normalizer: exact equality is the only semantic
+    # A document outside the corpus schema has no normalizer: exact equality is the only semantic
     # reading available, and it still keeps a structure-only difference visible below.
     semantic_same = (
         all(row.verdict == INTENT_ROW_SAME for row in rows) if rows else expected == actual
@@ -429,9 +429,9 @@ def intent_structure_label(
     )
 
 
-def _is_osp_intent(document: Mapping[str, object]) -> bool:
-    """Return whether every key of one document belongs to the OSP intent schema."""
-    return set(document) <= set(OSP_INTENT_KEYS)
+def _is_corpus_intent(document: Mapping[str, object]) -> bool:
+    """Return whether every key of one document belongs to the corpus intent schema."""
+    return set(document) <= set(CORPUS_INTENT_KEYS)
 
 
 def _flattened_diff_line(row: CompareRow, messages: TesterMessages) -> str:

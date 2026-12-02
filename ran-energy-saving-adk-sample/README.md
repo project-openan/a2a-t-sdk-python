@@ -58,7 +58,7 @@ the vendor NMS; the sample has no local approval/MML mock.
 
 ## 3. Tester console
 
-`/tester` runs the OSP case corpus (`eval/osp/cases`) against the configured endpoint and exports
+`/tester` runs the case corpus (`eval/corpus/cases`) against the configured endpoint and exports
 an xlsx report with per-stage evidence: Task-T, validation, send, negotiation, accepted, working,
 final. The client always uses the live decision agent; Q/P columns are kept as expectation
 reference data and are not replayed.
@@ -77,7 +77,7 @@ The sample has one process-level language: `--language en-US|zh-CN` (also `A2AT_
 launcher default is `en-US`. It selects the SDK prompt resources, scenario data, presentation,
 `/tester` and `/status`; changing it requires a restart. The tester records the language each batch
 was created in, so opening an older batch after a language change keeps that batch's messages and
-export in their original language, with a notice in the console. OSP case text, wire/trace evidence
+export in their original language, with a notice in the console. Case text, wire/trace evidence
 and protocol error text are never translated.
 
 ## 4. Observability

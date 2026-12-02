@@ -26,7 +26,7 @@ from demo.web.tester.service import (
     MAX_CONCURRENCY,
     MAX_ROUNDS,
 )
-from eval.osp.runner import load_cases
+from eval.corpus.runner import load_cases
 from openpyxl import load_workbook
 from protocol.client_flow import ClientFlowResult
 from shared.config import SampleConfig
@@ -212,7 +212,7 @@ async def _wait_batch(
     raise AssertionError(f"batch {batch_id} did not finish")
 
 
-async def test_the_catalog_lists_the_100_osp_cases(client: httpx.AsyncClient) -> None:
+async def test_the_catalog_lists_the_100_corpus_cases(client: httpx.AsyncClient) -> None:
     response = await client.get("/api/tester/catalog")
     assert response.status_code == 200
     payload = response.json()
@@ -846,7 +846,7 @@ async def test_a_legacy_batch_without_an_owner_is_hidden_from_browsers(
     (history / "batch-legacy.json").write_text(
         json.dumps(
             {
-                "schema": "osp-tester/v1",
+                "schema": "tester-report/v1",
                 "batchId": "batch-legacy",
                 "status": "finished",
                 "createdAt": "2026-01-01T00:00:00.000Z",

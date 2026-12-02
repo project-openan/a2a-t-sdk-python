@@ -588,7 +588,7 @@ def _negotiation(
     for entry in rounds.values():
         if entry["notifiedAt"] is None and entry["proposeAt"] is not None:
             # The latest SDK emits a `propose` span the moment the client receives
-            # PROPOSE, which is the same instant the operator is notified (OSP AK/AP).
+            # PROPOSE, which is the same instant the operator is notified (acceptance-report AK/AP).
             entry["notifiedAt"] = entry["proposeAt"]
             entry["notifiedAtSource"] = "propose"
 
