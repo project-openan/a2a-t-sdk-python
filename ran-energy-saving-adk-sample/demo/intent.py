@@ -1,10 +1,10 @@
 """Business intent understanding of the RAN energy-saving demonstration.
 
 The operator's request is the single input: the client sends exactly that text to the A2A-T
-pipeline. This module only *reads* it — the ADK intent agent parses the business fields for the
-intent panel and the approval step, and never rewrites the request. There is no built-in intent
-table and no text-to-intent mapping: known scenarios are ordinary example requests, and their
-deliberate gaps or conflicts come from the text itself.
+pipeline. This module only *reads* it — the request understanding step parses the business fields
+for the intent panel and the approval step, and never rewrites the request. There is no built-in
+intent table and no text-to-intent mapping: known scenarios are ordinary example requests, and
+their deliberate gaps or conflicts come from the text itself.
 """
 
 from __future__ import annotations
@@ -29,15 +29,15 @@ from shared.json_text import iter_json_objects
 from shared.model_factory import build_traced_adk_model
 from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 
-from demo.agents.intent_agent import BusinessIntent, build_intent_agent
+from demo.request_understanding import BusinessIntent, build_request_reader
 
 _LOGGER = logging.getLogger("ran_energy_saving.intent")
 
-#: ADK application name of the intent agent.
-INTENT_APP_NAME: Final[str] = "ran_energy_intent"
+#: ADK application name of the request understanding step.
+REQUEST_UNDERSTANDING_APP_NAME: Final[str] = "ran_energy_request_understanding"
 
-#: ADK user id used for every intent turn.
-INTENT_USER_ID: Final[str] = "ran-energy-operator"
+#: ADK user id used for every request-understanding turn.
+REQUEST_UNDERSTANDING_USER_ID: Final[str] = "ran-energy-operator"
 
 #: Generic site tokens a raw request may use for the n-th site, per language. The default example
 #: requests name real vendor sites, but a replayed or structured request may still say "Site 1" or
@@ -49,7 +49,7 @@ _SITE_TOKENS: Final[dict[str, tuple[str, ...]]] = {
 
 
 class IntentExtractionError(RuntimeError):
-    """Raised when the intent agent returns no parseable business intent."""
+    """Raised when the request understanding step returns no parseable business intent."""
 
 
 class IntentExtractor(Protocol):
@@ -89,24 +89,24 @@ def apply_region_profile_text(
     return updated
 
 
-class AdkIntentExtractor:
-    """Parse one operator request with the ADK intent agent."""
+class AdkIntentReader:
+    """Parse one operator request with the ADK-backed request understanding step."""
 
     def __init__(
         self,
-        agent: Any,
+        reader: Any,
         *,
-        app_name: str = INTENT_APP_NAME,
-        user_id: str = INTENT_USER_ID,
+        app_name: str = REQUEST_UNDERSTANDING_APP_NAME,
+        user_id: str = REQUEST_UNDERSTANDING_USER_ID,
     ) -> None:
-        """Create one extractor over a built intent agent.
+        """Create one reader over a built request-understanding model call.
 
         Args:
-            agent: ADK agent whose ``output_schema`` is :class:`BusinessIntent`.
+            reader: ADK model call whose ``output_schema`` is :class:`BusinessIntent`.
             app_name: ADK application name.
-            user_id: ADK user id of every intent turn.
+            user_id: ADK user id of every request-understanding turn.
         """
-        app = App(name=app_name, root_agent=agent)
+        app = App(name=app_name, root_agent=reader)
         self._runner = Runner(
             app=app,
             app_name=app_name,
@@ -116,10 +116,10 @@ class AdkIntentExtractor:
         self._user_id = user_id
 
     async def extract(self, request: OperatorRequest) -> ProcessedIntent:
-        """Run the intent agent over the operator's text and return its business reading.
+        """Run the request understanding step over the operator's text.
 
         Raises:
-            IntentExtractionError: when the agent produces no parseable :class:`BusinessIntent`.
+            IntentExtractionError: when the step produces no parseable :class:`BusinessIntent`.
         """
         final_event: AdkEvent | None = None
         async for event in self._runner.run_async(
@@ -131,12 +131,14 @@ class AdkIntentExtractor:
                 final_event = event
         intent = _intent_from_event(final_event)
         if intent is None:
-            raise IntentExtractionError("The intent agent returned no parseable BusinessIntent.")
+            raise IntentExtractionError(
+                "The request understanding step returned no parseable BusinessIntent."
+            )
         return _processed_intent(request.text, intent)
 
 
 class DemoIntentProcessor:
-    """Sample intent processor: an ADK/LLM reading of the operator's request."""
+    """Sample intent processor: an LLM reading of the operator's request."""
 
     def __init__(
         self,
@@ -148,7 +150,7 @@ class DemoIntentProcessor:
 
         Args:
             language: process-level language.
-            extractor: ADK intent extractor; ``None`` keeps the raw text (model unavailable).
+            extractor: ADK-backed intent reader; ``None`` keeps the raw text (model unavailable).
         """
         self._language = language
         self._extractor = extractor
@@ -175,7 +177,7 @@ def build_demo_intent_processor(config: SampleConfig) -> IntentProcessor:
     model = build_traced_adk_model(config)
     return DemoIntentProcessor(
         language=config.language,
-        extractor=AdkIntentExtractor(build_intent_agent(model)),
+        extractor=AdkIntentReader(build_request_reader(model)),
     )
 
 
@@ -237,7 +239,7 @@ def _strings(values: object) -> tuple[str, ...]:
 
 
 __all__ = [
-    "AdkIntentExtractor",
+    "AdkIntentReader",
     "DemoIntentProcessor",
     "IntentExtractionError",
     "IntentExtractor",

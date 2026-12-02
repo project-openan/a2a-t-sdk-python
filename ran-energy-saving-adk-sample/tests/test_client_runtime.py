@@ -218,7 +218,7 @@ async def test_a_free_text_request_reaches_the_sdk_unrewritten(
 
 
 @pytest.mark.asyncio
-async def test_a_raw_run_does_not_call_the_intent_agent(
+async def test_a_raw_run_does_not_call_request_understanding(
     offline_config: SampleConfig,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

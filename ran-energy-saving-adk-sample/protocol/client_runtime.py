@@ -198,7 +198,7 @@ def _server_auth_headers(config: SampleConfig) -> dict[str, str]:
 def _intent_fields(intent: ProcessedIntent | None) -> dict[str, object]:
     """Map one parsed intent to the Task-T parameter names used by the accept refill.
 
-    The values come from the intent agent, so the refill has an LLM-derived base even when the
+    The values come from request understanding, so the refill has an LLM-derived base even when the
     decision model only supplies the negotiated item.
     """
     if intent is None:
