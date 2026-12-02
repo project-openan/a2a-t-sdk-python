@@ -56,6 +56,17 @@ flowchart LR
 产品层是 `ossagent/`；`testing/` 与 `web/` 下的内容都是演示/测试外围。performative、轮次与
 Task 生命周期由确定性运行时控制，决策模型只负责给出决策。
 
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [`docs/TECHNICAL-zh.md`](docs/TECHNICAL-zh.md) | 进程拓扑、协议链路、决策职责、持久化 |
+| [`docs/NMS-INTEGRATION-zh.md`](docs/NMS-INTEGRATION-zh.md) | 客户网管对接、`.env`、接口白名单、常见故障 |
+| [`docs/TESTER-ARCHITECTURE-zh.md`](docs/TESTER-ARCHITECTURE-zh.md) | `/tester` 批次、语料与报告 |
+| [`docs/TRACE-METRICS-zh.md`](docs/TRACE-METRICS-zh.md) | trace、Langfuse 与 metrics |
+
+每份文档都有对应的英文版本（去掉 `-zh`）。
+
 ## 1. 快速开始（真机网管）
 
 1. 复制 `env.example` 为 `.env`，填写：
