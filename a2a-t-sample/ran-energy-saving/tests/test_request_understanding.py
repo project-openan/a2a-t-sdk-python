@@ -1,15 +1,15 @@
-"""Tests of the intent layer: an ADK/LLM reading that never rewrites the operator's text."""
+"""Tests of request understanding: an LLM reading that never rewrites the operator's text."""
 
 from __future__ import annotations
 
 import pytest
-from demo.agents.intent_agent import BusinessIntent
 from demo.intent import (
     DemoIntentProcessor,
     IntentExtractionError,
     _processed_intent,
     apply_region_profile_text,
 )
+from demo.request_understanding import BusinessIntent
 from protocol.intent import INTENT_SOURCE_MODEL, INTENT_SOURCE_RAW, OperatorRequest, ProcessedIntent
 
 _TEXT = "Start energy saving in Region A with 00:00–17:30 at 10 Mbps."

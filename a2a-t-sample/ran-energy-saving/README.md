@@ -43,7 +43,8 @@ python run_demo.py --stop --reclaim-port  # also reclaim this instance's orphane
 
 ## 2. What the client does
 
-1. Reads the operator request with the ADK intent layer (display and approval 1 only).
+1. Reads the operator request with the ADK-backed request understanding step (display and
+   approval 1 only).
 2. Lets the SDK produce the Task-T from the operator's **original text**; the sample never
    rewrites the request or guesses slots.
 3. Runs the SDK slot extraction; a `slot.*` failure blocks before a Task-T exists, and a

@@ -23,7 +23,7 @@ flowchart LR
         tester["/tester 验收台"]
         status["/status（只读）"]
         receiver["Webhook 接收端 :9000"]
-        runtime["客户端 run（RunManager）<br/>intent agent → SDK slot 抽取 → Task-T<br/>客户端决策 agent → 协商答复"]
+        runtime["客户端 run（RunManager）<br/>请求理解 → SDK slot 抽取 → Task-T<br/>客户端决策 agent → 协商答复"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
@@ -56,7 +56,7 @@ flowchart LR
 
 图示说明：
 
-- run 在 UI 内创建，并在同一进程内完成决策链：intent agent、SDK slot 抽取/校验、客户端决策
+- run 在 UI 内创建，并在同一进程内完成决策链：请求理解、SDK slot 抽取/校验、客户端决策
   agent 以及确定性的协议规则。
 - 客户端对厂商网管使用 **A2A-T**（Task-T + Negotiation-T）或**标准 A2A**（消息 +
   `TASK_STATE_INPUT_REQUIRED` 续传）；协议按 run 选择，`--protocol both` 让同一 agent 同时
@@ -81,7 +81,7 @@ flowchart LR
 
 ## 3. 决策职责
 
-1. **intent 层**（`demo/agents/intent_agent`）：仅用于展示与 approval 1，不重写请求、不生成
+1. **请求理解**（`demo/request_understanding`）：仅用于展示与 approval 1，不重写请求、不生成
    Task-T 业务值。
 2. **SDK slot 抽取**：Task-T 的唯一来源；抽取失败在 Task-T 生成前拦截，生成成功只记录为本地
    通过证据，不再做第二次内容校验。
