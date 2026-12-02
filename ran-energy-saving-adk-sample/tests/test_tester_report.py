@@ -774,7 +774,6 @@ def test_the_batch_plan_is_exported_as_its_own_sheet() -> None:
         "protocols": ["a2a-t"],
         "environment": {"transport": "sse", "discovery": "nms", "nms": True, "nmsSim": False},
         "negotiationModel": "negotiation-model",
-        "judgeModel": "judge-model",
         "principlesVersion": "2026-11-23.1",
         "nmsVersion": "NMS-1.2",
         "stopAfter": "accepted",
@@ -787,7 +786,7 @@ def test_the_batch_plan_is_exported_as_its_own_sheet() -> None:
     rows = list(workbook["批次计划"].iter_rows(values_only=True))
     plan = {str(key): value for key, value in rows[1:]}
     assert plan["协商模型"] == "negotiation-model"
-    assert plan["判定模型"] == "judge-model"
+    assert "判定模型" not in plan
     assert plan["协商原则版本"] == "2026-11-23.1"
     assert plan["NMS 版本"] == "NMS-1.2"
 

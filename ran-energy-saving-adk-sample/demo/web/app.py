@@ -68,7 +68,6 @@ from shared.http_security import (
     sqlite_ready,
     validate_bind_security,
 )
-from shared.judge_llm import build_judge_client
 from shared.models import NegotiationDecision
 from shared.run_constants import (
     BRAND_ORANGE,
@@ -387,9 +386,6 @@ def create_app(
     # One catalog instance is shared by the tester console. The process language resolves each
     # case's bilingual ``name`` once, at snapshot build time.
     case_catalog = CaseCatalog(language=config.language)
-    # The independent decision-quality judge is a separate model; an unconfigured process passes
-    # None and the appendix records every semantic check as unjudged.
-    tester_judge = build_judge_client(config) if config.judge_configured else None
     # The tester report fetches Langfuse traces with the same credentials the client uses. The
     # sample's `.env` is above the runs directory, so passing the loaded config avoids making it
     # rediscover them (``langfuse_export`` only reads the cwd).
@@ -422,8 +418,6 @@ def create_app(
         # The SDK stages must read the same .env the run runtime reads; otherwise the preflight
         # and the run can resolve different models and disagree on the same request.
         env_path=env_path,
-        judge=tester_judge,
-        judge_model_label=config.judge_model if tester_judge is not None else "",
         pure_hop=config.pure_hop,
         trace_config=trace_config,
     )

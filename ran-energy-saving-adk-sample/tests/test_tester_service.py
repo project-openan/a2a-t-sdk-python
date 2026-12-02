@@ -303,15 +303,10 @@ def _manager(
     *,
     model_mode: str = "offline",
     protocol_defaults: dict[str, dict[str, str]] | None = None,
-    judge: Any | None = None,
     model_label: str = "",
-    judge_model_label: str = "",
     pure_hop: str = "",
     language: str = LANGUAGE_ZH,
 ) -> EvalBatchManager:
-    # Only pass ``judge`` when a test supplies one: every historical test keeps constructing the
-    # manager without the P2 keyword so an unimplemented judge cannot make them fail too.
-    judge_kwarg: dict[str, Any] = {"judge": judge} if judge is not None else {}
     return EvalBatchManager(
         runs=runs,  # type: ignore[arg-type]
         catalog=CaseCatalog(),
@@ -324,40 +319,9 @@ def _manager(
         language=language,
         model_mode=model_mode,
         model_label=model_label,
-        judge_model_label=judge_model_label,
         prompt_client=_PromptClient(),
         pure_hop=pure_hop,
-        **judge_kwarg,
     )
-
-
-class _StubJudge:
-    """Fake judge returned by the tester integration tests.
-
-    ``response`` is either one structured answer or an exception instance the client raises.
-    """
-
-    configured = True
-
-    def __init__(self, response: object) -> None:
-        self.response = response
-        self.calls = 0
-        self.prompts: list[str] = []
-
-    async def complete_json(
-        self,
-        prompt: str,
-        *,
-        system: str = "",
-        json_schema: object | None = None,
-    ) -> dict[str, object]:
-        del system, json_schema
-        self.calls += 1
-        self.prompts.append(prompt)
-        if isinstance(self.response, BaseException):
-            raise self.response
-        assert isinstance(self.response, Mapping)
-        return dict(self.response)
 
 
 def _accepted_negotiation(run: RunState) -> None:
@@ -400,6 +364,47 @@ def _accepted_negotiation(run: RunState) -> None:
                 "action": "accept",
                 "rationale": "Accept the proposed region.",
                 "confirmedIntent": "A2ATestRegion",
+            },
+        }
+    )
+
+
+def _rejected_negotiation(run: RunState) -> None:
+    """Finish one run that observed an information proposal and rejected it."""
+    _finish(run)
+    run.proposals.append(
+        NegotiationProposeView(
+            negotiation_id="nego-1",
+            kind="information",
+            round=1,
+            max_rounds=1,
+            content="Region: A2ATestRegion.",
+        )
+    )
+    assert run.result is not None
+    run.result.decisions.append(
+        NegotiationDecision(action="reject", rationale="Reject the proposed region.")
+    )
+    run.traces.append(
+        {
+            "kind": "message_sent",
+            "phase": "negotiation",
+            "round": 1,
+            "detail": {
+                "performative": "REJECT",
+                "summary": "reject",
+                "templateUri": "urn:a2a:negotiation:v1",
+            },
+        }
+    )
+    run.traces.append(
+        {
+            "kind": "reject",
+            "phase": "negotiation",
+            "round": 1,
+            "detail": {
+                "action": "reject",
+                "rationale": "Reject the proposed region.",
             },
         }
     )
@@ -1022,14 +1027,11 @@ async def test_a_pure_item_reads_its_own_expectation_block(tmp_path: Path) -> No
     assert item.refs["expectedRounds"] == 1
 
 
-async def test_an_agent_pure_item_gets_its_client_quality(tmp_path: Path) -> None:
-    """The quality appendix follows the decision, not the protocol."""
-    judge = _StubJudge(
-        {"verdict": "equal", "covered": True, "reason": "the accepted region matches"}
-    )
-    manager = _manager(
-        tmp_path, _FakeRuns(_accepted_negotiation), model_mode="live", judge=judge
-    )
+async def test_an_agent_pure_item_gets_its_deterministic_client_quality(
+    tmp_path: Path,
+) -> None:
+    """The quality appendix follows the decision even without a judge model."""
+    manager = _manager(tmp_path, _FakeRuns(_accepted_negotiation), model_mode="live")
     created = manager.create(
         case_ids=[51],
         protocols=[PROTOCOL_A2A],
@@ -1041,24 +1043,16 @@ async def test_an_agent_pure_item_gets_its_client_quality(tmp_path: Path) -> Non
 
     item = manager._batches[str(created["batchId"])].items[0]
     assert isinstance(item.client_quality, Mapping)
-    assert item.client_quality["quality"] == "pass"
-    assert judge.calls == 1
-    # The appendix must read the A2A P column, not the A2A-T Q column.
-    expected_section = judge.prompts[0].split("Expected negotiation reply:", 1)[1].split(
-        "Server proposal:", 1
-    )[0]
-    assert "The region is A2ATestRegion." in expected_section
-    assert "Region: A2ATestRegion." not in expected_section
+    assert item.client_quality["quality"] == "unjudged"
+    assert item.client_quality["needsHumanReview"] is True
+    assert item.client_quality["method"] == "unjudged"
+    # The action check is deterministic and reads the A2A P column.
+    assert item.client_quality["rounds"][0]["action"] == "pass"
 
 
 async def test_an_agent_negotiation_item_gets_its_client_quality(tmp_path: Path) -> None:
-    """P2: an agent-authored A2A-T negotiation item carries the quality appendix."""
-    judge = _StubJudge(
-        {"verdict": "equal", "covered": True, "reason": "the accepted region matches"}
-    )
-    manager = _manager(
-        tmp_path, _FakeRuns(_accepted_negotiation), model_mode="live", judge=judge
-    )
+    """An agent-authored A2A-T negotiation item carries the deterministic appendix."""
+    manager = _manager(tmp_path, _FakeRuns(_accepted_negotiation), model_mode="live")
     created = manager.create(
         case_ids=[51],
         protocols=[PROTOCOL_A2A_T],
@@ -1070,23 +1064,17 @@ async def test_an_agent_negotiation_item_gets_its_client_quality(tmp_path: Path)
 
     item = manager._batches[str(created["batchId"])].items[0]
     assert isinstance(item.client_quality, Mapping)
-    assert item.client_quality["quality"] == "pass"
-    assert judge.calls == 1
-    # The judge must see the decision's confirmed intent, never the Task-T action label.
-    assert "A2ATestRegion" in judge.prompts[0]
-    assert "create ran energy saving task" not in judge.prompts[0]
+    assert item.client_quality["quality"] == "unjudged"
+    assert item.client_quality["rounds"][0]["action"] == "pass"
     # The JSON export is the batch snapshot, so the same field must be exposed there.
     assert finished["items"][0]["clientQuality"] == item.client_quality
 
 
-async def test_client_quality_never_changes_the_item_status(tmp_path: Path) -> None:
+async def test_a_deterministic_quality_failure_never_changes_the_item_status(
+    tmp_path: Path,
+) -> None:
     """A failing quality row is an appendix: the NMS acceptance verdict stays authoritative."""
-    judge = _StubJudge(
-        {"verdict": "not_equal", "covered": True, "reason": "the reply differs"}
-    )
-    manager = _manager(
-        tmp_path, _FakeRuns(_accepted_negotiation), model_mode="live", judge=judge
-    )
+    manager = _manager(tmp_path, _FakeRuns(_rejected_negotiation), model_mode="live")
     created = manager.create(
         case_ids=[51],
         protocols=[PROTOCOL_A2A_T],
@@ -1100,30 +1088,8 @@ async def test_client_quality_never_changes_the_item_status(tmp_path: Path) -> N
     assert item.status == CASE_PASSED
     assert isinstance(item.client_quality, Mapping)
     assert item.client_quality["quality"] == "fail"
+    assert item.client_quality["rounds"][0]["action"] == "fail"
 
-
-async def test_an_unavailable_judge_leaves_the_item_green(tmp_path: Path) -> None:
-    """A judge outage records "unjudged"; it must not fail the item or the batch."""
-    from shared.judge_llm import JudgeUnavailable
-
-    judge = _StubJudge(JudgeUnavailable("judge endpoint is not configured"))
-    manager = _manager(
-        tmp_path, _FakeRuns(_accepted_negotiation), model_mode="live", judge=judge
-    )
-    created = manager.create(
-        case_ids=[51],
-        protocols=[PROTOCOL_A2A_T],
-        stop_after="final",
-    )
-
-    await manager.start(str(created["batchId"]))
-    finished = await _wait_status(manager, str(created["batchId"]), "finished")
-
-    item = manager._batches[str(created["batchId"])].items[0]
-    assert item.status == CASE_PASSED
-    assert isinstance(item.client_quality, Mapping)
-    assert item.client_quality["quality"] == "unjudged"
-    assert finished["items"][0]["clientQuality"]["quality"] == "unjudged"
 
 
 def test_the_snapshot_records_the_batch_plan(tmp_path: Path) -> None:
@@ -1133,7 +1099,6 @@ def test_the_snapshot_records_the_batch_plan(tmp_path: Path) -> None:
         _FakeRuns(_finish),
         model_mode="live",
         model_label="negotiation-model",
-        judge_model_label="judge-model",
     )
     created = manager.create(
         case_ids=[1],
@@ -1146,7 +1111,7 @@ def test_the_snapshot_records_the_batch_plan(tmp_path: Path) -> None:
     plan = created["plan"]
     assert plan["protocols"] == [PROTOCOL_A2A_T]
     assert plan["negotiationModel"] == "negotiation-model"
-    assert plan["judgeModel"] == "judge-model"
+    assert "judgeModel" not in plan
     assert plan["principlesVersion"] == created["principlesVersion"]
     assert plan["stopAfter"] == "accepted"
     assert plan["environment"]["transport"] == "sse"
@@ -1155,11 +1120,10 @@ def test_the_snapshot_records_the_batch_plan(tmp_path: Path) -> None:
         _FakeRuns(_finish),
         model_mode="live",
         model_label="negotiation-model",
-        judge_model_label="judge-model",
     ).get(str(created["batchId"]))
     assert reloaded is not None
     assert reloaded["nmsVersion"] == "NMS-1.2"
-    assert reloaded["plan"]["judgeModel"] == "judge-model"
+    assert "judgeModel" not in reloaded["plan"]
 
 
 def test_a_persisted_batch_without_a_stage_loads_as_accepted(tmp_path: Path) -> None:
@@ -2167,7 +2131,6 @@ async def _run_item_with_server_intent(
     *,
     protocol: str = PROTOCOL_A2A_T,
     protocol_defaults: dict[str, dict[str, str]] | None = None,
-    judge: Any | None = None,
 ) -> CaseItem:
     """Run case 1 to ``final`` against a fake run carrying one downstream payload."""
 
@@ -2179,7 +2142,6 @@ async def _run_item_with_server_intent(
         tmp_path,
         _FakeRuns(builder),
         protocol_defaults=protocol_defaults,
-        judge=judge,
     )
     created = manager.create(
         case_ids=[1],
@@ -2193,36 +2155,7 @@ async def _run_item_with_server_intent(
     return manager._batches[batch_id].items[0]
 
 
-def _intent_judge_answer(
-    expected: Mapping[str, object],
-    observed: Mapping[str, object],
-    *,
-    equal: bool,
-) -> dict[str, object]:
-    """Return one intent-judge answer covering every residual field of this comparison."""
-    from eval.osp.compare import compare_intent
-
-    return {
-        "all_equal": equal,
-        "fields": [
-            {
-                "path": diff.path,
-                "equal": equal,
-                "reason": "same business value" if equal else "differs",
-            }
-            for diff in compare_intent(expected, observed)
-        ],
-    }
-
-
-def _clear_intent_judge_cache() -> None:
-    """Clear the process-wide intent-judge cache so each test owns its call counts."""
-    from eval.osp.intent_judge import clear_intent_judge_cache
-
-    clear_intent_judge_cache()
-
-
-async def test_the_intent_stage_judges_the_downstream_payload_not_the_sdk_extraction(
+async def test_the_intent_stage_records_a_downstream_mismatch_for_review(
     tmp_path: Path,
 ) -> None:
     """The SDK extraction matches the case, but the server understood something else."""
@@ -2230,21 +2163,21 @@ async def test_the_intent_stage_judges_the_downstream_payload_not_the_sdk_extrac
     payload = dict(expected)
     payload["Operation type"] = "Modify"
     payload["Energy saving region"] = "OtherRegion"
-    item = await _run_item_with_server_intent(
-        tmp_path,
-        payload,
-        judge=_StubJudge(_intent_judge_answer(expected, payload, equal=False)),
-    )
+    item = await _run_item_with_server_intent(tmp_path, payload)
 
     stage = item.stages["intent"]
-    assert stage.status == STAGE_FAILED
+    assert stage.status == STAGE_RECORDED
     assert stage.actual == payload
     assert any(diff["path"] == "intent.Energy saving region" for diff in stage.diffs)
     # A full flow no longer runs the SDK preflight, so there is no auxiliary SDK extraction.
     assert item.intent is None
     assert item.server_intent == payload
     assert item.intent_meta["source"] == "server"
-    assert item.status == "failed"
+    assert item.status == "partial"
+    assert item.needs_review is True
+    assert isinstance(item.intent_verdict, Mapping)
+    assert item.intent_verdict["method"] == "unjudged"
+    assert item.intent_verdict["status"] == "unjudged"
 
 
 async def test_a_matching_downstream_payload_passes_the_intent_stage(tmp_path: Path) -> None:
@@ -2336,7 +2269,9 @@ async def test_a_direct_pure_a2a_run_judges_the_vendor_intent(tmp_path: Path) ->
     assert stage.diffs == []
 
 
-async def test_a_direct_pure_a2a_intent_mismatch_fails_the_stage(tmp_path: Path) -> None:
+async def test_a_direct_pure_a2a_intent_mismatch_is_recorded_for_review(
+    tmp_path: Path,
+) -> None:
     expected = CASES[1]["expect"]["intent"]
     payload = dict(expected)
     payload["Energy saving region"] = "OtherRegion"
@@ -2345,13 +2280,13 @@ async def test_a_direct_pure_a2a_intent_mismatch_fails_the_stage(tmp_path: Path)
         payload,
         protocol=PROTOCOL_A2A,
         protocol_defaults=DIRECT_PURE_DEFAULTS,
-        judge=_StubJudge(_intent_judge_answer(expected, payload, equal=False)),
     )
 
     stage = item.stages["intent"]
-    assert stage.status == STAGE_FAILED
+    assert stage.status == STAGE_RECORDED
     assert any(diff["path"] == "intent.Energy saving region" for diff in stage.diffs)
-    assert item.status == "failed"
+    assert item.status == "partial"
+    assert item.needs_review is True
 
 
 async def test_a_proxy_pure_a2a_intent_is_recorded_not_judged(tmp_path: Path) -> None:
@@ -2368,15 +2303,13 @@ async def test_a_proxy_pure_a2a_intent_is_recorded_not_judged(tmp_path: Path) ->
     assert stage.diffs
 
 
-async def test_exact_and_normalized_intents_pass_with_no_intent_judge_call(
+async def test_exact_and_normalized_intents_pass_with_the_structured_method(
     tmp_path: Path,
 ) -> None:
-    """Only a genuine residual needs the model; notation is decided structurally."""
+    """Notation is decided structurally; there is no model in this path."""
     expected = CASES[1]["expect"]["intent"]
-    judge = _StubJudge({"all_equal": False, "fields": []})
-    _clear_intent_judge_cache()
 
-    exact = await _run_item_with_server_intent(tmp_path / "exact", expected, judge=judge)
+    exact = await _run_item_with_server_intent(tmp_path / "exact", expected)
     assert exact.stages["intent"].status == STAGE_PASSED
     assert isinstance(exact.intent_verdict, Mapping)
     assert exact.intent_verdict["method"] == "structured"
@@ -2385,7 +2318,7 @@ async def test_exact_and_normalized_intents_pass_with_no_intent_judge_call(
     normalized_payload = dict(expected)
     normalized_payload["Energy saving region"] = " a2atestregion "
     normalized = await _run_item_with_server_intent(
-        tmp_path / "normalized", normalized_payload, judge=judge
+        tmp_path / "normalized", normalized_payload
     )
     assert normalized.stages["intent"].status == STAGE_PASSED
     assert isinstance(normalized.intent_verdict, Mapping)
@@ -2397,50 +2330,13 @@ async def test_exact_and_normalized_intents_pass_with_no_intent_judge_call(
     )
     assert region_row["status"] == "changed"
     assert region_row["verdict"] == "same"
-    assert judge.calls == 0
 
 
-async def test_a_residual_intent_gets_one_model_call_and_passes_when_equal(
-    tmp_path: Path,
-) -> None:
+async def test_a_residual_intent_is_recorded_for_human_review(tmp_path: Path) -> None:
+    """A genuine business difference is unjudged, never a fabricated mismatch."""
     expected = CASES[1]["expect"]["intent"]
     observed = dict(expected)
     observed["Energy saving region"] = "OtherRegion"
-    judge = _StubJudge(_intent_judge_answer(expected, observed, equal=True))
-    _clear_intent_judge_cache()
-
-    item = await _run_item_with_server_intent(tmp_path, observed, judge=judge)
-
-    assert item.stages["intent"].status == STAGE_PASSED
-    assert isinstance(item.intent_verdict, Mapping)
-    assert item.intent_verdict["method"] == "model"
-    assert item.intent_verdict["status"] == "pass"
-    assert judge.calls == 1
-
-
-async def test_a_residual_intent_fails_when_the_model_says_not_equal(tmp_path: Path) -> None:
-    expected = CASES[1]["expect"]["intent"]
-    observed = dict(expected)
-    observed["Energy saving region"] = "OtherRegion"
-    judge = _StubJudge(_intent_judge_answer(expected, observed, equal=False))
-    _clear_intent_judge_cache()
-
-    item = await _run_item_with_server_intent(tmp_path, observed, judge=judge)
-
-    assert item.stages["intent"].status == STAGE_FAILED
-    assert item.status == "failed"
-    assert isinstance(item.intent_verdict, Mapping)
-    assert item.intent_verdict["method"] == "model"
-    assert item.intent_verdict["status"] == "mismatch"
-    assert judge.calls == 1
-
-
-async def test_a_residual_intent_without_a_judge_is_recorded_not_failed(tmp_path: Path) -> None:
-    """An unavailable judge is "unjudged", never a fabricated mismatch."""
-    expected = CASES[1]["expect"]["intent"]
-    observed = dict(expected)
-    observed["Energy saving region"] = "OtherRegion"
-    _clear_intent_judge_cache()
 
     item = await _run_item_with_server_intent(tmp_path, observed)
 
@@ -2452,51 +2348,18 @@ async def test_a_residual_intent_without_a_judge_is_recorded_not_failed(tmp_path
     assert item.intent_verdict["status"] == "unjudged"
 
 
-async def test_an_unavailable_intent_judge_is_recorded_not_failed(tmp_path: Path) -> None:
-    from shared.judge_llm import JudgeUnavailable
 
+async def test_an_assertion_off_intent_stays_record_only(tmp_path: Path) -> None:
+    """A disabled intent assertion stays record-only."""
     expected = CASES[1]["expect"]["intent"]
     observed = dict(expected)
     observed["Energy saving region"] = "OtherRegion"
-    judge = _StubJudge(JudgeUnavailable("judge endpoint is down"))
-    _clear_intent_judge_cache()
-
-    item = await _run_item_with_server_intent(tmp_path, observed, judge=judge)
-
-    assert item.stages["intent"].status == STAGE_RECORDED
-    assert item.status == "partial"
-    assert isinstance(item.intent_verdict, Mapping)
-    assert item.intent_verdict["status"] == "unjudged"
-
-
-async def test_an_invalid_intent_judge_answer_is_recorded_not_failed(tmp_path: Path) -> None:
-    expected = CASES[1]["expect"]["intent"]
-    observed = dict(expected)
-    observed["Energy saving region"] = "OtherRegion"
-    judge = _StubJudge({"all_equal": True})  # missing the per-field verdicts
-    _clear_intent_judge_cache()
-
-    item = await _run_item_with_server_intent(tmp_path, observed, judge=judge)
-
-    assert item.stages["intent"].status == STAGE_RECORDED
-    assert item.status == "partial"
-    assert isinstance(item.intent_verdict, Mapping)
-    assert item.intent_verdict["status"] == "unjudged"
-
-
-async def test_an_assertion_off_intent_makes_no_judge_call(tmp_path: Path) -> None:
-    """A disabled intent assertion stays record-only and must not spend a model call."""
-    expected = CASES[1]["expect"]["intent"]
-    observed = dict(expected)
-    observed["Energy saving region"] = "OtherRegion"
-    judge = _StubJudge(_intent_judge_answer(expected, observed, equal=True))
-    _clear_intent_judge_cache()
 
     def builder(run: RunState) -> None:
         _finish(run)
         run.server_intent = observed
 
-    manager = _manager(tmp_path, _FakeRuns(builder), model_mode="live", judge=judge)
+    manager = _manager(tmp_path, _FakeRuns(builder), model_mode="live")
     manager._catalog.get(1)["assert"]["intent"] = False
     created = manager.create(
         case_ids=[1],
@@ -2510,21 +2373,19 @@ async def test_an_assertion_off_intent_makes_no_judge_call(tmp_path: Path) -> No
 
     item = manager._batches[batch_id].items[0]
     assert item.stages["intent"].status == STAGE_RECORDED
-    assert judge.calls == 0
+    assert item.intent_verdict is None
 
 
 async def test_the_intent_verdict_is_persisted_in_the_snapshot(tmp_path: Path) -> None:
     expected = CASES[1]["expect"]["intent"]
     observed = dict(expected)
     observed["Energy saving region"] = "OtherRegion"
-    judge = _StubJudge(_intent_judge_answer(expected, observed, equal=True))
-    _clear_intent_judge_cache()
 
     def builder(run: RunState) -> None:
         _finish(run)
         run.server_intent = dict(observed)
 
-    manager = _manager(tmp_path, _FakeRuns(builder), judge=judge)
+    manager = _manager(tmp_path, _FakeRuns(builder))
     created = manager.create(
         case_ids=[1],
         protocols=[PROTOCOL_A2A_T],
@@ -2540,7 +2401,7 @@ async def test_the_intent_verdict_is_persisted_in_the_snapshot(tmp_path: Path) -
     assert item.to_dict()["intentVerdict"] == item.intent_verdict
     assert finished["items"][0]["intentVerdict"] == item.intent_verdict
 
-    reloaded = _manager(tmp_path, _FakeRuns(_finish), judge=judge).get(batch_id)
+    reloaded = _manager(tmp_path, _FakeRuns(_finish)).get(batch_id)
     assert reloaded is not None
     assert reloaded["items"][0]["intentVerdict"] == item.intent_verdict
 
