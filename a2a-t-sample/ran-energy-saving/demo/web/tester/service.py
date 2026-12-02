@@ -51,7 +51,7 @@ from eval.osp.followup import (
     is_blocked_case,
     original_dispatch_case,
 )
-from eval.osp.intent_judge import STATUS_MISMATCH, STATUS_PASS, judge_intent
+from eval.osp.intent_judge import STATUS_PASS, judge_intent
 from eval.osp.principles import NegotiationPrinciples, load_principles
 from eval.osp.runner import (
     STAGE_ERROR,
@@ -525,8 +525,6 @@ class EvalBatchManager:
         metrics_grace_seconds: float = 0.0,
         prompt_client: Any | None = None,
         env_path: Path | None = None,
-        judge: Any | None = None,
-        judge_model_label: str = "",
         pure_hop: str = "",
         trace_config: LangfuseConfig | None = None,
     ) -> None:
@@ -554,9 +552,6 @@ class EvalBatchManager:
         #: file the run runtime reads, or the preflight and the run can resolve different models
         #: and disagree on the same request (2026-11-17 incident: deepseek vs qwen3.8-27b).
         self._env_path = Path(env_path) if env_path is not None else None
-        #: Independent judge of the decision-quality appendix (P2); ``None`` leaves it unjudged.
-        self._judge = judge
-        self._judge_model_label = judge_model_label
         #: Deployment hop of a standard-A2A run (``direct`` or ``nms``).
         self._pure_hop = pure_hop
         #: One SDK client per model mode; a client is reused only within its own model mode.
@@ -1649,7 +1644,7 @@ class EvalBatchManager:
             if agent_negotiation:
                 # The decision-quality appendix reads the run evidence; it must never change the
                 # item's acceptance status, so it is recorded after every other verdict.
-                await self._record_client_quality(item, case, run, resolved_conditions)
+                self._record_client_quality(item, case, run)
             # The evidence is collected; release the remote Task unless this batch keeps Tasks for
             # long-task verification. ``accepted``/``working`` end the observation window, and the
             # tester — unlike the presentation page — never reattaches to that run, so leaving the
@@ -1703,31 +1698,27 @@ class EvalBatchManager:
                     "tester Langfuse prefetch failed for run %s", run_id, exc_info=True
                 )
 
-    async def _record_client_quality(
+    def _record_client_quality(
         self,
         item: CaseItem,
         case: Mapping[str, Any],
         run: RunState,
-        conditions: str,
     ) -> None:
-        """Record the decision-quality appendix of one agent-authored negotiation item.
+        """Record the deterministic decision-quality appendix of one negotiation item.
 
-        The appendix is advisory: a judge outage or a checker bug is recorded as ``unjudged`` and
-        never touches ``item.status``.
+        The appendix is advisory: semantic checks stay ``unjudged`` for human review and never
+        touch ``item.status``.
         """
         final_state = run.result.final_state if run.result is not None else None
         gate_reason = ""
         if final_state in (FINAL_STATE_INPUT_INVALID, FINAL_STATE_DECISION_UNGROUNDED):
             gate_reason = (run.result.error if run.result is not None else None) or ""
         try:
-            result = await judge_client_quality(
+            result = judge_client_quality(
                 case=case,
                 observations=_client_quality_observations(run),
-                judge=self._judge,
                 final_state=final_state,
                 gate_reason=gate_reason,
-                client_conditions=conditions,
-                judge_label=self._judge_model_label,
                 protocol=item.protocol,
             )
         except Exception as exc:  # noqa: BLE001 - the appendix must never fail the item
@@ -2643,9 +2634,9 @@ class EvalBatchManager:
         the SDK extraction it already recorded. ``item.intent`` is only filled from an SDK stage,
         so the auxiliary SDK column never duplicates the server payload.
 
-        The comparison is structured first (exact/normalized notation) and only a genuine residual
-        reaches the independent judge — one model call for every residual field. A missing reading
-        or an unavailable judge stays record-only, never a fabricated pass or failure.
+        The comparison is deterministic (exact/normalized notation). A genuine residual is recorded
+        as ``unjudged`` for human review; a missing reading stays record-only. Neither ever becomes
+        a fabricated pass or failure.
         """
         if messages is None:
             messages = self._messages
@@ -2675,10 +2666,9 @@ class EvalBatchManager:
         if item.server_intent is None:
             # Our own RAN Agent accepts a Task without returning its reading; that is evidence
             # missing, not a wrong understanding, so it must not turn the row red.
-            verdict = await judge_intent(
+            verdict = judge_intent(
                 expected if isinstance(expected, Mapping) else {},
                 None,
-                judge=None,
             )
             item.intent_verdict = verdict.to_dict()
             stage.status = STAGE_RECORDED
@@ -2709,34 +2699,13 @@ class EvalBatchManager:
             stage.message = messages.get("assertion_off")
             return
         assert isinstance(expected, Mapping)
-        verdict = await judge_intent(
-            expected,
-            item.server_intent,
-            judge=self._judge,
-            judge_label=self._judge_model_label,
-            user_request=item.run_request or str(item.refs.get("userInput") or ""),
-            proposal_summary=_intent_proposal_summary(run),
-        )
+        verdict = judge_intent(expected, item.server_intent)
         item.intent_verdict = verdict.to_dict()
         if verdict.status == STATUS_PASS:
             stage.status = STAGE_PASSED
             stage.message = ""
-            # The model accepted the residual fields: the deterministic rows are no longer a
-            # failure, so the drawer must not keep showing them as differences.
+            # The normalized reading agrees: the verbatim rows are no longer a difference.
             stage.diffs = []
-        elif verdict.status == STATUS_MISMATCH:
-            stage.status = STAGE_FAILED
-            stage.message = messages.get("server_intent_mismatch")
-            stage.diffs = [
-                {
-                    "path": str(field.get("path") or ""),
-                    "expected": "",
-                    "actual": "",
-                    "reason": str(field.get("reason") or ""),
-                }
-                for field in verdict.fields
-                if field.get("equal") is False
-            ] or stage.diffs
         else:
             stage.status = STAGE_RECORDED
             stage.message = verdict.reason or messages.get("intent_unjudged")
@@ -3415,7 +3384,6 @@ class EvalBatchManager:
                     "nms": self._nms,
                 },
                 "negotiationModel": self._model_label,
-                "judgeModel": self._judge_model_label,
                 "principlesVersion": batch.principles_version,
                 "nmsVersion": batch.nms_version,
                 "stopAfter": batch.stop_after,
@@ -3495,35 +3463,8 @@ def _round_number(value: object) -> int | None:
     return None
 
 
-def _decision_text(value: object) -> str:
-    """Return the best reply text a decision carries, empty when it carries none."""
-    if not isinstance(value, Mapping):
-        return ""
-    for key in ("feasibilitySummary", "confirmedIntent", "counterProposal"):
-        text = value.get(key)
-        if isinstance(text, str) and text.strip():
-            return text.strip()
-    rationale = value.get("rationale")
-    if isinstance(rationale, str) and rationale.strip():
-        return rationale.strip()
-    filled = value.get("filledParams")
-    if isinstance(filled, Mapping) and filled:
-        return "; ".join(f"{key}={item_value}" for key, item_value in sorted(filled.items()))
-    return ""
-
-
-def _intent_proposal_summary(run: RunState) -> str:
-    """Return the negotiation proposals of one run as business text for the intent judge."""
-    parts: list[str] = []
-    for proposal in run.proposals or []:
-        content = getattr(proposal, "content", "")
-        if isinstance(content, str) and content.strip():
-            parts.append(content.strip())
-    return "\n".join(parts)
-
-
 def _client_quality_observations(run: RunState) -> list[ClientQualityObservation]:
-    """Reduce one run's negotiation evidence to the decisions the quality judge reads.
+    """Reduce one run's negotiation evidence to the decisions the quality checks read.
 
     The real client flow records a decision as a trace whose ``kind`` is the action and a
     ``message_sent`` trace when it dispatches it. A test harness may only fill
@@ -3558,7 +3499,6 @@ def _client_quality_observations(run: RunState) -> list[ClientQualityObservation
                 or _round_number(detail_map.get("round"))
                 or index + 1,
                 "action": str(detail_map.get("action") or kind).strip().lower(),
-                "text": _decision_text(detail_map),
             }
         )
     if not records:
@@ -3570,15 +3510,6 @@ def _client_quality_observations(run: RunState) -> list[ClientQualityObservation
                 {
                     "round": proposal.round if proposal is not None else index + 1,
                     "action": str(decision.action).strip().lower(),
-                    "text": _decision_text(
-                        {
-                            "feasibilitySummary": decision.feasibility_summary,
-                            "confirmedIntent": decision.confirmed_intent,
-                            "counterProposal": decision.counter_proposal,
-                            "rationale": decision.rationale,
-                            "filledParams": decision.filled_params,
-                        }
-                    ),
                 }
             )
     observations: list[ClientQualityObservation] = []
@@ -3604,19 +3535,11 @@ def _client_quality_observations(run: RunState) -> list[ClientQualityObservation
             ),
             None,
         )
-        # The dispatched message's summary is the Task-T action label, not the negotiation reply;
-        # the substantive answer is the decision trace. Only use the summary when no decision text
-        # was recorded at all.
-        accepted_text = str(record["text"]).strip()
-        if not accepted_text and matching is not None:
-            accepted_text = str(matching["summary"])
         observations.append(
             ClientQualityObservation(
                 round=round_number if isinstance(round_number, int) else index + 1,
-                kind=proposal.kind if proposal is not None else "",
                 proposal=proposal.content if proposal is not None else "",
                 decision=action,
-                accepted_text=accepted_text,
                 # A decision that never dispatched its performative is structurally wrong.
                 structure_ok=matching is not None,
             )

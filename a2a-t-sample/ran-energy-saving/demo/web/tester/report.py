@@ -383,7 +383,6 @@ def _write_plan_sheet(
         ),
         (messages.get("export_plan_environment"), environment_text),
         (messages.get("export_plan_negotiation_model"), plan.get("negotiationModel", "")),
-        (messages.get("export_plan_judge_model"), plan.get("judgeModel", "")),
         (messages.get("export_plan_principles_version"), plan.get("principlesVersion", "")),
         (messages.get("export_plan_nms_version"), plan.get("nmsVersion", "")),
         (messages.get("export_plan_stop_after"), plan.get("stopAfter", "")),
