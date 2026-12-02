@@ -28,26 +28,26 @@ import {
   stageOf,
   traceDirection,
   traceStageKey,
-} from "../../demo/web/presentation/js/state.js";
+} from "../../web/presentation/js/state.js";
 import {
   clear as clearChain,
   identity as chainIdentity,
   pending as pendingChain,
   restore as restoreChain,
   save as saveChain,
-} from "../../demo/web/presentation/js/chain.js";
-import { sceneFor } from "../../demo/web/presentation/js/scenes.js";
-import { createPlayer } from "../../demo/web/presentation/js/player.js";
-import { entryOfRow, rowKey } from "../../demo/web/presentation/js/trace.js";
-import { parseIntent, plainSentence } from "../../demo/web/presentation/js/intent.js";
+} from "../../web/presentation/js/chain.js";
+import { sceneFor } from "../../web/presentation/js/scenes.js";
+import { createPlayer } from "../../web/presentation/js/player.js";
+import { entryOfRow, rowKey } from "../../web/presentation/js/trace.js";
+import { parseIntent, plainSentence } from "../../web/presentation/js/intent.js";
 import {
   decisionCard,
   decisionPayload,
   intentCard,
   validationCard,
-} from "../../demo/web/presentation/js/decisions.js";
-import { copyFor, scenarioPhase, scenarioUseCase } from "../../demo/web/presentation/copy.js";
-import { buildWireModel } from "../../demo/web/presentation/js/wire.js";
+} from "../../web/presentation/js/decisions.js";
+import { copyFor, scenarioPhase, scenarioUseCase } from "../../web/presentation/copy.js";
+import { buildWireModel } from "../../web/presentation/js/wire.js";
 
 // The wire-model builder creates detached nodes; no page is rendered in this harness.
 globalThis.document = {

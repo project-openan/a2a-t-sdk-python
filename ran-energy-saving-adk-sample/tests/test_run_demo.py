@@ -12,8 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import demo.run_demo as run_demo
 import pytest
+import run_demo as run_demo
 from dotenv import dotenv_values
 from shared.run_constants import (
     PROTOCOL_A2A_T,
@@ -115,7 +115,7 @@ def test_run_state_and_data_directories_are_configurable(tmp_path: Path) -> None
         [
             sys.executable,
             "-c",
-            "import demo.run_demo as m; print(m.RUN_DIR); print(m.RUNS_DIR); print(m.TASK_DB_PATH)",
+            "import run_demo as m; print(m.RUN_DIR); print(m.RUNS_DIR); print(m.TASK_DB_PATH)",
         ],
         env=env,
         capture_output=True,
@@ -152,7 +152,7 @@ def test_the_user_facing_a2a_name_maps_to_the_standard_form() -> None:
 
 def test_the_web_ui_serves_both_protocols_by_default() -> None:
     """A UI process advertises the in-page protocol switch unless one form is requested."""
-    from demo.web import serve
+    from web import serve
 
     args = serve._build_parser().parse_args(
         [
@@ -372,16 +372,16 @@ def test_probe_host_maps_wildcard_binds_to_loopback() -> None:
     ("command", "expected"),
     [
         # managed child of THIS instance: the per-run env file names our state directory
-        ("python -m demo.web.serve --env-file {run_env} --port 8080", True),
+        ("python -m web.serve --env-file {run_env} --port 8080", True),
         # same sample, but the state directory belongs to a second instance
-        ("python -m demo.web.serve --env-file C:/elsewhere/adk/.env --port 8080", False),
+        ("python -m web.serve --env-file C:/elsewhere/adk/.env --port 8080", False),
         # managed child without the instance marker cannot be proven ours
-        ("python -m demo.web.serve --port 8080", False),
+        ("python -m web.serve --port 8080", False),
         # an older launcher served the UI itself; the port it was started with is the proof
-        ("python -m demo.run_demo --ui --ui-port 8080", True),
-        ("python -m demo.run_demo --ui --ui-port 8084", False),
+        ("python -m run_demo --ui --ui-port 8080", True),
+        ("python -m run_demo --ui --ui-port 8084", False),
         ("python run_demo.py --ui", False),
-        ("python -m demo.run_demo --scenario night", False),
+        ("python -m run_demo --scenario night", False),
         ("nginx -g daemon off;", False),
         ("", False),
     ],
@@ -407,20 +407,20 @@ def test_instance_child_only_restarts_a_child_of_this_instance(
     monkeypatch.setattr(
         run_demo,
         "_process_command_line",
-        lambda pid: f"python -m demo.web.serve --env-file {tmp_path / '.env'}",
+        lambda pid: f"python -m web.serve --env-file {tmp_path / '.env'}",
     )
     assert run_demo._is_instance_child(111, run_demo.UI_MODULE, 8080) is True
 
     monkeypatch.setattr(
         run_demo,
         "_process_command_line",
-        lambda pid: f"python -m demo.web.serve --env-file {tmp_path}/../other/.env",
+        lambda pid: f"python -m web.serve --env-file {tmp_path}/../other/.env",
     )
     assert run_demo._is_instance_child(111, run_demo.UI_MODULE, 8080) is False
 
     # A background module carries no instance marker on its command line; the module name is the
     # only check available, and an occupied port there is a real conflict.
-    monkeypatch.setattr(run_demo, "_process_command_line", lambda pid: "python -m protocol.server_app")
+    monkeypatch.setattr(run_demo, "_process_command_line", lambda pid: "python -m testing.mock_nms.server_app")
     assert run_demo._is_instance_child(111, run_demo.SERVER_MODULE, 8000) is True
 
 
@@ -474,7 +474,7 @@ def test_stop_leaves_another_instances_web_ui_running(
 ) -> None:
     """Field regression 2026-11-26: a 8084 ``--stop`` killed the 8080 instance's Web UI.
 
-    The recorded state pointed at a port another instance's ``demo.web.serve`` was holding; a
+    The recorded state pointed at a port another instance's ``web.serve`` was holding; a
     default ``--stop`` must stop only its own recorded PIDs and report the foreign listener.
     """
     run_dir = tmp_path / "state"
@@ -488,7 +488,7 @@ def test_stop_leaves_another_instances_web_ui_running(
     monkeypatch.setattr(
         run_demo,
         "_process_command_line",
-        lambda pid: "python -m demo.web.serve --env-file C:/elsewhere/adk/.env --port 8080",
+        lambda pid: "python -m web.serve --env-file C:/elsewhere/adk/.env --port 8080",
     )
     stopped: list[int] = []
     monkeypatch.setattr(run_demo, "_stop_pids", lambda pids: stopped.extend(pids) or 0)
@@ -520,7 +520,7 @@ def test_reclaim_port_requires_stop(
 
 def test_web_serve_parser_accepts_the_launcher_arguments(tmp_path: Path) -> None:
     """The UI child entrypoint understands everything the launcher passes."""
-    from demo.web import serve
+    from web import serve
 
     args = serve._build_parser().parse_args(
         [
@@ -898,11 +898,11 @@ def test_pure_hop_nms_points_the_ui_at_the_nms(
     assert code == 0
     modules = [str(call["command"][2]) for call in started]
     assert "protocol.oss_agent" not in modules
-    ui = started[modules.index("demo.web.serve")]["env"]
+    ui = started[modules.index("web.serve")]["env"]
     assert ui["A2AT_SAMPLE_DISCOVERY"] == "nms"
     assert ui["A2AT_SAMPLE_PURE_HOP"] == "nms"
     assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "https://nms.example/a2a/json"
-    assert "--discovery" not in started[modules.index("demo.web.serve")]["command"]
+    assert "--discovery" not in started[modules.index("web.serve")]["command"]
 
 
 def test_both_nms_defaults_to_the_direct_hop_without_the_oss_callback(
@@ -927,7 +927,7 @@ def test_both_nms_defaults_to_the_direct_hop_without_the_oss_callback(
     assert code == 0
     modules = [str(call["command"][2]) for call in started]
     assert "protocol.oss_agent" not in modules
-    ui = started[modules.index("demo.web.serve")]["env"]
+    ui = started[modules.index("web.serve")]["env"]
     assert ui["A2AT_SAMPLE_PURE_HOP"] == "nms"
     assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "https://nms.example/a2a/json"
 
@@ -978,8 +978,8 @@ def test_local_both_defaults_to_the_direct_ran_hop(
     assert code == 0
     modules = [str(call["command"][2]) for call in _FakeChild.started]
     assert "protocol.oss_agent" not in modules
-    assert "protocol.server_app" in modules
-    ui = _FakeChild.started[modules.index("demo.web.serve")]["env"]
+    assert "testing.mock_nms.server_app" in modules
+    ui = _FakeChild.started[modules.index("web.serve")]["env"]
     assert ui["A2AT_SAMPLE_PURE_HOP"] == "direct"
     assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "http://127.0.0.1:8000"
 
@@ -999,7 +999,7 @@ def test_both_nms_passes_the_pure_message_mode_override_to_the_ui(
 
     assert code == 0
     modules = [str(call["command"][2]) for call in started]
-    ui = started[modules.index("demo.web.serve")]["env"]
+    ui = started[modules.index("web.serve")]["env"]
     assert ui["A2AT_SAMPLE_PURE_MESSAGE_MODE"] == "stream"
 
 
