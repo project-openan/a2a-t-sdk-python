@@ -152,10 +152,12 @@ Reading the pipeline:
 2. **SDK slot extraction and validation**: the only source of the Task-T and of the structured
    validation verdict.
 3. **Decision model** (`ossagent/decision/decision_model.py`): authors negotiation replies and
-   the accept/reject/abort decision from the server proposal, the original request and the frozen
-   negotiation principles. In confirm mode the same model authors an advisory recommendation; the
-   engineer confirms or overrides it, and only the submitted decision is sent. The recommendation
-   uses the shared principles in `ossagent/decision/principles.yaml`.
+   the accept/reject/abort decision from the server proposal, the original request, the shared
+   negotiation principles in `ossagent/decision/principles.yaml` and, in tester batches, the
+   case-level conditions. The static instruction carries only the output contract and the per-turn
+   prompt carries facts only, so each rule is stated once. In confirm mode the same model authors
+   an advisory recommendation; the engineer confirms or overrides it, and only the submitted
+   decision is sent.
 4. **Deterministic runtime** (`ossagent/runtime`): owns performatives, rounds, Task lifecycle,
    terminal states and precondition checks. The reference server's
    `testing/mock_nms/negotiation_policy.py` is the server-side counterpart, not a client rule.

@@ -79,23 +79,6 @@ class ClientPolicy:
             return cls()
         return cls(min_throughput_mbps=float(value))
 
-    def view(self) -> dict[str, object]:
-        """Return the policy as the JSON-serializable view the decision agent's tool returns."""
-        return {
-            "min_throughput_mbps": self.min_throughput_mbps,
-            "mutable_fields": list(MUTABLE_FIELDS),
-            "entity_fields": list(ENTITY_FIELDS),
-            "rules": [
-                "The server is authoritative for region, site and cell names; never add, rename, "
-                "correct or remove them. Use a value the original request states or a value the "
-                "server's proposal offers.",
-                "In automatic mode, accept a server alternative that only changes the rate target, "
-                "the time window or the background event, unless it is below min_throughput_mbps.",
-                "Answer an information item only with a value from the original request or from "
-                "the server's own options.",
-            ],
-        }
-
 
 def apply_automated_decision(
     decision: NegotiationDecision,
