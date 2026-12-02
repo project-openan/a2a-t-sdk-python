@@ -17,7 +17,7 @@ from typing import Any, Final
 
 from eval.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog, CatalogReloadError
 from langfuse_export.config import Config as LangfuseConfig
-from protocol.client_service import RunManager
+from ossagent.runtime.service import RunManager
 from shared.run_constants import LANGUAGE_ZH
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response

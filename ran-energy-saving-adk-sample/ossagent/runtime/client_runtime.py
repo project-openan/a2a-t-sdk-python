@@ -6,12 +6,12 @@
   configuration from a file, never from process environment variables) and never mutates the source
   file;
 * it registers the traced SDK provider before constructing ``A2ATClient``;
-* it discovers the server with :func:`protocol.discovery.discover_agent` (a direct vendor endpoint
+* it discovers the server with :func:`ossagent.runtime.discovery.discover_agent` (a direct vendor endpoint
   or a direct AgentCard);
 * it creates the a2a-sdk client with streaming enabled for SSE and disabled for webhook, owns the
   embedded webhook receiver and its queue, and selects the configured decision provider;
-* :meth:`ClientRuntime.run` executes :func:`protocol.client_flow.run_client_flow` with the optional
-  live observers used by the Web UI and returns its :class:`~protocol.client_flow.ClientFlowResult`;
+* :meth:`ClientRuntime.run` executes :func:`ossagent.runtime.client_flow.run_client_flow` with the optional
+  live observers used by the Web UI and returns its :class:`~ossagent.runtime.client_flow.ClientFlowResult`;
 * :meth:`ClientRuntime.aclose` stops the receiver and closes every HTTP client and temporary file.
 """
 
@@ -36,13 +36,6 @@ from a2a.utils.constants import TransportProtocol
 from a2a_t.client.a2at_client import A2ATClient
 from a2a_t.core.metadata import NegotiationContext
 from dotenv import dotenv_values
-from ossagent.decision.policy import ClientPolicy
-from ossagent.decision.provider import (
-    AdkDecisionProvider,
-    ConfirmingDecisionProvider,
-    ManualDecisionProvider,
-    NegotiationDecisionProvider,
-)
 from shared.agent_card import AGENT_CARD_NAME, AGENT_CARD_ORGANIZATION
 from shared.config import (
     DISCOVERY_NMS,
@@ -88,7 +81,15 @@ from shared.trace_propagation import inject_outgoing
 from shared.traced_llm import register_traced_providers
 from shared.webhook import SharedWebhook, WebhookSubscription, get_shared_webhook
 
-from protocol.client_flow import (
+from ossagent.business.run_spec import RunCatalog, RunSpec
+from ossagent.decision.policy import ClientPolicy
+from ossagent.decision.provider import (
+    AdkDecisionProvider,
+    ConfirmingDecisionProvider,
+    ManualDecisionProvider,
+    NegotiationDecisionProvider,
+)
+from ossagent.runtime.client_flow import (
     ClientFlowResult,
     ClientTransport,
     CorrectionProvider,
@@ -97,22 +98,21 @@ from protocol.client_flow import (
     WebhookClientTransport,
     run_client_flow,
 )
-from protocol.discovery import DiscoveredAgent, discover_agent
-from protocol.intent import (
-    IntentProcessor,
-    OperatorRequest,
-    ProcessedIntent,
-    RawIntentProcessor,
-)
-from protocol.nms_client import (
+from ossagent.runtime.discovery import DiscoveredAgent, discover_agent
+from ossagent.runtime.nms_client import (
     NmsClient,
     NmsConfig,
     NmsSseTransport,
     NmsWebhookTransport,
 )
-from protocol.pure_client_flow import pure_proposal_view, run_pure_client_flow
-from protocol.run_spec import RunCatalog, RunSpec
-from protocol.wire_log import HttpWireLog
+from ossagent.runtime.pure_client_flow import pure_proposal_view, run_pure_client_flow
+from ossagent.runtime.wire_log import HttpWireLog
+from ossagent.understanding.intent import (
+    IntentProcessor,
+    OperatorRequest,
+    ProcessedIntent,
+    RawIntentProcessor,
+)
 
 _LOGGER = logging.getLogger("ran_energy_saving.client_runtime")
 
@@ -968,10 +968,9 @@ class _SdkObservedTransport:
     async def send(self, request: Any, call_context: ClientCallContext) -> list[dict[str, object]]:
         """Send one message inside one SDK CLIENT span."""
         from a2a_t.observability import a2at_client_call
+        from protocol.messages import metadata_to_dict
         from shared.sdk_observability import sample_attributes, sdk_observability_config
         from shared.trace_propagation import current_traceparent
-
-        from protocol.messages import metadata_to_dict
 
         message = request.message
         traceparent = current_traceparent()

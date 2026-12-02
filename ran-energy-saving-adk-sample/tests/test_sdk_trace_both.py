@@ -9,8 +9,8 @@ import pytest
 from a2a.client import ClientConfig
 from a2a.client.client import ClientCallContext
 from a2a_t.core.metadata import TASK_T_EXTENSION_URI
+from ossagent.runtime.client_flow import run_client_flow
 from protocol import client_flow, client_runtime
-from protocol.client_flow import run_client_flow
 from shared.run_constants import PROTOCOL_A2A_T, PROTOCOL_PURE
 
 from tests.support.decision_provider import ScriptedDecisionProvider

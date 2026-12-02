@@ -28,7 +28,7 @@ from demo.web.tester.service import (
 )
 from eval.corpus.runner import load_cases
 from openpyxl import load_workbook
-from protocol.client_flow import ClientFlowResult
+from ossagent.runtime.client_flow import ClientFlowResult
 from shared.config import SampleConfig
 from shared.run_constants import (
     FINAL_STATE_TASK_COMPLETED,

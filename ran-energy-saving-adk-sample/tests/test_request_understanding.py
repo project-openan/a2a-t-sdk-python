@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 from ossagent.understanding import BusinessIntent
+from ossagent.understanding.intent import INTENT_SOURCE_MODEL, INTENT_SOURCE_RAW, OperatorRequest, ProcessedIntent
 from ossagent.understanding.processor import (
     DemoIntentProcessor,
     IntentExtractionError,
     _processed_intent,
     apply_region_profile_text,
 )
-from protocol.intent import INTENT_SOURCE_MODEL, INTENT_SOURCE_RAW, OperatorRequest, ProcessedIntent
 
 _TEXT = "Start energy saving in Region A with 00:00–17:30 at 10 Mbps."
 
@@ -114,7 +114,7 @@ def test_the_vendor_profile_rewrites_the_example_request_once(
     expected_region: str,
     expected_sites: tuple[str, ...],
 ) -> None:
-    from demo.scenario import EXAMPLE_REQUESTS, SCENARIO_FEASIBILITY
+    from ossagent.business.scenario import EXAMPLE_REQUESTS, SCENARIO_FEASIBILITY
 
     neutral = EXAMPLE_REQUESTS[SCENARIO_FEASIBILITY][language]
     old_region = "Region A" if language == "en-US" else "区域 A"

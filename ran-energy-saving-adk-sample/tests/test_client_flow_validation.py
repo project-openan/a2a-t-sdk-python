@@ -19,7 +19,7 @@ from a2a_t.core.errors.exceptions import PromptGenerationError, SlotValidationEr
 from a2a_t.core.metadata import TASK_T_EXTENSION_URI, MetadataContent
 from a2a_t.core.standard_templates import ENERGY_SAVING_URI
 from google.protobuf.json_format import MessageToDict
-from protocol.client_flow import (
+from ossagent.runtime.client_flow import (
     CorrectionProvider,
     CorrectionRequest,
     run_client_flow,

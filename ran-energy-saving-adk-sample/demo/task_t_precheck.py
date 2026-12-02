@@ -14,18 +14,17 @@ from collections.abc import Mapping
 from typing import Final
 
 from a2a_t.core.validation_pipeline import FilledParamData
-from protocol.negotiation_kind import NegotiationKind
-from protocol.pre_task_negotiation import PrecheckFinding
-from protocol.target_grammar import find_segments
-from shared import energy_rules
-
-from demo.served_areas import (
+from ossagent.business.served_areas import (
     build_area_options,
     build_area_proposal_text,
     detect_language,
     match_served_areas,
     resolve_served_area,
 )
+from protocol.negotiation_kind import NegotiationKind
+from protocol.pre_task_negotiation import PrecheckFinding
+from protocol.target_grammar import find_segments
+from shared import energy_rules
 
 #: Sentence carrying the background event of a rendered Task-T prompt.
 _OUTAGE_SENTENCE_PATTERN: Final[re.Pattern[str]] = re.compile(r"[^\n。；;]*(?:outage|停电)[^\n。；;]*", re.IGNORECASE)

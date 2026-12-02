@@ -534,7 +534,7 @@ def build_client_with_env(env_path: Path | None = None) -> tuple[EvalPromptClien
     Callers that pool clients own those directories and must remove them.
     """
     from a2a_t.client.a2at_client import A2ATClient
-    from protocol.client_runtime import prepare_client_sdk_env
+    from ossagent.runtime.client_runtime import prepare_client_sdk_env
     from shared.config import load_config
 
     config = load_config(env_path=env_path)

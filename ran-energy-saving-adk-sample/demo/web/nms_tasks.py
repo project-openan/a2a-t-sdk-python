@@ -13,7 +13,7 @@ import re
 from collections.abc import Mapping
 from typing import Final
 
-from protocol.nms_client import NmsClient, NmsConfig, NmsProtocolError
+from ossagent.runtime.nms_client import NmsClient, NmsConfig, NmsProtocolError
 from shared.config import SampleConfig
 
 #: Non-terminal states a Modify can continue (the vendor spelling).
@@ -41,8 +41,8 @@ async def list_modifiable_tasks(config: SampleConfig) -> list[dict[str, object]]
     """Return the NMS Tasks a Modify can continue, newest first.
 
     Raises:
-        protocol.nms_client.NmsError: when the NMS is unreachable or rejects the request.
-        protocol.nms_client.NmsConfigError: when the NMS settings are incomplete.
+        ossagent.runtime.nms_client.NmsError: when the NMS is unreachable or rejects the request.
+        ossagent.runtime.nms_client.NmsConfigError: when the NMS settings are incomplete.
     """
     return await _list_tasks(config, MODIFIABLE_STATES)
 
@@ -54,8 +54,8 @@ async def list_active_tasks(config: SampleConfig) -> list[dict[str, object]]:
     Modify disabled for those rows.
 
     Raises:
-        protocol.nms_client.NmsError: when the NMS is unreachable or rejects the request.
-        protocol.nms_client.NmsConfigError: when the NMS settings are incomplete.
+        ossagent.runtime.nms_client.NmsError: when the NMS is unreachable or rejects the request.
+        ossagent.runtime.nms_client.NmsConfigError: when the NMS settings are incomplete.
     """
     return await _list_tasks(config, ACTIVE_STATES)
 
@@ -86,8 +86,8 @@ async def cancel_nms_task(config: SampleConfig, task_id: str) -> bool:
         HTTP 503 (cancellation unsupported).
 
     Raises:
-        protocol.nms_client.NmsError: when the NMS is unreachable or rejects the request.
-        protocol.nms_client.NmsConfigError: when the NMS settings are incomplete.
+        ossagent.runtime.nms_client.NmsError: when the NMS is unreachable or rejects the request.
+        ossagent.runtime.nms_client.NmsConfigError: when the NMS settings are incomplete.
     """
     client = NmsClient(NmsConfig.from_config(config))
     try:

@@ -48,9 +48,9 @@ from eval.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog
 from eval.corpus.followup import followup_input, is_blocked_case
 from eval.corpus.runner import load_cases
 from langfuse_export.config import Config
-from protocol.client_flow import ClientFlowResult
-from protocol.client_runtime import MODE_AUTO
-from protocol.client_service import RunState
+from ossagent.runtime.client_flow import ClientFlowResult
+from ossagent.runtime.client_runtime import MODE_AUTO
+from ossagent.runtime.service import RunState
 from shared.models import NegotiationDecision, NegotiationProposeView
 from shared.run_constants import (
     FINAL_STATE_INCOMPLETE,

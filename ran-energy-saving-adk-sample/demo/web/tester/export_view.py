@@ -31,7 +31,7 @@ from eval.corpus.compare import (
     structure_equal,
 )
 from eval.corpus.intent_schema import CORPUS_INTENT_KEYS
-from protocol.client_service import RunState
+from ossagent.runtime.service import RunState
 
 from demo.web.tester.messages import TesterMessages
 

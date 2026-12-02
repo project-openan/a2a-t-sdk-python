@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 import pytest
 from a2a_t.core.metadata import TASK_T_EXTENSION_URI
-from demo.composition import build_demo_runtime
-from demo.pure_policy import build_demo_pure_policy
+from demo.reference_pure_policy import build_demo_pure_policy
+from ossagent.composition import build_ossagent_runtime
 from shared.config import DISCOVERY_DIRECT, TRANSPORT_SSE
 from shared.models import NegotiationDecision
 from shared.run_constants import (
@@ -58,7 +58,7 @@ def _pure_model(decisions: tuple[NegotiationDecision, ...]):
 async def _build_pure_runtime(config, scenario: str):
     """Build the pure runtime with a scripted decision model for one scenario."""
     with patch("shared.model_factory.build_traced_adk_model", _pure_model(_pure_decisions(scenario))):
-        return await build_demo_runtime(
+        return await build_ossagent_runtime(
             config,
             scenario,
             "auto",

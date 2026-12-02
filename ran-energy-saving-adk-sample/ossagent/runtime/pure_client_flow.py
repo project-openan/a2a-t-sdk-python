@@ -17,8 +17,7 @@ from typing import Final
 from a2a.client.client import ClientCallContext
 from a2a.types import Role, SendMessageRequest
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
-from ossagent.decision.grounding import server_target_rates
-from ossagent.decision.manual_answer import requires_operator_decision
+from protocol.messages import is_negotiation_message, metadata_to_dict
 from shared.config import (
     DEFAULT_HTTP_TIMEOUT_SECONDS,
     PURE_FOLLOWUP_BOTH,
@@ -29,13 +28,14 @@ from shared.models import NegotiationProposeView
 from shared.server_intent import parse_server_intent
 from shared.trace import PHASE_NEGOTIATION, PHASE_TASK_PROMPT, TraceRecorder, current_trace
 
-from protocol.client_flow import (
+from ossagent.decision.grounding import server_target_rates
+from ossagent.decision.manual_answer import requires_operator_decision
+from ossagent.runtime.client_flow import (
     ClientFlowResult,
     ClientTransport,
     _fill_result,
     _final_state,
 )
-from protocol.messages import is_negotiation_message, metadata_to_dict
 
 _LOGGER = logging.getLogger("ran_energy_saving.pure_client_flow")
 

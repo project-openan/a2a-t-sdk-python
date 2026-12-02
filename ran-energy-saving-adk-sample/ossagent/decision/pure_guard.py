@@ -17,7 +17,7 @@ decision is sanitized before it is rendered:
   read as its answer;
 * the client's throughput floor still applies to the values the answer carries.
 
-The caller renders the sanitized decision with :func:`demo.pure_policy.render_pure_answer`.
+The caller renders the sanitized decision with :func:`ossagent.decision.pure.policy.render_pure_answer`.
 """
 
 from __future__ import annotations

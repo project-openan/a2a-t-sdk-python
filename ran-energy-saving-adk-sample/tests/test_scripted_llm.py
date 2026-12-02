@@ -20,7 +20,7 @@ from a2a_t.core.standard_templates import (
 from a2a_t.core.validation_pipeline import FilledParamData
 from a2a_t.llm.models import LLMClientConfig
 from a2a_t.server.a2at_server import A2ATServer
-from demo.scenario import LANGUAGE_ZH, SCENARIOS, Scenario
+from ossagent.business.scenario import LANGUAGE_ZH, SCENARIOS, Scenario
 from protocol.messages import TASK_TEMPLATE_URI
 from protocol.negotiation_kind import NegotiationKind, negotiation_kind_for_errors
 from protocol.server_app import prepare_sdk_env_path
@@ -110,7 +110,7 @@ def client() -> ScriptedLLMClient:
 
 
 def test_outage_content_validation_extracts_modify(client: ScriptedLLMClient) -> None:
-    from demo.scenario import MODIFY_REQUEST
+    from ossagent.business.scenario import MODIFY_REQUEST
 
     response = client.structured(
         messages=_messages(MODIFY_REQUEST["en-US"]),
@@ -229,7 +229,7 @@ def test_the_unknown_area_region_is_not_rewritten(client: ScriptedLLMClient) -> 
 
 
 def test_complete_input_routes_to_default_slot_extraction() -> None:
-    from demo.scenario import EXAMPLE_REQUESTS, SCENARIO_NIGHT
+    from ossagent.business.scenario import EXAMPLE_REQUESTS, SCENARIO_NIGHT
 
     stage = route_structured_call(_messages(EXAMPLE_REQUESTS[SCENARIO_NIGHT]["en-US"]), SLOT_SCHEMA, language="en-US")
 
@@ -460,7 +460,7 @@ def test_the_planned_outage_modify_keeps_the_site_list_in_the_task_context(
     A site list that stays in the Task Object leaves the Task Context of an outage request without
     one, and the declarative rule then blocks the generated Task-T.
     """
-    from demo.scenario import MODIFY_REQUEST
+    from ossagent.business.scenario import MODIFY_REQUEST
 
     register_scripted_provider()
     monkeypatch.setenv("A2AT_LANGUAGE", offline_config.language)

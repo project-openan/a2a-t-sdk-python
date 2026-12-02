@@ -46,7 +46,8 @@ from a2a_t.negotiation.content import (
     NegotiationEndingData,
     TargetEndingContent,
 )
-from demo.scenario import (
+from google.protobuf.json_format import MessageToDict
+from ossagent.business.scenario import (
     FINAL_STATE_NEGOTIATION_ENDED,
     FINAL_STATE_TASK_COMPLETED,
     SCENARIO_ABORT_SPEC,
@@ -59,16 +60,15 @@ from demo.scenario import (
     Scenario,
     get_scenario,
 )
-from demo.scenario import (
+from ossagent.business.scenario import (
     SCENARIO_INFORMATION_SPEC as _INFORMATION_SPEC_BASE,
 )
-from google.protobuf.json_format import MessageToDict
 from ossagent.decision.policy import ClientPolicy
 from ossagent.decision.provider import (
     DecisionProviderError,
     DecisionTimeoutError,
 )
-from protocol.client_flow import (
+from ossagent.runtime.client_flow import (
     DEFAULT_CALL_TIMEOUT_SECONDS,
     FINAL_STATE_INCOMPLETE,
     FINAL_STATE_TASK_FAILED,

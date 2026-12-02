@@ -954,15 +954,14 @@ def _build_parser(
             an environment key (precedence: CLI argument > shell > ``.env``).
     """
     env = values or {}
-    from protocol.client_runtime import SUPPORTED_MODES
+    from ossagent.business.scenario import SUPPORTED_SCENARIO_NAMES
+    from ossagent.runtime.client_runtime import SUPPORTED_MODES
     from shared.config import (
         SUPPORTED_DISCOVERY_MODES,
         SUPPORTED_INTENT_MODES,
         SUPPORTED_TRANSPORTS,
     )
     from shared.run_constants import BRAND_ORANGE, SUPPORTED_BRANDS, SUPPORTED_LANGUAGES
-
-    from demo.scenario import SUPPORTED_SCENARIO_NAMES
 
     cli_modes = list(SUPPORTED_MODES)
     parser = argparse.ArgumentParser(description="Non-blocking launcher of the RAN energy-saving ADK sample.")
@@ -1198,7 +1197,7 @@ def main() -> int:
     if not args.ui:
         parser.error("--ui is required: the client runs from the Web UI (presentation / tester)")
     if args.protocol == PROTOCOL_PURE:
-        from demo.scenario import PURE_PROTOCOL_SCENARIOS
+        from ossagent.business.scenario import PURE_PROTOCOL_SCENARIOS
 
         if args.scenario not in PURE_PROTOCOL_SCENARIOS:
             parser.error(f"--protocol a2a supports only {', '.join(PURE_PROTOCOL_SCENARIOS)}")

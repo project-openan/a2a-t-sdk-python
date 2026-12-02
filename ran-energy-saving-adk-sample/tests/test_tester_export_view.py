@@ -23,9 +23,9 @@ from demo.web.tester.export_view import (
     score_for,
 )
 from demo.web.tester.messages import TesterMessages
-from protocol.client_flow import ClientFlowResult
-from protocol.client_service import RunState
-from protocol.transcript import NegotiationTranscript
+from ossagent.runtime.client_flow import ClientFlowResult
+from ossagent.runtime.service import RunState
+from ossagent.runtime.transcript import NegotiationTranscript
 from shared.run_constants import LANGUAGE_EN
 
 

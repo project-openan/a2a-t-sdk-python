@@ -73,14 +73,27 @@ from a2a_t.negotiation.content import (
     TargetEndingContent,
 )
 from google.protobuf.json_format import ParseDict
-from ossagent.decision.grounding import UngroundedValue, find_ungrounded, grounding_reask_text, normalize
-from ossagent.decision.policy import ClientPolicy, agreed_target_value, apply_automated_decision
-from ossagent.decision.provider import (
-    AdkDecisionProvider,
-    DecisionTimeoutError,
-    NegotiationDecisionProvider,
-    current_decision_basis,
+from protocol.messages import (
+    END_MESSAGE_TEXT,
+    SAMPLE_NEGOTIATION_OPTIONS_METADATA_KEY,
+    SAMPLE_PHASE_METADATA_KEY,
+    SAMPLE_PHASE_MODIFY,
+    TASK_TEMPLATE_URI,
+    decode_extension_value,
+    is_negotiation_message,
+    metadata_to_dict,
+    negotiation_context_metadata,
+    normalize_negotiation_metadata,
+    parse_negotiation_context,
+    vendor_negotiation_value,
 )
+from protocol.negotiation_kind import (
+    NegotiationKind,
+    negotiation_kind_for_negotiation_type,
+    negotiation_kind_for_propose_content,
+    negotiation_kind_for_template_uri,
+)
+from protocol.target_grammar import find_segments, normalize_text
 from shared.config import DEFAULT_HTTP_TIMEOUT_SECONDS, DEFAULT_WEBHOOK_IDLE_TIMEOUT
 from shared.logging_setup import log_context
 from shared.models import (
@@ -125,28 +138,15 @@ from shared.trace import (
 )
 from shared.trace_propagation import current_traceparent
 
-from protocol.messages import (
-    END_MESSAGE_TEXT,
-    SAMPLE_NEGOTIATION_OPTIONS_METADATA_KEY,
-    SAMPLE_PHASE_METADATA_KEY,
-    SAMPLE_PHASE_MODIFY,
-    TASK_TEMPLATE_URI,
-    decode_extension_value,
-    is_negotiation_message,
-    metadata_to_dict,
-    negotiation_context_metadata,
-    normalize_negotiation_metadata,
-    parse_negotiation_context,
-    vendor_negotiation_value,
+from ossagent.decision.grounding import UngroundedValue, find_ungrounded, grounding_reask_text, normalize
+from ossagent.decision.policy import ClientPolicy, agreed_target_value, apply_automated_decision
+from ossagent.decision.provider import (
+    AdkDecisionProvider,
+    DecisionTimeoutError,
+    NegotiationDecisionProvider,
+    current_decision_basis,
 )
-from protocol.negotiation_kind import (
-    NegotiationKind,
-    negotiation_kind_for_negotiation_type,
-    negotiation_kind_for_propose_content,
-    negotiation_kind_for_template_uri,
-)
-from protocol.target_grammar import find_segments, normalize_text
-from protocol.task_t_readback import read_task_t_fields
+from ossagent.runtime.task_t_readback import read_task_t_fields
 
 _LOGGER = logging.getLogger("ran_energy_saving.client_flow")
 

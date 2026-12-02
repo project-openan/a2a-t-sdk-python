@@ -18,18 +18,18 @@ from google.adk.events import Event as AdkEvent
 from google.adk.runners import Runner
 from google.adk.sessions.in_memory_session_service import InMemorySessionService
 from google.genai import types
-from protocol.intent import (
-    INTENT_SOURCE_MODEL,
-    IntentProcessor,
-    OperatorRequest,
-    ProcessedIntent,
-)
 from shared.config import SampleConfig
 from shared.json_text import iter_json_objects
 from shared.model_factory import build_traced_adk_model
 from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 
 from ossagent.understanding import BusinessIntent, build_request_reader
+from ossagent.understanding.intent import (
+    INTENT_SOURCE_MODEL,
+    IntentProcessor,
+    OperatorRequest,
+    ProcessedIntent,
+)
 
 _LOGGER = logging.getLogger("ran_energy_saving.intent")
 

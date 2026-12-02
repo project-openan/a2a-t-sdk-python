@@ -31,14 +31,14 @@ from a2a_t.core.standard_templates import (
 )
 from a2a_t.core.validation_pipeline import FilledParamData
 from a2a_t.server.a2at_server import A2ATServer
-from demo.scenario import (
+from demo.task_t_precheck import RanDataTaskTPrecheck
+from google.protobuf.json_format import MessageToDict
+from ossagent.business.scenario import (
     EXAMPLE_REQUESTS,
     SCENARIO_FEASIBILITY,
     SCENARIO_INFORMATION,
     SCENARIO_TARGET,
 )
-from demo.task_t_precheck import RanDataTaskTPrecheck
-from google.protobuf.json_format import MessageToDict
 from protocol.messages import (
     END_MESSAGE_TEXT,
     SAMPLE_NEGOTIATION_OPTIONS_METADATA_KEY,

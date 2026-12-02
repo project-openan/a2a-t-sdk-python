@@ -28,10 +28,9 @@ from shared.run_constants import (
 
 def _build_parser() -> argparse.ArgumentParser:
     """Build the argument parser shared with the launcher."""
-    from protocol.client_runtime import SUPPORTED_MODES
+    from ossagent.business.scenario import SUPPORTED_SCENARIO_NAMES
+    from ossagent.runtime.client_runtime import SUPPORTED_MODES
     from shared.config import SUPPORTED_DISCOVERY_MODES, SUPPORTED_TRANSPORTS
-
-    from demo.scenario import SUPPORTED_SCENARIO_NAMES
 
     parser = argparse.ArgumentParser(description="Web UI server of the RAN energy-saving ADK sample.")
     parser.add_argument("--env-file", type=Path, required=True, help="per-run .env written by the launcher")
@@ -93,13 +92,13 @@ def run_ui(
     """Serve the Web UI until interrupted, returning a process exit code."""
     protocol = normalize_protocol_name(protocol)
     import uvicorn
-    from protocol.client_store import SqliteClientStore
+    from ossagent.business.catalog import DemoRunCatalog
+    from ossagent.runtime.store import SqliteClientStore
     from shared.config import load_config
     from shared.http_security import is_loopback
     from shared.logging_setup import configure_logging
     from shared.sdk_observability import install_flush_at_exit
 
-    from demo.catalog import DemoRunCatalog
     from demo.web.app import create_app
 
     configure_logging()

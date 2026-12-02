@@ -15,7 +15,7 @@ from demo.web.nms_tasks import (
     list_modifiable_tasks,
     read_task,
 )
-from protocol.nms_client import NmsProtocolError
+from ossagent.runtime.nms_client import NmsProtocolError
 from shared.config import DISCOVERY_NMS, SampleConfig
 
 

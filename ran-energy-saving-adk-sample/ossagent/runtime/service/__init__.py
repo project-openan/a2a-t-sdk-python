@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from protocol.client_service.run_manager import RunManager
-from protocol.client_service.run_state import (
+from ossagent.runtime.service.run_manager import RunManager
+from ossagent.runtime.service.run_state import (
     SESSION_SWEEP_INTERVAL_SECONDS,
     STATUS_FAILED,
     STATUS_FINISHED,

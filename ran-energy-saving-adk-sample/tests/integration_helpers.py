@@ -1,7 +1,7 @@
 """Helpers for the deterministic in-process client/server end-to-end tests.
 
 Every test starts a real uvicorn server (in a background thread on an ephemeral port) and drives a
-real ``A2ATClient`` against it through :func:`protocol.client_runtime.build_client_runtime`. The
+real ``A2ATClient`` against it through :func:`ossagent.runtime.client_runtime.build_client_runtime`. The
 deterministic test model makes the whole flow reproducible and network-free; direct discovery avoids
 an external discovery service.
 
@@ -30,13 +30,13 @@ from a2a.types import SendMessageRequest
 from demo.agents.server_agent.factory import build_server_agent
 from demo.composition import (
     build_demo_negotiation_policy,
-    build_demo_runtime,
     build_demo_task_t_precheck,
 )
-from demo.scenario import LANGUAGE_EN, ExpectedStep
+from ossagent.business.scenario import LANGUAGE_EN, ExpectedStep
+from ossagent.composition import build_ossagent_runtime
 from ossagent.decision.provider import AdkDecisionProvider
-from protocol.client_flow import ClientFlowResult, ClientTransport
-from protocol.client_runtime import MODE_AUTO
+from ossagent.runtime.client_flow import ClientFlowResult, ClientTransport
+from ossagent.runtime.client_runtime import MODE_AUTO
 from protocol.messages import is_negotiation_message, metadata_to_dict, parse_negotiation_context
 from protocol.server_app import ServerRuntime, build_server_runtime
 from shared.config import (
@@ -352,9 +352,9 @@ async def run_scenario_flow(
     async with _runtime_build_lock():
         with (
             patch("shared.model_factory.build_traced_adk_model", scenario_model),
-            patch("protocol.client_runtime.build_traced_adk_model", scenario_model),
+            patch("ossagent.runtime.client_runtime.build_traced_adk_model", scenario_model),
         ):
-            client = await build_demo_runtime(
+            client = await build_ossagent_runtime(
                 config, scenario_name, MODE_AUTO, transport, config.discovery
             )
     assert isinstance(client.provider, AdkDecisionProvider), (
