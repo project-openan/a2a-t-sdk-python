@@ -35,7 +35,7 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-11-24.4"
+    assert principles.version == "2026-12-02.1"
 
 
 def test_a_requested_version_must_match_the_file(tmp_path: Path) -> None:

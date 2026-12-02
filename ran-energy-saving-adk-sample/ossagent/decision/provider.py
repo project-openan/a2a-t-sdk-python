@@ -286,6 +286,11 @@ def build_decision_prompt(
 ) -> str:
     """Build the user message handed to the ADK decision agent for one proposal.
 
+    The prompt carries facts only: the proposal, the original request, the earlier turns, the
+    decision basis, the client policy and the server options. Negotiation rules live in the
+    decision basis (:mod:`ossagent.decision.principles`) and the output contract lives in the
+    static instruction, so a rule is never restated per turn.
+
     The original user request matters for target/feasibility proposals: their rendered content
     states the conflict but not the concrete throughput target, so a model without the request
     cannot propose a corrected, non-overlapping target and tends to loop through the tools. The
@@ -306,12 +311,8 @@ def build_decision_prompt(
         values = "; ".join(option.value for option in propose.options.options if option.value)
         options = f"Server options for {propose.options.field}: {values}\n\n"
     pure_confirmation = _pure_confirmation(propose)
-    pure_rule = (
-        "- This is a terse standard-A2A confirmation question and it names no alternative plan. "
-        "Return accept with every value the original request states that the question asks about "
-        "(exact Task-T parameter names in filled_params), or counter with a concrete revised plan "
-        "in counter_proposal. A bare accept with no value is never an answer; if the request "
-        "states no usable value, return reject so the caller can ask the operator.\n"
+    pure_fact = (
+        "Standard-A2A confirmation question: yes. It names no alternative plan.\n"
         if pure_confirmation
         else ""
     )
@@ -327,32 +328,7 @@ def build_decision_prompt(
         "Proposal content:\n"
         f"{propose.content}\n\n"
         f"{options}"
-        "Rules:\n"
-        "- The server is authoritative for region, site and cell names, and for whether a goal is "
-        "feasible. Never add, rename, correct or reject a region, site or cell on your own. Use the "
-        "value the original request states or a value this proposal offers.\n"
-        "- If the proposal lists Required Information Items, answer every item in filled_params "
-        "using the exact Task-T parameter name. A value must appear in the original request or in "
-        "this proposal; do not invent one. If an item cannot be answered from those sources, "
-        "return reject and name the missing item in the rationale.\n"
-        "- An accept means the client agrees with the server's proposal. Do not restate values the "
-        "negotiation did not change. On a feasibility proposal, accept the server's feasible "
-        "alternative; the flow renders the agreed value itself.\n"
-        "- A2A-T has no counter performative. On a target proposal, return accept with the corrected "
-        "target in confirmed_intent (a string) and the same target in "
-        "filled_params.guaranteedThroughputTarget. On a feasibility proposal, return accept with "
-        "the accepted target in filled_params.guaranteedThroughputTarget and feasibility_summary "
-        "(a string). Reject only when the request cannot be clarified or accepted.\n"
-        "- confirmed_intent, feasibility_summary and counter_proposal are JSON strings. "
-        "filled_params and counter_params are JSON objects mapping exact Task-T parameter names to "
-        "strings. Never put an object in a string field.\n"
-        f"{pure_rule}"
-        "- If the proposal raises several problems (for example a target overlap and a feasibility "
-        "objection), answer all of them in this one decision; leave only problems the proposal "
-        "did not raise.\n"
-        "- Omit fields that do not apply; never pass the string \"None\".\n"
-        "Return exactly one NegotiationDecision JSON object and nothing else: no reasoning, "
-        "markdown, or prose outside the JSON."
+        f"{pure_fact}"
     )
 
 
@@ -374,15 +350,8 @@ def _decision_basis_block(basis: DecisionBasis | None) -> str:
         f"{principles}\n\n"
         "Case-specific client conditions:\n"
         f"{conditions}\n\n"
-        "Decision basis rules:\n"
-        "- The Client decision basis is your authoritative ground for accepting or rejecting "
-        "this proposal; it overrides your own default behaviour.\n"
-        "- Case-specific client conditions take precedence over the shared negotiation principles, "
-        "and the shared negotiation principles take precedence over the default behaviour.\n"
-        "- Answer only what this negotiation request covers; do not proactively handle a question "
-        "the request does not raise.\n"
-        "- An entity value may only come from the original request, this proposal or the "
-        "case-specific client conditions; never invent one.\n\n"
+        "Case-specific client conditions take precedence over the shared negotiation "
+        "principles.\n\n"
     )
 
 
@@ -397,11 +366,8 @@ def _policy_block(policy: ClientPolicy | None) -> str:
     return (
         "Client acceptance policy:\n"
         f"- Hard floor on guaranteed throughput: {floor_text}.\n"
-        "- The shared principles' concession ladder (including its 2Mbps example) is a planning "
-        "target, not a hard floor; it never overrides this policy or the case conditions.\n"
         "- Task-T fields a negotiation may change: "
-        f"{', '.join(MUTABLE_FIELDS)}.\n"
-        "- The floor only limits a value you send; it never obliges you to send one.\n\n"
+        f"{', '.join(MUTABLE_FIELDS)}.\n\n"
     )
 
 
@@ -472,9 +438,7 @@ def build_manual_answer_prompt(
         f"{action_rule}\n"
         "Use only values the engineer actually supplied; never invent a missing value. "
         "The Original user request is context only: never copy a value from it into "
-        "filled_params unless the engineer's manual answer above also states that value. "
-        "Return exactly one NegotiationDecision JSON object and nothing else: no reasoning, "
-        "markdown, or prose outside the JSON."
+        "filled_params unless the engineer's manual answer above also states that value."
     )
 
 

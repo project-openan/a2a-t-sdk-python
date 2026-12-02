@@ -144,9 +144,11 @@ flowchart TB
    Task-T 业务值。
 2. **SDK slot 抽取**：Task-T 的唯一来源；抽取失败在 Task-T 生成前拦截，生成成功只记录为本地
    通过证据，不再做第二次内容校验。
-3. **决策模型**（`ossagent/decision/decision_model.py`）：依据服务端提案、运维原文与冻结的协商
-   原则，产生协商答复及 accept/reject/abort 决策。confirm 模式下同一模型只产生建议，由工程师
-   确认或改写，只有提交后的决策会发送；建议使用 `ossagent/decision/principles.yaml` 的共享原则。
+3. **决策模型**（`ossagent/decision/decision_model.py`）：依据服务端提案、运维原文、
+   `ossagent/decision/principles.yaml` 的共享协商原则，以及 tester 批次的 case conditions，产生
+   协商答复及 accept/reject/abort 决策。静态 instruction 只保留输出契约，每轮 prompt 只携带
+   事实，同一规则只出现一次。confirm 模式下同一模型只产生建议，由工程师确认或改写，只有提交后
+   的决策会发送。
 4. **确定性运行时**（`ossagent/runtime`）负责 performative、轮次、Task 生命周期、终态与前置条件；
    参考服务端对应的是 `testing/mock_nms/negotiation_policy.py`，不是客户端规则。模型不拥有这些判断。
 
