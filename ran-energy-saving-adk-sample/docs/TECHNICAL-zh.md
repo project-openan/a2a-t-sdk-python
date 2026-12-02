@@ -19,7 +19,7 @@ flowchart LR
     operator(["运维工程师"])
 
     subgraph UI["Web UI 进程 — web.serve :8080"]
-        presentation["Presentation / Run Explorer"]
+        presentation["Presentation"]
         tester["/tester 验收台"]
         status["/status（只读）"]
         receiver["Webhook 接收端 :9000"]

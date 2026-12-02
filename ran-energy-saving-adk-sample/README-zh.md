@@ -4,7 +4,7 @@
 客户端与厂商网管（或本地参考 RAN 服务端）协商，直到任务被接受并执行。所有决策均由模型产生，
 不再提供 scripted / offline 决策模式。
 
-客户端对外提供一个入口：**Web UI**（presentation 或 run explorer），供工程师操作。
+客户端对外提供一个入口：**Web UI**（presentation），供工程师操作。
 
 样例还附带一个**本地 RAN 参考服务端**，便于在没有厂商网管时自测。
 
@@ -30,7 +30,7 @@ flowchart LR
     engineer(["运维工程师"])
 
     subgraph ui["Web UI 进程 — web.serve :8080"]
-        presentation["Presentation / Run Explorer"]
+        presentation["Presentation"]
         agent["OSS Agent<br/>决策模型 + 确定性运行时"]
         tester["/tester 验收台"]
         receiver["Webhook 接收端 :9000"]

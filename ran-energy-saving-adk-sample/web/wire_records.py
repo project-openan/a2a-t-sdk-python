@@ -24,8 +24,8 @@ def read_wire_records(
         runs_dir: Directory holding the per-run subdirectories.
         run_id: Run whose wire logs are read.
         include_errors: Also merge ``wire-error.jsonl``. A frame the SDK or the raw reader
-            rejected never reaches ``wire.jsonl``, so a troubleshooting view needs it; the Run
-            Explorer keeps its historical two-file view by default.
+            rejected never reaches ``wire.jsonl``, so a troubleshooting view needs it; the
+            presentation keeps its historical two-file view by default.
     """
     records: list[dict[str, object]] = []
     for name in ("wire.jsonl", "wire-oss.jsonl"):

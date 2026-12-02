@@ -315,7 +315,7 @@ def _server_trace_env(
     ui_port: int,
     trace_token: str | None = None,
 ) -> dict[str, str]:
-    """Return the Run Explorer environment of the server process.
+    """Return the trace-export environment of the server process.
 
     ``--ui`` points the server at the Web UI trace endpoint with a per-run local token (a reused
     keep-alive server passes its recorded token back so both processes agree); the CLI points it at

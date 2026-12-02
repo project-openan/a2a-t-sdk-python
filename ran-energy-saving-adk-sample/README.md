@@ -34,7 +34,7 @@ flowchart LR
     engineer(["Engineer"])
 
     subgraph ui["Web UI process — web.serve :8080"]
-        presentation["Presentation / Run Explorer"]
+        presentation["Presentation"]
         agent["OSS Agent<br/>decision model + deterministic runtime"]
         tester["/tester acceptance console"]
         receiver["Webhook receiver :9000"]
