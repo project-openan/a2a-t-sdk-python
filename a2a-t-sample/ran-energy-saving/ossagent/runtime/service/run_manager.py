@@ -73,7 +73,7 @@ from ossagent.decision.manual_answer import missing_item_labels
 from ossagent.decision.principles import load_principles
 from ossagent.decision.provider import DecisionTimeoutError, sweep_stale_sessions
 from ossagent.runtime.client_flow import ClientFlowResult, scripted_correction
-from ossagent.runtime.client_runtime import MODE_CONFIRM, MODE_MANUAL, build_poll_runtime
+from ossagent.runtime.client_runtime import MODE_AUTO, MODE_CONFIRM, MODE_MANUAL, build_poll_runtime
 from ossagent.runtime.pure_client_flow import build_follow_up_request, pure_proposal_view
 from ossagent.runtime.run_metrics import append_metrics_jsonl, build_run_metrics
 from ossagent.runtime.service.run_state import (
@@ -446,8 +446,8 @@ def _waits_for_recommendation(run: RunState) -> bool:
 
 
 @lru_cache(maxsize=1)
-def _confirm_decision_basis() -> DecisionBasis:
-    """Return the shared decision basis of a presentation confirm run.
+def _presentation_decision_basis() -> DecisionBasis:
+    """Return the shared decision basis of a presentation run.
 
     Presentation runs use the shared negotiation principles without case-level conditions; a
     tester run supplies its own frozen basis and never reaches this helper.
@@ -1132,11 +1132,11 @@ class RunManager:
                 client_conditions=run.client_conditions,
             )
             run.apply_client_policy = False
-        elif run.mode == MODE_CONFIRM:
-            # The presentation's confirm recommendation uses the same shared principles as the
-            # tester, without case-level conditions. Mirror the fields the trace and transcript
-            # record so the basis is auditable even outside a tester batch.
-            basis = _confirm_decision_basis()
+        elif run.mode in (MODE_AUTO, MODE_CONFIRM):
+            # Every model-backed presentation run uses the same shared principles as the tester,
+            # without case-level conditions. Mirror the fields the trace and transcript record so
+            # the basis is auditable even outside a tester batch.
+            basis = _presentation_decision_basis()
             run.decision_basis = basis
             run.negotiation_principles = basis.principles
             run.principles_version = basis.principles_version

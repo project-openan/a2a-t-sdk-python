@@ -12,7 +12,8 @@ import pytest
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
 from ossagent.business.scenario import SCENARIO_INFORMATION, get_scenario
-from ossagent.decision.decision_model import build_decision_model
+from ossagent.decision.decision_model import DECISION_INSTRUCTION, build_decision_model
+from ossagent.decision.principles import load_principles
 from ossagent.decision.provider import (
     CLIENT_APP_NAME,
     CLIENT_USER_ID,
@@ -85,19 +86,20 @@ def test_build_decision_prompt_carries_the_round_and_content() -> None:
     assert "Please provide the region." in prompt
 
 
-def test_build_decision_prompt_requires_answering_required_items() -> None:
+def test_build_decision_prompt_keeps_the_required_items_as_proposal_facts() -> None:
     prompt = build_decision_prompt(
         _view(content="## Required Information Items\n1. Energy saving region"),
         _session(1),
     )
 
     assert "Required Information Items" in prompt
-    assert "answer every item in filled_params" in prompt
-    assert "A value must appear in the original request" in prompt
     assert "Configured NMS region" not in prompt
+    # The rule lives once, in the decision basis, not in every turn's prompt.
+    assert "answer every item in filled_params" not in prompt
+    assert "supply every information item" in load_principles().text
 
 
-def test_build_decision_prompt_asks_for_every_problem_the_proposal_raises() -> None:
+def test_build_decision_prompt_does_not_restate_the_compound_rule() -> None:
     """A mixed proposal (overlap plus infeasibility) is answered in one decision, not split."""
     prompt = build_decision_prompt(
         _view(
@@ -107,15 +109,16 @@ def test_build_decision_prompt_asks_for_every_problem_the_proposal_raises() -> N
         _session(1),
     )
 
-    assert "answer all of them in this one decision" in prompt
+    assert "The windows overlap" in prompt
+    assert "answer all of them in this one decision" not in prompt
+    assert "Compound scenario" in load_principles().text
 
 
-def test_build_decision_prompt_states_the_string_and_object_fields() -> None:
-    prompt = build_decision_prompt(_view("target"), _session())
-
-    assert "confirmed_intent (a string)" in prompt
-    assert "filled_params and counter_params are JSON objects" in prompt
-    assert "Never put an object in a string field" in prompt
+def test_the_static_instruction_states_the_string_and_object_fields() -> None:
+    assert "confirmed_intent` and" in DECISION_INSTRUCTION
+    assert "JSON **strings**" in DECISION_INSTRUCTION
+    assert "JSON **objects**" in DECISION_INSTRUCTION
+    assert "Never put an object in a string field" in DECISION_INSTRUCTION
 
 
 def test_the_retry_prompt_names_the_invalid_field_and_expected_type() -> None:
@@ -150,8 +153,10 @@ def test_build_decision_prompt_carries_the_original_request() -> None:
 
     assert "Original user request:" in prompt
     assert "00:00~07:00,2Mbps" in prompt
-    assert "Return exactly one NegotiationDecision JSON object" in prompt
-    assert "no reasoning" in prompt
+    # The output contract is static; the per-turn prompt does not repeat it.
+    assert "Return exactly one NegotiationDecision JSON object" not in prompt
+    assert "Return exactly one JSON object" in DECISION_INSTRUCTION
+    assert "no reasoning" in DECISION_INSTRUCTION
 
 
 def test_build_decision_prompt_carries_the_decision_basis() -> None:
@@ -203,7 +208,9 @@ def test_build_decision_prompt_without_a_policy_states_no_floor() -> None:
     prompt = build_decision_prompt(_view(), _session(1))
 
     assert "Hard floor on guaranteed throughput: none configured." in prompt
-    assert "planning target, not a hard floor" in prompt
+    # The floor's meaning (planning target versus hard limit) lives in the decision basis.
+    assert "planning target, not a hard floor" not in prompt
+    assert "planning target, not a client acceptance limit" in load_principles().text
 
 
 async def test_set_decision_basis_is_task_local_on_a_shared_provider() -> None:

@@ -1080,10 +1080,14 @@ async def test_an_agent_run_hands_the_basis_and_no_client_policy_to_the_runtime(
     assert runtime.apply_client_policy is False
 
 
-async def test_a_non_tester_run_keeps_the_client_policy_and_sends_no_basis(
+async def test_a_presentation_run_gets_the_shared_basis_and_keeps_the_client_policy(
     tmp_path: Path,
     offline_config: SampleConfig,
 ) -> None:
+    """Auto presentation uses the same principles as tester/confirm; the policy still applies."""
+    from ossagent.decision.principles import load_principles
+    from shared.models import DecisionBasis
+
     manager, _, runtimes = _manager(tmp_path, offline_config)
     run = await manager.start(
         "information",
@@ -1093,7 +1097,11 @@ async def test_a_non_tester_run_keeps_the_client_policy_and_sends_no_basis(
     )
     await _finish(manager, run.run_id)
 
-    assert runtimes[0].decision_basis is None
+    basis = runtimes[0].decision_basis
+    assert isinstance(basis, DecisionBasis)
+    assert basis.client_conditions == ""
+    assert basis.principles == load_principles().text
+    assert basis.principles_version == load_principles().version
     assert runtimes[0].apply_client_policy is True
 
 
