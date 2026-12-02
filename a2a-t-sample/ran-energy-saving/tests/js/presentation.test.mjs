@@ -421,21 +421,6 @@ assert.deepEqual(decisionPayload(targetCard, "abort", copy, "ignored"), {
   answerSource: "operator",
 });
 
-// The early confirm frame opens the same card without waiting for a recommendation.
-const earlyDecision = createState();
-applyFrame(earlyDecision, { type: "run_started", runId: "r-early", scenario: "target", mode: "confirm" });
-applyFrame(earlyDecision, {
-  type: "decision_pending",
-  round: 1,
-  maxRounds: 3,
-  proposal: { kind: "target", round: 1, content: "Please confirm the revised windows." },
-  requestedAt: new Date().toISOString(),
-});
-const earlyCard = decisionCard(earlyDecision, copy);
-assert.ok(earlyCard);
-assert.equal(earlyCard.text, "Please confirm the revised windows.");
-assert.equal(earlyCard.inputRequired, false);
-
 // A2A-T information: a value is required, and the operator's text is the answer.
 const infoNegotiation = createState();
 applyFrame(infoNegotiation, {
@@ -688,52 +673,33 @@ assert.equal(
   null,
 );
 
-// A decision_pending frame opens the same card immediately; a later round frame keeps it open.
-const earlyCardState = createState();
-applyFrame(earlyCardState, {
+// A decision_requested frame opens the card immediately and stops the show for the engineer.
+const decisionState = createState();
+applyFrame(decisionState, {
   type: "run_started",
   runId: "r75",
   scenario: "feasibility",
   mode: "confirm",
 });
-applyFrame(earlyCardState, {
-  type: "decision_pending",
-  mode: "confirm",
-  round: 1,
-  maxRounds: 5,
-  performative: "PROPOSE",
-  recommendationTimeoutSeconds: 120,
-  requestedAt: "2026-11-09T02:29:45.000Z",
-  proposal: { kind: "feasibility", content: "10 Mbps and a 10 h outage conflict." },
-});
-assert.equal(earlyCardState.decision, null);
-assert.equal(earlyCardState.decisionPending.round, 1);
-assert.equal(pendingHuman(earlyCardState), "decision");
-assert.ok(decisionCard(earlyCardState, copy));
-assert.equal(decisionCard(earlyCardState, copy).text, "10 Mbps and a 10 h outage conflict.");
-assert.equal(
-  sceneFor({ type: "decision_pending", round: 1 }, earlyCardState).key,
-  "decision-pending",
-);
-assert.equal(sceneFor({ type: "decision_pending", round: 1 }, earlyCardState).hold, true);
-
-// The decision frame for the same round replaces the early one; the card keeps the same shape.
-applyFrame(earlyCardState, {
+applyFrame(decisionState, {
   type: "decision_requested",
   mode: "confirm",
   round: 1,
   maxRounds: 5,
   performative: "PROPOSE",
-  requestedAt: "2026-11-09T02:31:00.000Z",
+  requestedAt: "2026-11-09T02:29:45.000Z",
   proposal: { kind: "feasibility", content: "10 Mbps and a 10 h outage conflict." },
 });
-assert.equal(earlyCardState.decisionPending, null);
-assert.ok(decisionCard(earlyCardState, copy));
-assert.equal(decisionCard(earlyCardState, copy).kind, "feasibility");
+assert.equal(decisionState.decision.round, 1);
+assert.equal(pendingHuman(decisionState), "decision");
+assert.ok(decisionCard(decisionState, copy));
+assert.equal(decisionCard(decisionState, copy).text, "10 Mbps and a 10 h outage conflict.");
+assert.equal(sceneFor({ type: "decision_requested", round: 1 }, decisionState).key, "decision");
+assert.equal(sceneFor({ type: "decision_requested", round: 1 }, decisionState).hold, true);
 
 // A resolved decision is not reopened by a late/replayed frame.
-earlyCardState.decision.resolved = true;
-applyFrame(earlyCardState, {
+decisionState.decision.resolved = true;
+applyFrame(decisionState, {
   type: "decision_requested",
   mode: "confirm",
   round: 1,
@@ -742,8 +708,8 @@ applyFrame(earlyCardState, {
   requestedAt: "2026-11-09T02:32:00.000Z",
   proposal: { kind: "feasibility" },
 });
-assert.equal(earlyCardState.decision.resolved, true);
-assert.equal(decisionCard(earlyCardState, copy), null);
+assert.equal(decisionState.decision.resolved, true);
+assert.equal(decisionCard(decisionState, copy), null);
 
 const notApplied = createState();
 applyFrame(notApplied, { type: "run_started", runId: "r8", scenario: "information", mode: "confirm" });
