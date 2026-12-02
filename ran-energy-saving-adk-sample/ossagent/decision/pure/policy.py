@@ -11,11 +11,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Final
 
-from protocol.pure_target_policy import RegexPureTargetPolicy
 from shared.models import NegotiationDecision
 from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 
-from demo.scenario import KIND_INFORMATION, KIND_TARGET
+from ossagent.business.scenario import KIND_INFORMATION, KIND_TARGET
 
 #: Complete target the information scenario supplies, per language.
 _BASE_TARGETS: Final[dict[str, str]] = {
@@ -51,16 +50,6 @@ def pure_base_target(language: str = LANGUAGE_EN) -> str:
 def pure_corrected_target(language: str = LANGUAGE_EN) -> str:
     """Return the target the server proposes for overlapping segments."""
     return _target_for(KIND_TARGET, language)
-
-
-def build_demo_pure_policy(language: str = LANGUAGE_EN) -> RegexPureTargetPolicy:
-    """Build the pure target policy backed by the demonstration dataset."""
-    return RegexPureTargetPolicy(
-        base_targets={
-            LANGUAGE_EN: pure_corrected_target(LANGUAGE_EN),
-            LANGUAGE_ZH: pure_corrected_target(LANGUAGE_ZH),
-        }
-    )
 
 
 def pure_answer_for(kind: str, round_number: int, language: str = LANGUAGE_EN) -> str:
@@ -206,7 +195,6 @@ def recommendation_decision(value: object) -> NegotiationDecision | None:
 
 
 __all__ = [
-    "build_demo_pure_policy",
     "pure_answer_for",
     "pure_answer_from_event",
     "pure_base_target",

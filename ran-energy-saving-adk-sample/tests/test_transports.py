@@ -16,14 +16,14 @@ import asyncio
 
 import pytest
 from a2a.types import TaskState
-from demo.scenario import SCENARIO_FEASIBILITY, SCENARIO_INFORMATION, SCENARIO_TARGET, get_scenario
 from integration_helpers import (
     free_tcp_port,
     offline_direct_config,
     run_scenario_flow,
     running_server,
 )
-from protocol.client_flow import ClientFlowResult
+from ossagent.business.scenario import SCENARIO_FEASIBILITY, SCENARIO_INFORMATION, SCENARIO_TARGET, get_scenario
+from ossagent.runtime.client_flow import ClientFlowResult
 from shared.config import TRANSPORT_SSE, TRANSPORT_WEBHOOK
 
 _COMPLETED = TaskState.Name(TaskState.TASK_STATE_COMPLETED)

@@ -14,13 +14,13 @@ from collections.abc import Callable, Mapping
 from typing import Final
 
 from a2a_t.core.metadata import NegotiationContext
-from ossagent.decision.grounding import server_target_rates
-from ossagent.decision.provider import DEFAULT_MANUAL_TIMEOUT_SECONDS, ManualDecisionProvider
-from protocol.client_runtime import MODE_CONFIRM
-from protocol.pure_client_flow import pure_proposal_view
 from shared.models import NegotiationDecision, NegotiationProposeView
 
-from demo.pure_policy import recommendation_decision, render_pure_answer
+from ossagent.decision.grounding import server_target_rates
+from ossagent.decision.provider import DEFAULT_MANUAL_TIMEOUT_SECONDS, ManualDecisionProvider
+from ossagent.decision.pure.policy import recommendation_decision, render_pure_answer
+from ossagent.runtime.client_runtime import MODE_CONFIRM
+from ossagent.runtime.pure_client_flow import pure_proposal_view
 
 ProposalSink = Callable[[NegotiationProposeView, NegotiationContext], None]
 RecommendationSink = Callable[[NegotiationDecision | None, NegotiationProposeView, NegotiationContext], None]

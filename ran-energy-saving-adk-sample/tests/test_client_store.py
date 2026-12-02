@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
-from protocol.client_store import (
+from ossagent.runtime.store import (
     ClientRunRecord,
     NegotiationEventRecord,
     RunAlreadyActiveError,

@@ -25,7 +25,8 @@ from typing import Any
 
 from a2a_t.llm.factory import LLMClientFactory
 from a2a_t.llm.models import LLMClientConfig, LLMResponse
-from demo.scenario import (
+from dotenv import dotenv_values
+from ossagent.business.scenario import (
     EXAMPLE_REQUESTS,
     MODIFY_REQUEST,
     SCENARIO_FEASIBILITY,
@@ -35,12 +36,11 @@ from demo.scenario import (
     SCENARIO_TARGET,
     SCENARIO_UNKNOWN_AREA,
 )
-from demo.served_areas import (
+from ossagent.business.served_areas import (
     REGION_STRINGS,
     build_area_proposal_text,
     match_served_areas,
 )
-from dotenv import dotenv_values
 from shared.run_constants import LANGUAGE_ZH, MAX_ROUNDS
 
 #: Provider name registered with ``LLMClientFactory``.

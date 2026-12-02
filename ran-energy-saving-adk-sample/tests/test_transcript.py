@@ -11,9 +11,9 @@ from a2a_t.core.metadata import (
     TASK_T_EXTENSION_URI,
     TEMPLATE_URI_METADATA_KEY,
 )
-from demo.scenario import FINAL_STATE_TASK_COMPLETED
-from protocol.client_flow import ClientFlowResult
-from protocol.transcript import (
+from ossagent.business.scenario import FINAL_STATE_TASK_COMPLETED
+from ossagent.runtime.client_flow import ClientFlowResult
+from ossagent.runtime.transcript import (
     DIRECTION_CLIENT_TO_SERVER,
     DIRECTION_SERVER_TO_CLIENT,
     FINAL_STATE_FAILED,

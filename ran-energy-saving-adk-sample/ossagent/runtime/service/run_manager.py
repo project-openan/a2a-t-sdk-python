@@ -21,8 +21,6 @@ from a2a.types import GetTaskRequest, TaskState
 from a2a_t.core.metadata import NegotiationContext
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
-from ossagent.decision.manual_answer import missing_item_labels
-from ossagent.decision.provider import DecisionTimeoutError, sweep_stale_sessions
 from shared.config import (
     DISCOVERY_DIRECT,
     DISCOVERY_NMS,
@@ -69,9 +67,14 @@ from shared.trace_propagation import (
     set_vendor_span_starter,
 )
 
-from protocol.client_flow import ClientFlowResult, scripted_correction
-from protocol.client_runtime import MODE_CONFIRM, MODE_MANUAL, build_poll_runtime
-from protocol.client_service.run_state import (
+from ossagent.business.run_spec import RunCatalog
+from ossagent.decision.manual_answer import missing_item_labels
+from ossagent.decision.provider import DecisionTimeoutError, sweep_stale_sessions
+from ossagent.runtime.client_flow import ClientFlowResult, scripted_correction
+from ossagent.runtime.client_runtime import MODE_CONFIRM, MODE_MANUAL, build_poll_runtime
+from ossagent.runtime.pure_client_flow import build_follow_up_request, pure_proposal_view
+from ossagent.runtime.run_metrics import append_metrics_jsonl, build_run_metrics
+from ossagent.runtime.service.run_state import (
     SESSION_SWEEP_INTERVAL_SECONDS,
     STATUS_FAILED,
     STATUS_FINISHED,
@@ -82,7 +85,7 @@ from protocol.client_service.run_state import (
     RunStatus,
     RuntimeFactory,
 )
-from protocol.client_store import (
+from ossagent.runtime.store import (
     RUN_STATUS_RUNNING,
     TURN_ROLE_ASSISTANT,
     TURN_ROLE_USER,
@@ -94,11 +97,8 @@ from protocol.client_store import (
     WorkflowTraceConflictError,
     now_iso,
 )
-from protocol.client_store.store import _pid_alive
-from protocol.pure_client_flow import build_follow_up_request, pure_proposal_view
-from protocol.run_metrics import append_metrics_jsonl, build_run_metrics
-from protocol.run_spec import RunCatalog
-from protocol.transcript import DEFAULT_RUNS_DIR, NegotiationTranscript
+from ossagent.runtime.store.store import _pid_alive
+from ossagent.runtime.transcript import DEFAULT_RUNS_DIR, NegotiationTranscript
 
 _LOGGER = logging.getLogger("ran_energy_saving.client_service")
 

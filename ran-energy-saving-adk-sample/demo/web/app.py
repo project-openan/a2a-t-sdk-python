@@ -36,8 +36,15 @@ from eval.corpus.catalog import CaseCatalog
 from langfuse_export.config import Config as LangfuseConfig
 from langfuse_export.config import ConfigError as LangfuseConfigError
 from langfuse_export.config import load_config as load_langfuse_config
-from protocol.client_runtime import MODE_AUTO
-from protocol.client_service import (
+from ossagent.business.run_spec import RunCatalog
+from ossagent.business.scenario import (
+    PURE_PROTOCOL_SCENARIOS,
+    resolve_example_request,
+    resolve_modify_request,
+)
+from ossagent.runtime.client_runtime import MODE_AUTO
+from ossagent.runtime.nms_client import NmsConfigError, NmsError
+from ossagent.runtime.service import (
     STATUS_RUNNING,
     UI_MODES,
     ClientRuntimeLike,
@@ -46,9 +53,7 @@ from protocol.client_service import (
     RunState,
     RuntimeFactory,
 )
-from protocol.client_store import ClientStore, read_client_run_detail
-from protocol.nms_client import NmsConfigError, NmsError
-from protocol.run_spec import RunCatalog
+from ossagent.runtime.store import ClientStore, read_client_run_detail
 from shared.config import (
     DISCOVERY_DIRECT,
     DISCOVERY_NMS,
@@ -92,11 +97,6 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from demo.scenario import (
-    PURE_PROTOCOL_SCENARIOS,
-    resolve_example_request,
-    resolve_modify_request,
-)
 from demo.web.nms_tasks import (
     ACTIVE_STATES,
     MODIFIABLE_STATES,
@@ -275,7 +275,7 @@ def create_app(
     index_html = index_html.replace("__A2AT_LANGUAGE__", config.language)
     validate_bind_security(bind_host, config.auth_token, allow_insecure=allow_insecure_bind)
     if catalog is None:
-        from demo.catalog import DemoRunCatalog
+        from ossagent.business.catalog import DemoRunCatalog
 
         catalog = DemoRunCatalog.from_config(config)
     resolved_catalog: RunCatalog = catalog
@@ -353,9 +353,9 @@ def create_app(
         pure_reply_source: str = "",
     ) -> ClientRuntimeLike:
         """Build the real client runtime with the app's source ``.env``."""
-        from demo.composition import build_demo_runtime
+        from ossagent.composition import build_ossagent_runtime
 
-        return await build_demo_runtime(
+        return await build_ossagent_runtime(
             resolved_config,
             scenario,
             mode,
@@ -1206,7 +1206,7 @@ def _now_iso() -> str:
 
 def _modify_request(config: SampleConfig, language: str) -> str:
     """Return the Modify request shown for a selected running Task, vendor-profiled."""
-    from demo.catalog import profile_request_text
+    from ossagent.business.catalog import profile_request_text
 
     region = config.nms_region if config.discovery == DISCOVERY_NMS else ""
     sites = config.nms_sites if config.discovery == DISCOVERY_NMS else ()

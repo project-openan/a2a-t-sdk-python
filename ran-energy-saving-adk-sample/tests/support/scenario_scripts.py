@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from demo.scenario import (
+from ossagent.business.scenario import (
     FEASIBILITY_ACCEPT_SUMMARY,
     FEASIBILITY_CONTEXT,
     FEASIBILITY_TARGET,

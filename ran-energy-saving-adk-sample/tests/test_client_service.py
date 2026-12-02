@@ -13,13 +13,13 @@ from types import SimpleNamespace
 import pytest
 from a2a.types import Artifact, Message, Role, Task, TaskState, TaskStatus
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
-from demo.catalog import DemoRunCatalog
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
+from ossagent.business.catalog import DemoRunCatalog
 from ossagent.decision.provider import CLIENT_APP_NAME, CLIENT_USER_ID, DecisionTimeoutError
-from protocol.client_flow import ClientFlowResult, CorrectionProvider, CorrectionRequest
-from protocol.client_service import RunConflictError, RunManager
-from protocol.client_service.run_manager import HANDED_OVER
-from protocol.client_store import (
+from ossagent.runtime.client_flow import ClientFlowResult, CorrectionProvider, CorrectionRequest
+from ossagent.runtime.service import RunConflictError, RunManager
+from ossagent.runtime.service.run_manager import HANDED_OVER
+from ossagent.runtime.store import (
     ClientRunRecord,
     SqliteClientStore,
     read_client_run_detail,
@@ -589,7 +589,7 @@ async def test_processed_run_records_the_example_request(
     tmp_path: Path,
     offline_config: SampleConfig,
 ) -> None:
-    from demo.catalog import DemoRunCatalog
+    from ossagent.business.catalog import DemoRunCatalog
 
     manager, _, _ = _manager(tmp_path, replace(offline_config, intent_mode="processed"))
     run = await manager.start("information", "auto", "sse")
@@ -1088,7 +1088,7 @@ async def test_a_caller_cannot_move_a_chain_to_another_trace(
     offline_config: SampleConfig,
 ) -> None:
     """A mismatched explicit trace id is a conflict, not a silent second trace."""
-    from protocol.client_store import WorkflowTraceConflictError
+    from ossagent.runtime.store import WorkflowTraceConflictError
 
     manager, _, _ = _manager(tmp_path, offline_config)
     first = await manager.start(
@@ -1215,7 +1215,7 @@ async def test_run_publishes_langfuse_trace_state(
             }
 
     monkeypatch.setattr(
-        "protocol.client_service.run_manager.create_langfuse_exporter",
+        "ossagent.runtime.service.run_manager.create_langfuse_exporter",
         lambda config, metadata, **_: _Exporter(),
     )
     manager, _store, _runtimes = _manager(tmp_path, offline_config)
@@ -1271,7 +1271,7 @@ async def test_the_run_task_binds_the_langfuse_trace(
             }
 
     monkeypatch.setattr(
-        "protocol.client_service.run_manager.create_langfuse_exporter",
+        "ossagent.runtime.service.run_manager.create_langfuse_exporter",
         lambda config, metadata, **_: _Exporter(),
     )
     manager, _store, runtimes = _manager(tmp_path, offline_config)
@@ -1478,7 +1478,7 @@ async def test_a_presentation_run_keeps_tracking_without_a_viewer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A closed page switches to the background cadence; the run continues until the Task ends."""
-    import protocol.client_service.run_manager as run_manager_module
+    import ossagent.runtime.service.run_manager as run_manager_module
 
     monkeypatch.setattr(run_manager_module, "_DETACHED_TRACKING_GRACE_SECONDS", 0.05)
     runtime = _SwitchableRuntime()
@@ -1605,7 +1605,7 @@ async def test_a_restart_recovers_a_run_that_still_has_a_remote_task(
         return poll_runtime
 
     monkeypatch.setattr(
-        "protocol.client_service.run_manager.build_poll_runtime",
+        "ossagent.runtime.service.run_manager.build_poll_runtime",
         fake_build_poll_runtime,
     )
     manager = RunManager(
@@ -1693,7 +1693,7 @@ async def test_a_long_task_stops_after_repeated_poll_failures(
     """An unobservable remote Task must not keep a run running forever."""
     from types import SimpleNamespace
 
-    from protocol.client_service.run_state import RunState
+    from ossagent.runtime.service.run_state import RunState
 
     config = replace(
         offline_config,
@@ -1829,7 +1829,7 @@ async def test_active_runs_for_task_matches_the_nms_task(
 
 def test_a_polled_task_extracts_its_report_without_synthesizing_events() -> None:
     """A GetTask snapshot yields the report only; it is not a wire status/artifact update."""
-    from protocol.client_service.run_manager import _polled_task_from_events
+    from ossagent.runtime.service.run_manager import _polled_task_from_events
 
     polled = _polled_task_from_events(
         state_name="TASK_STATE_COMPLETED",
@@ -1855,7 +1855,7 @@ def test_a_polled_task_extracts_its_report_without_synthesizing_events() -> None
 
 def test_recommendation_frame_reports_an_unavailable_agent() -> None:
     """A failed recommendation still opens the page's manual decision controls."""
-    from protocol.client_service.run_manager import _recommendation_frame
+    from ossagent.runtime.service.run_manager import _recommendation_frame
 
     frame = _recommendation_frame(
         mode="confirm",
@@ -1886,7 +1886,7 @@ def test_recommendation_frame_reports_an_unavailable_agent() -> None:
 
 def test_recommendation_frame_carries_the_agent_decision() -> None:
     """A successful recommendation keeps the frame shape the page already renders."""
-    from protocol.client_service.run_manager import _recommendation_frame
+    from ossagent.runtime.service.run_manager import _recommendation_frame
 
     decision = NegotiationDecision(
         action="counter",
@@ -1921,7 +1921,7 @@ def test_recommendation_frame_carries_the_agent_decision() -> None:
 
 def test_recommendation_frame_lists_the_items_an_information_proposal_asks_for() -> None:
     """The page needs the asked items to label the card and pick a matching example."""
-    from protocol.client_service.run_manager import _recommendation_frame
+    from ossagent.runtime.service.run_manager import _recommendation_frame
 
     frame = _recommendation_frame(
         mode="confirm",
@@ -1950,7 +1950,7 @@ def test_recommendation_frame_lists_the_items_an_information_proposal_asks_for()
 
 def test_recommendation_frame_reports_no_missing_items_for_a_target_proposal() -> None:
     """A target/feasibility proposal carries an empty list, never a guess."""
-    from protocol.client_service.run_manager import _recommendation_frame
+    from ossagent.runtime.service.run_manager import _recommendation_frame
 
     frame = _recommendation_frame(
         mode="confirm",
@@ -1979,7 +1979,7 @@ def test_recommendation_frame_reports_no_missing_items_for_a_target_proposal() -
 
 def test_a_polled_task_keeps_the_status_message_text_and_metadata() -> None:
     """A delayed question is in the Task status message; polling must not discard it."""
-    from protocol.client_service.run_manager import _polled_task_from_a2a
+    from ossagent.runtime.service.run_manager import _polled_task_from_a2a
 
     status = TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED)
     message = Message(message_id="message-1", role=Role.ROLE_AGENT)
@@ -2001,8 +2001,8 @@ async def test_a_polled_input_required_is_answered_through_the_pure_decision(
     """The page's pure decision card must also open for a question observed by polling."""
     from types import SimpleNamespace
 
-    from protocol.client_service.run_manager import _PolledTask
-    from protocol.client_service.run_state import RunState
+    from ossagent.runtime.service.run_manager import _PolledTask
+    from ossagent.runtime.service.run_state import RunState
 
     manager, _store, _runtimes = _manager(tmp_path, offline_config)
     run = RunState(
@@ -2057,8 +2057,8 @@ async def test_the_long_task_watcher_answers_a_polled_question(
     """A question that arrives after the initial stream closed must still reach the operator."""
     from types import SimpleNamespace
 
-    from protocol.client_service.run_manager import _PolledTask
-    from protocol.client_service.run_state import RunState
+    from ossagent.runtime.service.run_manager import _PolledTask
+    from ossagent.runtime.service.run_state import RunState
 
     config = replace(
         offline_config,
@@ -2109,7 +2109,7 @@ async def test_a_direct_pure_run_polls_the_vendor_task(
     offline_config: SampleConfig,
 ) -> None:
     """The direct standard-A2A hop owns a vendor Task, so the watcher polls the NMS client."""
-    from protocol.client_service.run_state import RunState
+    from ossagent.runtime.service.run_state import RunState
 
     manager, _store, _runtimes = _manager(tmp_path, offline_config)
     run = RunState(
@@ -2142,8 +2142,8 @@ async def test_a_polled_question_accepts_a_sync_pure_answer(
     """Auto/scripted modes use a plain callable, not the confirmation coroutine."""
     from types import SimpleNamespace
 
-    from protocol.client_service.run_manager import _PolledTask
-    from protocol.client_service.run_state import RunState
+    from ossagent.runtime.service.run_manager import _PolledTask
+    from ossagent.runtime.service.run_state import RunState
 
     manager, _store, _runtimes = _manager(tmp_path, offline_config)
     run = RunState(
@@ -2177,7 +2177,7 @@ async def test_a_polled_question_accepts_a_sync_pure_answer(
 
 def test_polled_completed_with_a_refusal_text_is_a_failed_run() -> None:
     """A polling watcher applies the same COMPLETED-with-refusal rule as the streamed flow."""
-    from protocol.client_service.run_manager import _final_state_for_task_state
+    from ossagent.runtime.service.run_manager import _final_state_for_task_state
 
     assert (
         _final_state_for_task_state(
@@ -2199,9 +2199,9 @@ def test_polled_completed_with_a_refusal_text_is_a_failed_run() -> None:
 
 def test_a_failed_pure_run_says_why_the_downstream_refused(tmp_path: Path) -> None:
     """The page transcript must carry the vendor's reason, not only the generic final state."""
-    from protocol.client_service.run_manager import _run_summary
-    from protocol.client_service.run_state import RunState
-    from protocol.transcript import NegotiationTranscript
+    from ossagent.runtime.service.run_manager import _run_summary
+    from ossagent.runtime.service.run_state import RunState
+    from ossagent.runtime.transcript import NegotiationTranscript
 
     run = RunState(run_id="run-1", scenario="night", mode="confirm", transport="sse")
     run.protocol = PROTOCOL_PURE
@@ -2229,8 +2229,8 @@ def test_a_failed_pure_run_says_why_the_downstream_refused(tmp_path: Path) -> No
 
 def test_the_question_turn_names_the_downstream() -> None:
     """The relayed vendor question is part of the conversation, not Explorer-only detail."""
-    from protocol.client_service.run_manager import _question_turn
-    from protocol.client_service.run_state import RunState
+    from ossagent.runtime.service.run_manager import _question_turn
+    from ossagent.runtime.service.run_state import RunState
     from shared.config import DISCOVERY_NMS
 
     run = RunState(run_id="run-1", scenario="night", mode="confirm", transport="sse")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from demo.served_areas import (
+from ossagent.business.served_areas import (
     RECOMMENDATION_THRESHOLD,
     SERVED_AREAS,
     build_area_options,

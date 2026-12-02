@@ -17,7 +17,7 @@ from a2a_t.core.metadata import (
     NEGOTIATION_T_EXTENSION_URI,
     TASK_T_EXTENSION_URI,
 )
-from protocol.nms_client import (
+from ossagent.runtime.nms_client import (
     NmsClient,
     NmsConfig,
     NmsConfigError,
@@ -1102,7 +1102,7 @@ async def test_transport_polls_to_terminal_and_emits_a_status_event() -> None:
 
 def test_nms_agent_card_advertises_the_a2a_surface_and_the_extensions() -> None:
     from a2a_t.core.metadata import NEGOTIATION_T_EXTENSION_URI
-    from protocol.discovery import agent_card_url, nms_agent_card
+    from ossagent.runtime.discovery import agent_card_url, nms_agent_card
 
     card = nms_agent_card("https://nms.example:31127/a2a/json/")
 
@@ -1115,7 +1115,7 @@ def test_nms_agent_card_advertises_the_a2a_surface_and_the_extensions() -> None:
 
 
 async def test_nms_discovery_returns_the_static_card_without_the_registry() -> None:
-    from protocol.discovery import discover_agent
+    from ossagent.runtime.discovery import discover_agent
 
     discovered = await discover_agent(
         discovery="nms",
@@ -1940,7 +1940,7 @@ async def test_webhook_transport_keeps_the_push_configuration_out_of_a_task_cont
 
 def test_a_timeout_error_is_self_describing() -> None:
     """``str(ReadTimeout())`` is empty; the field UI must still show why the hop failed."""
-    from protocol.nms_client import _http_error_detail
+    from ossagent.runtime.nms_client import _http_error_detail
 
     assert _http_error_detail(httpx.ReadTimeout("")) == "ReadTimeout"
     assert (

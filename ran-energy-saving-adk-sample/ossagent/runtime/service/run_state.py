@@ -44,16 +44,16 @@ from shared.trace import (
     infer_event_phase,
 )
 
-from protocol.client_flow import ClientFlowResult, CorrectionProvider, DecisionMadeCallback
-from protocol.client_runtime import MODE_AUTO, MODE_CONFIRM, MODE_MANUAL
-from protocol.client_store import (
+from ossagent.runtime.client_flow import ClientFlowResult, CorrectionProvider, DecisionMadeCallback
+from ossagent.runtime.client_runtime import MODE_AUTO, MODE_CONFIRM, MODE_MANUAL
+from ossagent.runtime.pure_client_flow import pure_negotiation_kind
+from ossagent.runtime.store import (
     NEGOTIATION_DIRECTION_INBOUND,
     NEGOTIATION_DIRECTION_OUTBOUND,
     ClientStore,
     NegotiationEventRecord,
 )
-from protocol.pure_client_flow import pure_negotiation_kind
-from protocol.transcript import NegotiationTranscript, TranscriptPaths
+from ossagent.runtime.transcript import NegotiationTranscript, TranscriptPaths
 
 _LOGGER = logging.getLogger("ran_energy_saving.client_service")
 

@@ -3,7 +3,7 @@
 The direct hop has no forwarding agent in front of it: the client talks to the vendor NMS itself, and the
 vendor negotiates in prose. The answer is built in two tiers:
 
-1. a deterministic plan (:mod:`demo.pure_concession`) when the terse question has a value the
+1. a deterministic plan (:mod:`ossagent.decision.pure.concession`) when the terse question has a value the
    request itself implies (a rate-quality term, a bare rate, or a long-outage concession);
 2. the ADK decision agent for everything else, sanitized by
    :func:`ossagent.decision.pure_guard.sanitize_pure_decision` and rendered as free text.
@@ -21,16 +21,16 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any, Final
 
+from shared.models import DecisionBasis, NegotiationDecision
+
 from ossagent.decision.grounding import server_target_rates
 from ossagent.decision.manual_answer import missing_item_labels
 from ossagent.decision.policy import ClientPolicy
 from ossagent.decision.provider import NegotiationDecisionProvider
+from ossagent.decision.pure.concession import plan_pure_answer
+from ossagent.decision.pure.policy import render_pure_answer
 from ossagent.decision.pure_guard import sanitize_pure_decision
-from protocol.pure_client_flow import pure_proposal_view
-from shared.models import DecisionBasis, NegotiationDecision
-
-from demo.pure_concession import plan_pure_answer
-from demo.pure_policy import render_pure_answer
+from ossagent.runtime.pure_client_flow import pure_proposal_view
 
 #: Questions the client may answer with "please provide the value" before it rejects.
 MAX_SERVER_ASKS: Final[int] = 3

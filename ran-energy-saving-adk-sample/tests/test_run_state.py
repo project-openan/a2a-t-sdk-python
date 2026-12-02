@@ -12,8 +12,8 @@ from a2a_t.core.metadata import (
     NEGOTIATION_T_EXTENSION_URI,
     TEMPLATE_URI_METADATA_KEY,
 )
-from protocol.client_service.run_state import RunState
-from protocol.transcript import NegotiationTranscript
+from ossagent.runtime.service.run_state import RunState
+from ossagent.runtime.transcript import NegotiationTranscript
 from shared.models import NegotiationDecision
 from shared.trace_propagation import reset_active_trace, set_active_trace
 

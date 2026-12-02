@@ -1,6 +1,6 @@
 """Scenario catalog of the demonstration.
 
-The core only knows :class:`protocol.run_spec.RunSpec`; this module resolves one of the sample
+The core only knows :class:`ossagent.business.run_spec.RunSpec`; this module resolves one of the sample
 scenarios to it. The example request is the single source of business values: this module only
 applies the configured vendor profile to the text the page shows and the client sends.
 """
@@ -10,12 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from ossagent.understanding.processor import apply_region_profile_text
-from protocol.run_spec import ExpectedStep, RunSpec
 from shared.config import DISCOVERY_NMS, SampleConfig
 from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 
-from demo.scenario import (
+from ossagent.business.run_spec import ExpectedStep, RunSpec
+from ossagent.business.scenario import (
     SCENARIO_ABORT,
     SCENARIO_REJECT,
     SCENARIO_UNKNOWN_AREA,
@@ -25,6 +24,7 @@ from demo.scenario import (
     get_scenario,
     resolve_user_request,
 )
+from ossagent.understanding.processor import apply_region_profile_text
 
 #: Neutral region each scenario's example request names, per language.
 _DEFAULT_NEUTRAL_REGION: Final[dict[str, str]] = {
@@ -106,7 +106,7 @@ def to_run_spec(
 
 @dataclass(frozen=True)
 class DemoRunCatalog:
-    """Catalog over the canned scenarios of :mod:`demo.scenario`.
+    """Catalog over the canned scenarios of :mod:`ossagent.business.scenario`.
 
     Attributes:
         region: vendor region applied to every scenario request; empty keeps the neutral demo

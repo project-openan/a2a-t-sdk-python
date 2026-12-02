@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from demo.scenario import ExpectedStep
-from protocol.client_flow import ClientFlowResult
-from protocol.run_metrics import build_run_metrics
-from protocol.run_spec import RunSpec
-from protocol.transcript import NegotiationTranscript
+from ossagent.business.run_spec import RunSpec
+from ossagent.business.scenario import ExpectedStep
+from ossagent.runtime.client_flow import ClientFlowResult
+from ossagent.runtime.run_metrics import build_run_metrics
+from ossagent.runtime.transcript import NegotiationTranscript
 from shared.run_constants import (
     FINAL_STATE_TASK_COMPLETED,
     LANGUAGE_ZH,
