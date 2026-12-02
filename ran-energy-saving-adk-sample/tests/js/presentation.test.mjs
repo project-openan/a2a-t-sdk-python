@@ -2399,8 +2399,7 @@ assert.equal(pureRow.title, "OSS Agent answered the NMS: The region is Region A.
 assert.equal(pureRow.dir, "OSS internal");
 assert.equal(pureStatus.downstream, "nms");
 
-// A recommendation frame is ignored by the simplified card: the prompt and the operator's text
-// are the whole interaction.
+// The card exposes the recommendation and its structured values; Confirm sends them verbatim.
 const suggestion = createState();
 applyFrame(suggestion, { type: "run_started", runId: "r9", scenario: "night", mode: "confirm", protocol: "pure" });
 applyFrame(suggestion, {
@@ -2418,5 +2417,13 @@ applyFrame(suggestion, {
 const suggestionCard = decisionCard(suggestion, copy);
 assert.ok(suggestionCard);
 assert.equal(suggestionCard.text, "Region not recognized.");
-assert.equal(suggestionCard.recommendationFields, undefined);
-assert.equal(decisionPayload(suggestionCard, "accept", copy, "Region A").answerSource, "operator");
+assert.equal(suggestionCard.hasRecommendation, true);
+assert.equal(suggestionCard.recommendedAction, "accept");
+assert.deepEqual(suggestionCard.recommendationFields, [{ label: "region", value: "Region A" }]);
+const confirmedSuggestion = decisionPayload(suggestionCard, "confirm", copy);
+assert.equal(confirmedSuggestion.action, "accept");
+assert.equal(confirmedSuggestion.rationale, "the only grounded value");
+assert.deepEqual(confirmedSuggestion.filled_params, { region: "Region A" });
+assert.equal(confirmedSuggestion.answerSource, "ai_recommendation");
+const editedSuggestion = decisionPayload(suggestionCard, "accept", copy, "Region A");
+assert.equal(editedSuggestion.answerSource, "operator_edited");

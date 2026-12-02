@@ -81,11 +81,6 @@ CLIENT_USER_ID = "ran-energy-client"
 #: Default budget of one manual decision (design §12: five minutes).
 DEFAULT_MANUAL_TIMEOUT_SECONDS = 300.0
 
-#: Default budget of the agent recommendation before the page opens the manual decision surface.
-#: It must stay shorter than the manual window: a slow model must not hide the operator's turn.
-DEFAULT_RECOMMENDATION_TIMEOUT_SECONDS = 120.0
-
-
 class DecisionTimeoutError(Exception):
     """The local wait window expired without an operator decision.
 
@@ -973,16 +968,17 @@ def _validation_problem(exc: ValidationError) -> str:
 class ConfirmingDecisionProvider:
     """Wrap a decision provider with a human confirmation step.
 
-    The inner provider (the ADK decision agent) produces the recommendation. The recommendation is
-    published to the Web UI, which then submits the engineer's confirmed or overridden decision
-    through :meth:`submit`. The decision that finally leaves the client is always the submitted one.
+    The inner provider (the ADK decision agent) produces the recommendation. The flow waits for it
+    before opening the page's confirmation card, so the engineer always sees the analysis and the
+    concrete answer together. The recommendation is published through the sink; the decision that
+    finally leaves the client is always the submitted one.
 
-    A failed recommendation must not lock the engineer out: the recommendation is advisory, so an
-    inner-provider error is reported through the sink (``decision=None``) and the provider still
-    waits for the manual decision.
+    There is no separate recommendation budget: the model call is bounded by the configured LLM
+    transport timeout. A failed or timed-out recommendation is published as ``None`` and the page
+    still opens the manual card, so an agent failure never takes the decision away.
 
     Attributes:
-        timeout_seconds: Confirmation budget, forwarded to the manual provider.
+        timeout_seconds: Human wait budget, forwarded to the manual provider.
         pending: Whether a confirmation is expected or already submitted.
         last_recommendation_error: Reason the last recommendation failed, ``None`` when it worked.
     """
@@ -992,26 +988,18 @@ class ConfirmingDecisionProvider:
         inner: NegotiationDecisionProvider,
         *,
         timeout_seconds: float = DEFAULT_MANUAL_TIMEOUT_SECONDS,
-        recommendation_timeout_seconds: float = DEFAULT_RECOMMENDATION_TIMEOUT_SECONDS,
         keep_waiting: bool = True,
     ) -> None:
         """Create one confirming provider around the agent provider.
 
-        ``keep_waiting`` is the A2A-T default: the local window is only an observation budget and
-        never ends the negotiation. The pure hop keeps its legacy single-window behaviour by
-        constructing ``ManualDecisionProvider`` directly.
-
-        ``recommendation_timeout_seconds`` bounds the advisory model turn. When it expires the page
-        is told the recommendation is unavailable and the operator decides immediately.
+        ``keep_waiting`` controls the human window only: the local window is an observation budget
+        and never ends the negotiation. It defaults to the A2A-T behaviour.
         """
-        if recommendation_timeout_seconds <= 0:
-            raise ValueError("recommendation_timeout_seconds must be positive")
         self._inner = inner
         self._manual = ManualDecisionProvider(
             timeout_seconds=timeout_seconds,
             keep_waiting=keep_waiting,
         )
-        self._recommendation_timeout_seconds = recommendation_timeout_seconds
         self._sink: Callable[[NegotiationDecision | None, NegotiationProposeView, Any], None] | None = None
         self._last_recommendation_error: str | None = None
 
@@ -1022,13 +1010,8 @@ class ConfirmingDecisionProvider:
 
     @property
     def timeout_seconds(self) -> float:
-        """Confirmation budget in seconds."""
+        """Human wait budget in seconds."""
         return self._manual.timeout_seconds
-
-    @property
-    def recommendation_timeout_seconds(self) -> float:
-        """Budget of the advisory recommendation before the operator decides alone."""
-        return self._recommendation_timeout_seconds
 
     @property
     def pending(self) -> bool:
@@ -1082,45 +1065,17 @@ class ConfirmingDecisionProvider:
         propose: NegotiationProposeView,
         session: NegotiationContext,
     ) -> NegotiationDecision:
-        """Race the recommendation against the operator, then publish the outcome.
+        """Publish the recommendation, then wait for the engineer's decision.
 
-        The two waits run concurrently, so the operator can decide before the model answers and a
-        slow model cannot hide the decision surface. A submission wins over the recommendation; a
-        recommendation that finishes first is published and the operator still decides. When the
-        recommendation budget expires, the page receives ``recommendationUnavailable`` and the
-        operator keeps the full manual window.
+        The card opens only after the recommendation attempt completes. A successful
+        recommendation is published as-is; a failed one is published as ``None`` with
+        :attr:`last_recommendation_error` set. The engineer can then confirm, override or refuse.
         """
         self._last_recommendation_error = None
-        recommendation_task = asyncio.create_task(self._recommend(propose, session))
-        submission_task = asyncio.create_task(self._manual.wait_for_operator(propose, session))
-        try:
-            done, _pending = await asyncio.wait(
-                {recommendation_task, submission_task},
-                timeout=self._recommendation_timeout_seconds,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-            if submission_task in done:
-                # The operator outran the model. Discard the late recommendation: publishing it
-                # now would reopen a card the operator already resolved.
-                await self._discard(recommendation_task)
-                return submission_task.result()
-            if recommendation_task in done:
-                recommendation = recommendation_task.result()
-                if self._sink is not None:
-                    self._sink(recommendation, propose, session)
-                return await submission_task
-            await self._discard(recommendation_task)
-            self._last_recommendation_error = (
-                f"RecommendationTimeout: no recommendation within "
-                f"{self._recommendation_timeout_seconds:g}s"
-            )
-            if self._sink is not None:
-                self._sink(None, propose, session)
-            return await submission_task
-        finally:
-            await self._discard(recommendation_task)
-            if not submission_task.done():
-                await self._discard(submission_task)
+        recommendation = await self._recommend(propose, session)
+        if self._sink is not None:
+            self._sink(recommendation, propose, session)
+        return await self._manual.wait_for_operator(propose, session)
 
     async def _recommend(
         self,
@@ -1138,17 +1093,6 @@ class ConfirmingDecisionProvider:
             )
             self._last_recommendation_error = f"{type(exc).__name__}: {exc}"
             return None
-
-    @staticmethod
-    async def _discard(task: asyncio.Task[object]) -> None:
-        """Cancel one loser task and swallow its terminal exception."""
-        if not task.done():
-            task.cancel()
-        try:
-            await task
-        except (asyncio.CancelledError, Exception):
-            pass
-
 
 class ManualDecisionProvider:
     """Decision provider waiting for a decision submitted by a human (Web UI).

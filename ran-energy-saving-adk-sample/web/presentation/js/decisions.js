@@ -1,6 +1,6 @@
 /** The human moments of the demo: intent review, validation and the negotiation decision. */
 
-import { format } from "../copy.js";
+import { actionLabel, format } from "../copy.js";
 
 /** Build approval 1: the engineer confirms the structured intent before the Task-T is sent. */
 export function intentCard(state, copy) {
@@ -41,7 +41,11 @@ export function validationCard(state, copy) {
   };
 }
 
-/** Build the one negotiation card: server prompt, one answer box, send and More actions. */
+/**
+ * Build the one negotiation card: server prompt, the OSS Agent recommendation, and the manual
+ * override. Confirm mode opens the card only after the recommendation attempt completes, so the
+ * recommendation (or its unavailable notice) is already present here.
+ */
 export function decisionCard(state, copy) {
   const decision = activeDecision(state);
   if (decision === null) return null;
@@ -53,6 +57,10 @@ export function decisionCard(state, copy) {
     typeof decision.proposal?.content === "string" ? decision.proposal.content.trim() : "";
   const pure = protocol === "pure";
   const prefilled = pure && (kind === "target" || kind === "feasibility");
+  const recommendation = isObject(decision.recommendation) ? decision.recommendation : null;
+  const recommendationUnavailable = decision.recommendationUnavailable === true;
+  const recommendationError =
+    typeof decision.recommendationError === "string" ? decision.recommendationError.trim() : "";
   return {
     type: "decision",
     negotiationId: decision.proposal?.negotiation_id || decision.proposal?.context_id || "",
@@ -63,24 +71,78 @@ export function decisionCard(state, copy) {
     kicker: copy.decision.kicker,
     title: format(copy.decision.title, { round, maxRounds }),
     text: content || copy.negotiation.generic,
-    detail: null,
+    detail: recommendationDetail(recommendation, recommendationUnavailable, recommendationError, copy),
+    hasRecommendation: Boolean(recommendation),
+    recommendedAction: recommendation?.action || null,
+    recommendation,
+    recommendationFields: recommendationFields(recommendation, copy),
+    confirmLabel: recommendation ? confirmLabel(copy, kind, recommendation.action) : "",
     // An information question asks for a value; a pure target/feasibility proposal is prefilled,
     // so clearing it is an explicit edit that must still be sent.
     inputRequired: kind === "information" || prefilled,
     prefill: prefilled ? prefillFromProposal(content) : "",
+    // A recommendation already carrying a terminal action is confirmed by the primary button;
+    // the escape row only shows the actions the recommendation does not already choose.
     options: [
-      { action: "reject", label: copy.decision.reject, danger: true },
-      { action: "abort", label: copy.decision.abort, danger: true },
+      ...(recommendation?.action === "reject"
+        ? []
+        : [{ action: "reject", label: copy.decision.reject, danger: true }]),
+      ...(recommendation?.action === "abort"
+        ? []
+        : [{ action: "abort", label: copy.decision.abort, danger: true }]),
     ],
   };
 }
 
-/** Return the pending decision of either the early or the answered frame. */
+/** Return the pending decision; a resolved card is hidden. */
 function activeDecision(state) {
   if (state.finished) return null;
   if (state.decision !== null && !state.decision.resolved) return state.decision;
   if (state.decisionPending !== null && !state.decisionPending.resolved) return state.decisionPending;
   return null;
+}
+
+/** Summary line of the recommendation, or the reason it is unavailable. */
+function recommendationDetail(recommendation, unavailable, error, copy) {
+  if (recommendation) {
+    const action = actionLabel(copy, recommendation.action);
+    const rationale =
+      typeof recommendation.rationale === "string" ? recommendation.rationale.trim() : "";
+    return format(copy.decision.recommendation, { action }) + (rationale ? ` — ${rationale}` : "");
+  }
+  if (unavailable) {
+    return copy.decision.recommendationUnavailable + (error ? ` — ${error}` : "");
+  }
+  return null;
+}
+
+/** Primary label of the recommendation's confirm action. */
+function confirmLabel(copy, kind, action) {
+  if (action === "reject") return copy.decision.confirmReject || copy.decision.confirm;
+  if (action === "abort") return copy.decision.confirmAbort || copy.decision.confirm;
+  if (action === "counter") return copy.decision.confirmCounter || copy.decision.confirm;
+  if (kind === "information") return copy.decision.confirmInformation || copy.decision.confirm;
+  return copy.decision.confirmAccept || copy.decision.confirm;
+}
+
+/** Render the recommendation's concrete values as small label/value rows. */
+function recommendationFields(recommendation, copy) {
+  if (!isObject(recommendation)) return [];
+  const rows = [];
+  const filled = isObject(recommendation.filled_params) ? recommendation.filled_params : null;
+  if (filled) {
+    for (const [key, value] of Object.entries(filled)) {
+      const text = formatValue(value);
+      if (text) rows.push({ label: key, value: text });
+    }
+  }
+  const confirmed = textValue(recommendation.confirmed_intent);
+  if (confirmed) rows.push({ label: copy.decision.confirmedIntent, value: confirmed });
+  const feasibility = textValue(recommendation.feasibility_summary);
+  if (feasibility) rows.push({ label: copy.decision.feasibilitySummary, value: feasibility });
+  const counter = textValue(recommendation.counter_proposal);
+  if (counter) rows.push({ label: copy.decision.counterProposal, value: counter });
+  return rows;
 }
 
 /** Prefill a pure target/feasibility answer with the proposal's own segments, else its text. */
@@ -89,9 +151,23 @@ function prefillFromProposal(content) {
   return segments.length > 0 ? segments.join(", ") : String(content || "").trim();
 }
 
-/** Build the decision payload of one Send / Reject / Abort click. */
+/** Build the decision payload of one Confirm / Send / Reject / Abort click. */
 export function decisionPayload(card, action, copy, text = "") {
   const answer = String(text || "").trim();
+  if (action === "confirm" && card.recommendation) {
+    const recommendation = card.recommendation;
+    return clean({
+      action: recommendation.action,
+      rationale: recommendation.rationale || copy.decision.acceptRationale,
+      filled_params: recommendation.filled_params,
+      counter_proposal: recommendation.counter_proposal,
+      counter_params: recommendation.counter_params,
+      confirmed_intent: recommendation.confirmed_intent,
+      feasibility_summary: recommendation.feasibility_summary,
+      // The trace records the provenance: the values are the AI suggestion the operator accepted.
+      answerSource: "ai_recommendation",
+    });
+  }
   if (action === "reject") {
     return pureTerminal(
       card,
@@ -117,7 +193,8 @@ export function decisionPayload(card, action, copy, text = "") {
   const payload = {
     action: "accept",
     rationale: answer || copy.decision.acceptRationale,
-    answerSource: "operator",
+    // Editing the recommendation is not the same fact as typing an answer from scratch.
+    answerSource: card.hasRecommendation ? "operator_edited" : "operator",
   };
   if (answer) payload.answerText = answer;
   if (answer && card.kind === "target") payload.confirmed_intent = answer;
@@ -129,6 +206,30 @@ export function decisionPayload(card, action, copy, text = "") {
 function pureTerminal(card, payload, text) {
   if (card.protocol === "pure" && text) payload.answerText = text;
   return payload;
+}
+
+/** Render one recommendation value as text; arrays are joined. */
+function formatValue(value) {
+  if (Array.isArray(value)) {
+    return value.map((item) => formatValue(item)).filter((item) => item !== "").join(", ");
+  }
+  return textValue(value);
+}
+
+/** Render one scalar value as text, empty for a missing or unsupported value. */
+function textValue(value) {
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+
+/** Drop empty optional fields from one payload. */
+function clean(payload) {
+  const result = {};
+  for (const [key, value] of Object.entries(payload)) {
+    if (value !== null && value !== undefined && value !== "") result[key] = value;
+  }
+  return result;
 }
 
 function isObject(value) {

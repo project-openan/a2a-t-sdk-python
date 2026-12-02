@@ -314,9 +314,7 @@ def _decision_provider(
     Raises:
         ClientRuntimeError: when the mode is not supported.
     """
-    if mode in (MODE_MANUAL, MODE_CONFIRM):
-        # The confirmation card no longer waits for an agent recommendation: the page shows the
-        # server prompt and the operator's text is the accept. Both human modes share one waiter.
+    if mode == MODE_MANUAL:
         # A2A-T keeps waiting after a local window expires: the window is an observation budget,
         # not a reason to terminate the remote Task. The pure hop constructs its own provider and
         # keeps the legacy single-window policy.
@@ -324,13 +322,21 @@ def _decision_provider(
             keep_waiting=True,
             timeout_seconds=config.manual_decision_timeout_seconds,
         )
-    if mode == MODE_AUTO:
-        return _build_adk_decision_provider(
+    if mode in (MODE_AUTO, MODE_CONFIRM):
+        provider = _build_adk_decision_provider(
             config,
             run_spec,
             model=model,
             decision_model_factory=decision_model_factory,
         )
+        if mode == MODE_CONFIRM:
+            # The agent recommendation is advisory; the provider publishes it and then waits for
+            # the engineer's submitted decision, which is the only one that leaves the client.
+            return ConfirmingDecisionProvider(
+                provider,
+                timeout_seconds=config.manual_decision_timeout_seconds,
+            )
+        return provider
     raise ClientRuntimeError(f"Unsupported client mode: {mode}; expected one of {SUPPORTED_MODES}")
 
 

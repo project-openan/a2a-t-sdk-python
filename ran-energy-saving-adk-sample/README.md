@@ -84,13 +84,16 @@ python run_demo.py --stop --reclaim-port  # also reclaim this instance's orphane
    rewrites the request or guesses slots.
 3. Runs the SDK slot extraction; a `slot.*` failure blocks before a Task-T exists, and a
    generated Task-T is recorded as local passing evidence (no second validation call).
-4. Negotiates with the NMS: information / target / feasibility rounds, with the OSS Agent
-   decision model producing every reply and decision.
+4. Negotiates with the NMS: information / target / feasibility rounds. In automatic mode the OSS
+   Agent decision model produces the reply and the decision. In confirm mode it produces a
+   recommendation (action, rationale and concrete values); the engineer confirms or overrides it,
+   and only that decision is sent.
 5. Sends the accepted request, follows the Task to its terminal state (including long tasks),
    and publishes the report.
 
-Business approval 1 (`--mode confirm`) is available in the Web UI. Execution approval belongs to
-the vendor NMS; the sample has no local approval/MML mock.
+Business approval 1 (`--mode confirm`) is available in the Web UI; confirm mode also shows the
+agent's negotiation recommendation before the engineer confirms. Manual mode stays human-only.
+Execution approval belongs to the vendor NMS; the sample has no local approval/MML mock.
 
 ## 3. Tester console
 
