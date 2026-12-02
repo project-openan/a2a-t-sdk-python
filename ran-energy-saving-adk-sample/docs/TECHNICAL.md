@@ -134,6 +134,21 @@ Reading the pipeline:
 - The pure A2A hop uses `ossagent/runtime/pure_client_flow.py` and `ossagent/decision/pure/` but
   keeps the same ownership split.
 
+### 1.2 Business scenarios
+
+The scope is wireless energy saving; tasks are created and modified from natural language. Two
+use cases are defined:
+
+| Use case | Behaviour |
+|---|---|
+| UC1 — different throughput targets | Energy-saving zones are categorized by scenario. Each scenario has distinct peak and off-peak hours and target network throughput, so each zone gets a different energy-saving target. |
+| UC2 — service resilience | Regional power outages (energy transition, infrastructure, climate, geopolitics) require the affected zones' energy-saving target to be modified to extreme energy saving for the outage period. |
+
+`ossagent/business/scenario.py` ships eight demonstration requests that instantiate the two use
+cases: a complete segmented-rate Create, a request missing the task object (local gate), served
+and unknown area confirmation, overlapping targets, outage feasibility, reject/abort outcomes,
+and the planned-outage Modify of a running task.
+
 ## 2. Protocol paths
 
 - **A2A-T**: Task-T + Negotiation-T extension. The SDK extracts the slots and generates the
@@ -214,6 +229,7 @@ and report presence are compared.
 ## 8. Testing
 
 - Unit tests: `pytest tests -q` with the test-only model/SDK doubles.
-- Acceptance: `/tester` against the real NMS, plus the eight business scenarios.
+- Acceptance: `/tester` against the real NMS, plus the two business use cases (UC1 different
+  throughput targets, UC2 service resilience).
 - Lint: `ruff check ossagent testing web protocol shared tests run_demo.py`.
 - The sample is not part of CI; the local suite is the only automated gate.

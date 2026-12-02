@@ -128,6 +128,19 @@ flowchart TB
 - pure A2A 链路使用 `ossagent/runtime/pure_client_flow.py` 与 `ossagent/decision/pure/`，但
   保持相同的职责划分。
 
+### 1.2 业务场景
+
+样例范围是无线节能，节能任务通过自然语言创建与修改。定义两个用例：
+
+| 用例 | 行为 |
+|---|---|
+| UC1 —— 不同吞吐量目标 | 节能区域可按场景分类；每个场景有各自的峰/闲时段与目标网络吞吐量，因此各区域得到不同的节能目标。 |
+| UC2 —— 业务韧性 | 受能源转型、基础设施条件、气候挑战与地缘政治影响，区域停电时有发生；这些区域在停电时段的节能目标需要修改为极限节能。 |
+
+`ossagent/business/scenario.py` 提供八个演示请求，用于实例化这两个用例：完整的分段速率
+Create、缺少 Task 对象的请求（本地门禁）、服务区域与未知区域确认、重叠目标、停电可行性、
+reject/abort 结果，以及运行中任务的计划停电 Modify。
+
 ## 2. 协议链路
 
 - **A2A-T**：Task-T + Negotiation-T 扩展。SDK 从运维原文抽取 slot 并生成 Task-T；`slot.*`
@@ -200,6 +213,6 @@ double；验收使用 live 端点。
 ## 8. 测试
 
 - 单元测试：`pytest tests -q`，使用 test-only 模型/SDK double。
-- 验收：`/tester` 对真机网管执行，并覆盖八个业务场景。
+- 验收：`/tester` 对真机网管执行，并覆盖两个业务用例（UC1 不同吞吐量目标、UC2 业务韧性）。
 - 静态检查：`ruff check ossagent testing web protocol shared tests run_demo.py`。
 - 样例不在 CI 中运行，本地全量套件是唯一自动化门禁。
