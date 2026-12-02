@@ -8,9 +8,27 @@
 
 样例还附带一个**本地 RAN 参考服务端**，便于在没有厂商网管时自测。
 
-```
-工程师 ── Web UI ──┬── A2A-T / 标准 A2A 客户端 ── 真机网管（message:send + webhook）
-                   └── 本地参考服务端（可选）
+```mermaid
+flowchart LR
+    engineer(["运维工程师"])
+
+    subgraph ui["Web UI 进程 — web.serve :8080"]
+        presentation["Presentation / Run Explorer"]
+        agent["OSS Agent<br/>决策模型 + 确定性运行时"]
+        tester["/tester 验收台"]
+        receiver["Webhook 接收端 :9000"]
+        presentation --> agent
+        tester --> agent
+        receiver --> agent
+    end
+
+    nms["厂商网管<br/>A2A-T / 标准 A2A"]
+    ref["本地 RAN 参考服务端<br/>testing.mock_nms.server_app :8000<br/>（可选）"]
+
+    engineer --> presentation
+    agent -->|"A2A-T：Task-T + Negotiation-T<br/>或 A2A：消息 + INPUT_REQUIRED"| nms
+    agent -->|"相同协议，仅进场前自测"| ref
+    nms -.->|"按 taskId / contextId 推送 webhook"| receiver
 ```
 
 

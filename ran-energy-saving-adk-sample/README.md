@@ -9,9 +9,27 @@ The client has one inbound surface: a **Web UI** (presentation) operated by an e
 
 It also ships a **local RAN reference server** so the client can be exercised without a vendor.
 
-```
-engineer ── Web UI ──┬── A2A-T / standard A2A client ── real NMS (message:send + webhook)
-                     └── local reference server (optional)
+```mermaid
+flowchart LR
+    engineer(["Engineer"])
+
+    subgraph ui["Web UI process — web.serve :8080"]
+        presentation["Presentation / Run Explorer"]
+        agent["OSS Agent<br/>decision model + deterministic runtime"]
+        tester["/tester acceptance console"]
+        receiver["Webhook receiver :9000"]
+        presentation --> agent
+        tester --> agent
+        receiver --> agent
+    end
+
+    nms["Vendor NMS<br/>A2A-T / standard A2A"]
+    ref["Local RAN reference server<br/>testing.mock_nms.server_app :8000<br/>(optional)"]
+
+    engineer --> presentation
+    agent -->|"A2A-T: Task-T + Negotiation-T<br/>or A2A: message + INPUT_REQUIRED"| nms
+    agent -->|"same protocols, pre-lab only"| ref
+    nms -.->|"webhook push by taskId / contextId"| receiver
 ```
 
 
