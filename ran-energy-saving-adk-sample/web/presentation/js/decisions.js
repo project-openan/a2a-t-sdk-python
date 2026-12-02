@@ -98,7 +98,6 @@ export function decisionCard(state, copy) {
 function activeDecision(state) {
   if (state.finished) return null;
   if (state.decision !== null && !state.decision.resolved) return state.decision;
-  if (state.decisionPending !== null && !state.decisionPending.resolved) return state.decisionPending;
   return null;
 }
 
