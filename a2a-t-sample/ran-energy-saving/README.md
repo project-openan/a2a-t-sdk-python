@@ -14,6 +14,23 @@ engineer ── Web UI ──┬── A2A-T / standard A2A client ── real N
                      └── local reference server (optional)
 ```
 
+
+## Repository layout
+
+| Path | Role |
+|---|---|
+| `ossagent/` | the OSS Agent: request understanding, decision model, pure-A2A strategy, runtime (`runtime/`), business assets (`business/`) and composition |
+| `web/` | presentation UI host: run control, `/tester` wiring and `/status` |
+| `testing/mock_nms/` | local reference NMS: server agent, negotiation policy and task execution |
+| `testing/tester/`, `testing/corpus/` | acceptance console and its hand-maintained YAML case corpus |
+| `protocol/` | shared A2A/A2A-T vocabulary only: messages, negotiation kinds, target grammar |
+| `shared/` | configuration, tracing, webhook and other cross-cutting infrastructure |
+| `run_demo.py` | launcher for the UI and the reference server |
+
+The product layer is `ossagent/`; everything under `testing/` and `web/` is a demo/testing
+surround. Performatives, rounds and Task lifecycles stay in deterministic runtime code; the
+decision model only authors decisions.
+
 ## 1. Quick start (real NMS)
 
 1. Copy `env.example` to `.env` and fill in:
@@ -59,7 +76,7 @@ the vendor NMS; the sample has no local approval/MML mock.
 
 ## 3. Tester console
 
-`/tester` runs the case corpus (`eval/corpus/cases`) against the configured endpoint and exports
+`/tester` runs the case corpus (`testing/corpus/cases`) against the configured endpoint and exports
 an xlsx report with per-stage evidence: Task-T, validation, send, negotiation, accepted, working,
 final. The client always uses the live decision agent; Q/P columns are kept as expectation
 reference data and are not replayed.
@@ -107,7 +124,7 @@ Delivery-critical keys:
 
 ```bash
 PYTHONPATH=. ../../.venv/Scripts/python.exe -m pytest tests -q
-../../.venv/Scripts/python.exe -m ruff check shared protocol demo tests run_demo.py
+../../.venv/Scripts/python.exe -m ruff check ossagent testing web protocol shared tests run_demo.py
 ```
 
 Unit tests replace the model and the SDK structured calls with test-only doubles under

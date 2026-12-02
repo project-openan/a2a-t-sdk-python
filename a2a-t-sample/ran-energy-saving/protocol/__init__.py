@@ -1,5 +1,6 @@
-"""Server-side A2A-T protocol layer of the RAN energy-saving sample.
+"""Shared A2A / A2A-T vocabulary of the RAN energy-saving sample.
 
-The package contains the pre-task negotiation handler, the deterministic server policy, the A2A-T
-metadata/message helpers, the LangGraph task executor, and the Starlette application assembly.
+The package holds only what both the OSS Agent and the reference server must agree on: message and
+metadata helpers, negotiation kinds and the target grammar. Client runtime code lives in
+``ossagent.runtime``; server policy and execution live in ``testing.mock_nms``.
 """

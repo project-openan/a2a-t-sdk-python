@@ -13,7 +13,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-import * as copyModule from "../../demo/web/tester/copy.js";
+import * as copyModule from "../../testing/tester/copy.js";
 
 // ``void init()`` runs at load time; the fake DOM cannot serve it, and nothing here awaits it.
 process.on("unhandledRejection", () => {});
@@ -92,7 +92,7 @@ const fakeWindow = {
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
-const mainPath = resolve(here, "../../demo/web/tester/main.js");
+const mainPath = resolve(here, "../../testing/tester/main.js");
 const importMarker = '} from "./copy.js";';
 const source = readFileSync(mainPath, "utf8");
 const importEnd = source.indexOf(importMarker);

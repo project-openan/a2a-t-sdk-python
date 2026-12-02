@@ -2,7 +2,7 @@
 
 The client and the server both need to name a negotiation kind and recover it from a template
 URI, a vendor ``negotiationType`` or a propose heading. This module carries that vocabulary only;
-the server's deterministic decision policy lives in :mod:`protocol.negotiation_policy`.
+the server's deterministic decision policy lives in :mod:`testing.mock_nms.negotiation_policy`.
 """
 
 from __future__ import annotations

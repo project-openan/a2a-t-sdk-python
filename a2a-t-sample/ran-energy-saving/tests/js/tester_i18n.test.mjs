@@ -13,12 +13,12 @@ import {
   copyFor,
   localizeValidateLabel,
   t,
-} from "../../demo/web/tester/copy.js";
-import { COPY as STATUS_COPY } from "../../demo/web/status/copy.js";
+} from "../../testing/tester/copy.js";
+import { COPY as STATUS_COPY } from "../../web/status/copy.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const testerDir = resolve(here, "../../demo/web/tester");
-const statusDir = resolve(here, "../../demo/web/status");
+const testerDir = resolve(here, "../../testing/tester");
+const statusDir = resolve(here, "../../web/status");
 const shell = readFileSync(resolve(testerDir, "index.html"), "utf8");
 const statusShell = readFileSync(resolve(statusDir, "index.html"), "utf8");
 

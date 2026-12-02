@@ -13,6 +13,22 @@
                    └── 本地参考服务端（可选）
 ```
 
+
+## 目录结构
+
+| 路径 | 职责 |
+|---|---|
+| `ossagent/` | OSS Agent 本体：请求理解、决策模型、pure A2A 策略、运行时（`runtime/`）、业务资产（`business/`）与组合根 |
+| `web/` | Web UI 宿主：运行控制、`/tester` 挂载与 `/status` |
+| `testing/mock_nms/` | 本地参考 NMS：服务端 agent、协商策略与任务执行 |
+| `testing/tester/`、`testing/corpus/` | 验收控制台与手工维护的 YAML 用例集 |
+| `protocol/` | 仅共享 A2A/A2A-T 词汇：消息、协商类型、目标语法 |
+| `shared/` | 配置、trace、webhook 等横切基础设施 |
+| `run_demo.py` | UI 与参考服务端的启动器 |
+
+产品层是 `ossagent/`；`testing/` 与 `web/` 下的内容都是演示/测试外围。performative、轮次与
+Task 生命周期由确定性运行时控制，决策模型只负责给出决策。
+
 ## 1. 快速开始（真机网管）
 
 1. 复制 `env.example` 为 `.env`，填写：
@@ -53,7 +69,7 @@ Web UI 保留 approval 1（`--mode confirm`）。执行审批属于厂商网管�
 
 ## 3. 测试台
 
-`/tester` 使用用例集（`eval/corpus/cases`）对配置的端点执行验收，并导出 xlsx 报告，包含
+`/tester` 使用用例集（`testing/corpus/cases`）对配置的端点执行验收，并导出 xlsx 报告，包含
 Task-T、校验、发送、协商、accepted、working、final 各阶段证据。客户端始终使用 live 决策
 agent；Q/P 列仅作为期望参考，不再回放。
 
@@ -95,7 +111,7 @@ python run_demo.py --nms --ui
 
 ```bash
 PYTHONPATH=. ../../.venv/Scripts/python.exe -m pytest tests -q
-../../.venv/Scripts/python.exe -m ruff check shared protocol demo tests run_demo.py
+../../.venv/Scripts/python.exe -m ruff check ossagent testing web protocol shared tests run_demo.py
 ```
 
 单元测试通过 `tests/support/` 下的 test-only double 替换模型与 SDK 结构化调用；集成与验收测试
