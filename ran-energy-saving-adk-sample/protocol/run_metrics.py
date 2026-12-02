@@ -23,8 +23,8 @@ from typing import Final
 from shared.run_constants import FINAL_STATE_TASK_COMPLETED
 
 from protocol.client_flow import ClientFlowResult
-from protocol.pure_a2a import canonical_target
 from protocol.run_spec import RunSpec
+from protocol.target_grammar import canonical_target
 from protocol.transcript import NegotiationTranscript
 
 #: Token counter aliases different providers report.

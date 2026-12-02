@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Final
 
-from protocol.pure_a2a import RegexPureTargetPolicy
+from protocol.pure_target_policy import RegexPureTargetPolicy
 from shared.models import NegotiationDecision
 from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 

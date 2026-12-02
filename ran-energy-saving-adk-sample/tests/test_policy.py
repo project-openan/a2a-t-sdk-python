@@ -14,18 +14,20 @@ from a2a_t.core.standard_templates import (
     TARGET_NEGOTIATION_PROPOSE_URI,
 )
 from demo.plan_evaluator import DEFAULT_PLAN, RanDataPlanEvaluator
-from protocol.negotiation_policy import (
+from protocol.negotiation_kind import (
     NEGOTIATION_KIND_BY_ERROR_CODE,
+    NegotiationKind,
+    negotiation_kind_for_errors,
+    negotiation_kind_for_propose_content,
+    negotiation_kind_for_template_uri,
+)
+from protocol.negotiation_policy import (
     AbortContent,
     InboundDecision,
-    NegotiationKind,
     NegotiationState,
     PolicyDecision,
     ProposalContent,
     SampleProposal,
-    negotiation_kind_for_errors,
-    negotiation_kind_for_propose_content,
-    negotiation_kind_for_template_uri,
 )
 from protocol.negotiation_policy import (
     decide as _decide,

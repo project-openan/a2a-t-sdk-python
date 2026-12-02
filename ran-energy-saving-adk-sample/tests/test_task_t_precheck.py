@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from a2a_t.core.validation_pipeline import FilledParamData
 from demo.task_t_precheck import RanDataTaskTPrecheck, _deterministic_negotiation_kind
-from protocol.negotiation_policy import NegotiationKind
+from protocol.negotiation_kind import NegotiationKind
 from shared.task_schema import TASK_PARAM_SCHEMA
 
 #: A rendered Task-T prompt repeats the rate target in Task Description and Task Context.

@@ -14,14 +14,18 @@ hours, optional braces) and writes the canonical ``{HH:MM-HH:MM,NMbps}`` form ba
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Final
 
 __all__ = [
     "TargetSegment",
+    "canonical_target",
     "find_segments",
     "find_windows",
     "format_segments",
+    "format_segments_for_language",
+    "has_overlap",
     "has_segment",
     "normalize_text",
 ]
@@ -105,6 +109,27 @@ def find_segments(text: object) -> list[TargetSegment]:
 def format_segments(segments: list[TargetSegment]) -> str:
     """Render segments in the canonical joined form used by Task-T and the accept text."""
     return ", ".join(segment.canonical() for segment in segments)
+
+
+def format_segments_for_language(segments: Iterable[TargetSegment], language: str) -> str:
+    """Render segments with the separator of ``language`` (Chinese uses the ideographic comma)."""
+    separator = "、" if language.startswith("zh") else ", "
+    return separator.join(segment.canonical() for segment in segments)
+
+
+def canonical_target(text: object, language: str) -> str:
+    """Return the canonical form of the target segments in ``text``, or ``""``."""
+    segments = find_segments(text)
+    return format_segments_for_language(segments, language) if segments else ""
+
+
+def has_overlap(segments: Sequence[TargetSegment]) -> bool:
+    """Return whether any two target segments overlap."""
+    intervals = sorted((segment.start_minutes, segment.end_minutes) for segment in segments)
+    for index in range(1, len(intervals)):
+        if intervals[index][0] < intervals[index - 1][1]:
+            return True
+    return False
 
 
 def normalize_text(text: object) -> str | None:

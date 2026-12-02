@@ -8,9 +8,8 @@ through the standard A2A Task lifecycle:
 3. the client sends a new message carrying ``taskId``/``contextId``;
 4. the server resumes the Task, executes it, or asks again (up to ``max_rounds``).
 
-The module owns the protocol mechanics. The business decision (which target to propose, how to
-validate the answer) is delegated to :class:`PureTargetPolicy`, so the demo keeps its RAN dataset
-rules outside this module.
+The module owns the protocol mechanics. The target policy and its grammar live in
+:mod:`protocol.pure_target_policy`, so the demo keeps its RAN dataset rules outside this module.
 """
 
 from __future__ import annotations
@@ -18,8 +17,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
-from typing import Final, Literal, Protocol
+from typing import Final, Protocol
 
 from a2a.helpers.proto_helpers import new_task_from_user_message
 from a2a.server.agent_execution.context import RequestContext
@@ -28,10 +26,13 @@ from a2a_t.core.metadata import TASK_T_EXTENSION_URI
 
 from protocol.messages import build_agent_message, metadata_to_dict
 from protocol.pre_task_negotiation import NegotiationOutcome
-from protocol.target_grammar import find_segments
-
-# Target segments are parsed by :mod:`protocol.target_grammar`, which reads every notation the
-# sample and the vendor write (the local copy used to accept only ``HH:MM-HH:MM,<rate>Mbps``).
+from protocol.pure_target_policy import (
+    PURE_PHASE_INFORMATION,
+    PURE_PHASE_TARGET,
+    PureFinding,
+    PureNegotiationState,
+    PureTargetPolicy,
+)
 
 #: Text of a pure A2A request that carries no text at all.
 EMPTY_REQUEST_TEXT: Final[str] = "The pure A2A request carries no task description."
@@ -39,12 +40,7 @@ EMPTY_REQUEST_TEXT: Final[str] = "The pure A2A request carries no task descripti
 #: Metadata namespace of the pure mode. It is sample-local and is not an A2A-T extension.
 PURE_METADATA_KEY: Final[str] = "pure"
 
-#: Negotiation phases of the pure mode.
-PURE_PHASE_INFORMATION: Final[str] = "information"
-PURE_PHASE_TARGET: Final[str] = "target"
-
 _LOGGER = logging.getLogger("ran_energy_saving.pure_a2a")
-
 
 def is_standard_a2a_request(context: RequestContext) -> bool:
     """Return whether one inbound request uses the standard A2A lifecycle.
@@ -88,155 +84,6 @@ class TaskRequestDispatcher:
         if is_standard_a2a_request(context):
             return await self._standard.handle(context)
         return await self._negotiation.handle(context)
-
-
-@dataclass(frozen=True)
-class TargetSegment:
-    """One time-segmented guaranteed throughput target."""
-
-    start: str
-    end: str
-    rate: str
-
-
-@dataclass(frozen=True)
-class PureFinding:
-    """Initial signal that a pure A2A request needs a negotiation."""
-
-    kind: Literal["information", "target"]
-    question: str
-    proposal: str | None = None
-
-
-@dataclass(frozen=True)
-class PureResolution:
-    """Result of evaluating one client answer."""
-
-    kind: Literal["resolved", "retry", "rejected"]
-    target: str | None = None
-    question: str | None = None
-    proposal: str | None = None
-    reason: str | None = None
-
-
-@dataclass
-class PureNegotiationState:
-    """In-memory state of one pure A2A negotiation, keyed by Task id."""
-
-    task_id: str
-    context_id: str
-    original_text: str
-    kind: str
-    round: int
-    max_rounds: int
-    proposed_target: str | None = None
-    resolved_target: str | None = None
-
-
-class PureTargetPolicy(Protocol):
-    """Business policy of a pure A2A target negotiation."""
-
-    def inspect(self, text: str, language: str) -> PureFinding | None:
-        """Return a finding when ``text`` needs a negotiation, else ``None``."""
-
-    def resolve(
-        self, state: PureNegotiationState, answer: str, language: str
-    ) -> PureResolution:
-        """Evaluate one client answer and return the next protocol step."""
-
-
-class RegexPureTargetPolicy:
-    """Default policy: detect missing/overlapping target segments and validate answers.
-
-    The policy is intentionally free of demo scenario data. The caller supplies the localized
-    baseline target used as the proposal for a conflict (and as the expected answer for a missing
-    target). The demo composition root injects the RAN dataset's target.
-    """
-
-    def __init__(self, *, base_targets: Mapping[str, str] | None = None) -> None:
-        """Create one policy.
-
-        Args:
-            base_targets: localized baseline target strings, keyed by language.
-        """
-        self._base_targets = dict(base_targets or {})
-
-    def base_target(self, language: str) -> str:
-        """Return the localized baseline target, or an empty string when none is configured."""
-        return self._base_targets.get(language) or self._base_targets.get("en-US") or ""
-
-    def inspect(self, text: str, language: str) -> PureFinding | None:
-        """Return ``information`` for a missing target, ``target`` for overlapping segments."""
-        segments = parse_target_segments(text)
-        if not segments:
-            return PureFinding(
-                kind="information",
-                question=(
-                    "The request does not define the time-segmented guaranteed throughput target. "
-                    "Please provide it in the form {HH:MM-HH:MM,NMbps}."
-                ),
-            )
-        if has_overlap(segments):
-            proposal = self.base_target(language)
-            proposal_text = f" I propose: {proposal}." if proposal else ""
-            return PureFinding(
-                kind="target",
-                question=(
-                    "The time-segmented guaranteed throughput target has overlapping segments."
-                    f"{proposal_text} Do you accept, or propose a non-overlapping target?"
-                ),
-                proposal=proposal or None,
-            )
-        return None
-
-    def resolve(
-        self, state: PureNegotiationState, answer: str, language: str
-    ) -> PureResolution:
-        """Accept a non-overlapping target; retry or reject an unusable answer."""
-        segments = parse_target_segments(answer)
-        if not segments:
-            return self._retry_or_reject(
-                state,
-                "The answer does not contain a time-segmented target in the form "
-                "{HH:MM-HH:MM,NMbps}.",
-                language,
-            )
-        if has_overlap(segments):
-            return self._retry_or_reject(
-                state,
-                "The proposed time-segmented target still has overlapping segments.",
-                language,
-            )
-        target = format_target_segments(segments, language)
-        if (
-            state.kind == PURE_PHASE_TARGET
-            and state.proposed_target
-            and canonical_target(state.proposed_target, language) != target
-        ):
-            # A different valid target is a counter-proposal: the server keeps its own proposal
-            # until the client accepts it or the round budget is exhausted.
-            return self._retry_or_reject(
-                state,
-                f"The answer differs from the server's proposal ({state.proposed_target}).",
-                language,
-            )
-        return PureResolution(kind="resolved", target=target)
-
-    def _retry_or_reject(
-        self, state: PureNegotiationState, reason: str, language: str
-    ) -> PureResolution:
-        """Return a retry while the round budget allows it, otherwise a rejection."""
-        if state.round >= state.max_rounds:
-            return PureResolution(
-                kind="rejected",
-                reason=f"Negotiation did not converge after {state.max_rounds} rounds: {reason}",
-            )
-        return PureResolution(
-            kind="retry",
-            question=f"{reason} Please provide the target again.",
-            proposal=self.base_target(language) or None,
-        )
-
 
 class PureTaskHandler:
     """Serve the pure A2A entry: initial request, ``INPUT_REQUIRED`` continuation, execution."""
@@ -394,42 +241,6 @@ class PureTaskHandler:
         self._logger.info("pure negotiation rejected: task=%s reason=%s", task.id, reason)
         return NegotiationOutcome.rejected(_build_rejected_task(context, reason))
 
-
-def parse_target_segments(text: str) -> tuple[TargetSegment, ...]:
-    """Extract every target segment of ``text``, in any notation the repository writes."""
-    return tuple(
-        TargetSegment(start=segment.start, end=segment.end, rate=f"{segment.rate_mbps:g}")
-        for segment in find_segments(text)
-    )
-
-
-def has_overlap(segments: tuple[TargetSegment, ...]) -> bool:
-    """Return whether any two target segments overlap."""
-    intervals = sorted(
-        (_minutes(segment.start), _minutes(segment.end)) for segment in segments
-    )
-    for index in range(1, len(intervals)):
-        previous_end = intervals[index - 1][1]
-        current_start = intervals[index][0]
-        if current_start < previous_end:
-            return True
-    return False
-
-
-def format_target_segments(segments: tuple[TargetSegment, ...], language: str) -> str:
-    """Render target segments in the request format of ``language``."""
-    separator = "、" if language.startswith("zh") else ", "
-    return separator.join(
-        f"{{{segment.start}-{segment.end},{segment.rate}Mbps}}" for segment in segments
-    )
-
-
-def canonical_target(text: str, language: str) -> str:
-    """Return the canonical form of the target segments in ``text``, or ``""``."""
-    segments = parse_target_segments(text)
-    return format_target_segments(segments, language) if segments else ""
-
-
 def pure_metadata(task: Task) -> dict[str, object]:
     """Return the ``pure`` metadata map of one Task, falling back to its status message."""
     for source in (task.metadata, task.status.message.metadata):
@@ -448,13 +259,6 @@ def _message_text(message: Message | None) -> str:
         if isinstance(text, str) and text.strip():
             return text.strip()
     return ""
-
-
-def _minutes(value: str) -> int:
-    """Convert ``HH:MM`` to minutes, treating ``24:00`` as the end of day."""
-    hours, minutes = value.split(":", 1)
-    return int(hours) * 60 + int(minutes)
-
 
 def _resume_prompt(original: str, target: str) -> str:
     """Build the planner prompt with the negotiated target as the authoritative value."""
@@ -480,7 +284,6 @@ def _build_rejected_task(context: RequestContext, text: str) -> Task:
         history=[message] if message is not None else [],
     )
 
-
 __all__ = [
     "EMPTY_REQUEST_TEXT",
     "PURE_METADATA_KEY",
@@ -488,17 +291,10 @@ __all__ = [
     "PURE_PHASE_TARGET",
     "PureFinding",
     "PureNegotiationState",
-    "PureResolution",
     "PureTargetPolicy",
     "PureTaskHandler",
-    "RegexPureTargetPolicy",
-    "TargetSegment",
     "TaskRequestDispatcher",
     "TaskRequestHandlerLike",
-    "canonical_target",
-    "format_target_segments",
-    "has_overlap",
     "is_standard_a2a_request",
-    "parse_target_segments",
     "pure_metadata",
 ]
