@@ -111,7 +111,7 @@ _DECISION_KINDS: Final[frozenset[str]] = frozenset({"accept", "counter", "reject
 _ALWAYS_EXPORT_KINDS: Final[frozenset[str]] = frozenset({"llm", "tool", "finished"})
 
 #: Kinds exported at ``phase`` (and above) on every occurrence -- one per hop/round. They are the
-#: OSP time-point carriers (AL/AM/AS, AO/AP, AK, AQ, AN, AT) plus the business intent, the Task-T
+#: Acceptance-report time-point carriers (AL/AM/AS, AO/AP, AK, AQ, AN, AT) plus the business intent, the Task-T
 #: validation verdict and the approval wait.
 _PHASE_EXPORT_KINDS: Final[frozenset[str]] = (
     frozenset(
@@ -213,13 +213,13 @@ class LangfuseRunMetadata:
     model_label: str = ""
     run_mode: str = ""
     source_kind: str = ""
-    #: OSP tester identity, when the run was started by the tester console.
+    #: Tester identity, when the run was started by the tester console.
     case_id: str = ""
     case_name: str = ""
     batch_id: str = ""
     #: When the inbound adapter received the request (before the run existed).
     received_at: str = ""
-    #: The operator's original text (the OSP "user input"). A blocked run keeps this text for its
+    #: The operator's original text (the corpus "user input"). A blocked run keeps this text for its
     #: whole life; the replacement it dispatches is recorded as ``dispatchedRequest``.
     user_request: str = ""
     #: ``blocked_followup`` when the run may repair a blocked gate; empty otherwise.
@@ -1206,7 +1206,7 @@ class LangfuseSpanExporter:
         and it hid rounds 2+ proposals and counter decisions.
 
         * ``full`` exports everything, including the NMS ``transport`` evidence rows;
-        * ``phase`` (default) keeps the model/tool work, the run end and the OSP time-point
+        * ``phase`` (default) keeps the model/tool work, the run end and the acceptance-report time-point
           carriers: every hop/round ``message_sent``, ``propose`` and decision, plus
           ``task_created`` / ``intent_processed`` / ``task_validation`` / ``approval``;
         * ``minimal`` keeps only the model/tool work and the run result.
@@ -1264,7 +1264,7 @@ class LangfuseSpanExporter:
             if payload:
                 self._root.set_attribute(OBSERVATION_OUTPUT_ATTRIBUTE, _json_value(payload))
             if self._span_level != TRACE_SPAN_LEVEL_FULL:
-                # The OSP export columns AW/BB: the run states its own round count. Under a
+                # The acceptance-report columns AW/BB: the run states its own round count. Under a
                 # workflow root this is per-attempt data, so it must not overwrite the chain's
                 # trace-level metadata.
                 metadata_prefix = OBSERVATION_METADATA_PREFIX if self._uses_workflow_root else TRACE_METADATA_PREFIX
@@ -1493,7 +1493,7 @@ def _workflow_root_attributes(metadata: LangfuseRunMetadata) -> dict[str, Any]:
         "chainId": metadata.chain_id,
         "protocol": metadata.protocol,
         "language": metadata.language,
-        # OSP tester identity: scenario alone is not enough to group the 51 evaluation cases.
+        # Tester identity: scenario alone is not enough to group the 51 evaluation cases.
         "caseId": metadata.case_id,
         "caseName": metadata.case_name,
         "batchId": metadata.batch_id,
@@ -1581,7 +1581,7 @@ def _root_attributes(metadata: LangfuseRunMetadata) -> dict[str, Any]:
         "modelLabel": metadata.model_label,
         "runMode": metadata.run_mode,
         "sourceKind": metadata.source_kind,
-        # OSP tester identity: scenario alone is not enough to group the 51 evaluation cases.
+        # Tester identity: scenario alone is not enough to group the 51 evaluation cases.
         "caseId": metadata.case_id,
         "caseName": metadata.case_name,
         "batchId": metadata.batch_id,

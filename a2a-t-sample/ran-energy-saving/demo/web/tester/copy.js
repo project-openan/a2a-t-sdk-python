@@ -223,7 +223,7 @@ const ZH = {
   "case.interceptionFollowup": "拦截+补充",
   "case.knownIssue": "已知问题",
   "case.baselineTitle": "前置基线 Create（Modify 续传用）",
-  "case.baselineHint": "运行期 fixture：先建出被修改的 Task；不参与 OSP 期望判定。",
+  "case.baselineHint": "运行期 fixture：先建出被修改的 Task；不参与用例期望判定。",
   "case.actualBaseline": "本次实际基线：{state}{error}",
   "case.request": "请求原文",
   "case.requestWithInterception": "请求原文（拦截段）",
@@ -472,7 +472,7 @@ const EN = {
   "case.knownIssue": "Known issue",
   "case.baselineTitle": "Prerequisite Baseline Create (for Modify continuation)",
   "case.baselineHint":
-    "Run-time fixture: creates the Task that gets modified; not part of the OSP expectation check.",
+    "Run-time fixture: creates the Task that gets modified; not part of the case expectation check.",
   "case.actualBaseline": "Actual baseline this run: {state}{error}",
   "case.request": "Original request",
   "case.requestWithInterception": "Original request (blocked segment)",
@@ -535,7 +535,7 @@ export function applyDataI18n(root, copy) {
   }
 }
 
-/** The three fixed OSP validation labels, shown in English but never rewritten in the corpus. */
+/** The three fixed case validation labels, shown in English but never rewritten in the corpus. */
 const VALIDATE_LABELS_EN = {
   "拦截": "blocked",
   "不拦截，携带术语上下文信息": "not blocked (terminology context carried)",

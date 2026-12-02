@@ -1021,7 +1021,7 @@ async def run_client_flow(
         return True
 
     while True:
-        # OSP `AL`: the moment the client agent calls the A2A-T SDK. The span is written after the Task-T
+        # Acceptance-report `AL`: the moment the client agent calls the A2A-T SDK. The span is written after the Task-T
         # exists, so the SDK call's own start/end is carried on it (the inner LLM spans are
         # separate).
         sdk_started = time.perf_counter()

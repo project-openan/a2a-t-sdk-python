@@ -1059,7 +1059,7 @@ async def test_an_operator_summary_is_sent_verbatim() -> None:
 
 
 async def test_a_case_authored_summary_reaches_the_accept_verbatim() -> None:
-    """The OSP corpus expects its Q-column text on the wire; the flow only renders it."""
+    """The case corpus expects its Q-column text on the wire; the flow only renders it."""
     summary = "Reduce throughput target from 10Mbps to 2Mbps for the power outage period."
     decision = NegotiationDecision(
         action="accept",

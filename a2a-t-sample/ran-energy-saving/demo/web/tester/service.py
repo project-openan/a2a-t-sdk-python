@@ -29,21 +29,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from eval.osp.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog
-from eval.osp.client_quality import ClientQualityObservation, judge_client_quality
-from eval.osp.compare import (
+from eval.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog
+from eval.corpus.client_quality import ClientQualityObservation, judge_client_quality
+from eval.corpus.compare import (
     compare_intent,
     compare_task_t,
     flatten_intent,
     flatten_task_t,
 )
-from eval.osp.conditions import case_client_conditions
-from eval.osp.expectations import (
+from eval.corpus.conditions import case_client_conditions
+from eval.corpus.expectations import (
     match_negotiation_messages,
     negotiation_message_expectation,
     slot_error_evidence,
 )
-from eval.osp.followup import (
+from eval.corpus.followup import (
     followup_allowed,
     followup_case,
     followup_input,
@@ -51,9 +51,9 @@ from eval.osp.followup import (
     is_blocked_case,
     original_dispatch_case,
 )
-from eval.osp.intent_judge import STATUS_PASS, judge_intent
-from eval.osp.principles import NegotiationPrinciples, load_principles
-from eval.osp.runner import (
+from eval.corpus.intent_judge import STATUS_PASS, judge_intent
+from eval.corpus.principles import NegotiationPrinciples, load_principles
+from eval.corpus.runner import (
     STAGE_ERROR,
     STAGE_FAILED,
     STAGE_PASSED,
@@ -63,7 +63,7 @@ from eval.osp.runner import (
     case_name,
     run_case,
 )
-from eval.osp.runner import (
+from eval.corpus.runner import (
     STAGE_ORDER as SDK_STAGE_ORDER,
 )
 from langfuse_export.config import Config as LangfuseConfig
@@ -163,11 +163,11 @@ MAX_ROUNDS: Final[int] = 8
 
 
 #: Persisted batch schema; v1-v4 batches are still readable and load with the live defaults.
-SCHEMA: Final[str] = "osp-tester/v5"
-SCHEMA_V1: Final[str] = "osp-tester/v1"
-SCHEMA_V2: Final[str] = "osp-tester/v2"
-SCHEMA_V3: Final[str] = "osp-tester/v3"
-SCHEMA_V4: Final[str] = "osp-tester/v4"
+SCHEMA: Final[str] = "tester-report/v5"
+SCHEMA_V1: Final[str] = "tester-report/v1"
+SCHEMA_V2: Final[str] = "tester-report/v2"
+SCHEMA_V3: Final[str] = "tester-report/v3"
+SCHEMA_V4: Final[str] = "tester-report/v4"
 _SCHEMAS: Final[frozenset[str]] = frozenset({SCHEMA, SCHEMA_V4, SCHEMA_V3, SCHEMA_V2, SCHEMA_V1})
 
 #: Task states that end the item in red.
@@ -217,7 +217,7 @@ BASELINE_REGION: Final[str] = "A2ATestRegion"
 #: complete Create the vendor accepts without a pre-task negotiation, so baselines reuse it instead
 #: of inventing a per-site plan. The plan is written in prose rather than an explicit
 #: ``{HH:MM-HH:MM,NMbps}`` list. Every Modify case ships its own
-#: ``baseline.request`` (see eval/osp/README.md 3.5); this plan is the fallback.
+#: ``baseline.request`` (see eval/corpus/README.md 3.5); this plan is the fallback.
 BASELINE_SCHEDULE: Final[str] = (
     "guarantee 2Mbps from 00:00 to 07:00, 10Mbps from 07:00 to 18:00 "
     "and 20Mbps from 18:00 to 24:00"
@@ -314,7 +314,7 @@ class CaseItem:
     #: OTel/Langfuse trace id used to fetch this run's observations (``run.langfuse["traceId"]``),
     #: distinct from the vendor-facing :attr:`trace_id` in the first report column.
     langfuse_trace_id: str = ""
-    #: OSP 11-key structured intent extracted by the tester's SDK ``intent`` stage.
+    #: Corpus 11-key structured intent extracted by the tester's SDK ``intent`` stage.
     intent: dict[str, object] | None = None
     #: Structured Task payload the downstream returned with ``TASK_STATE_SUBMITTED``: the
     #: downstream's own reading of the Task-T, and the oracle the arbitration sheet compares with.
@@ -1321,7 +1321,7 @@ class EvalBatchManager:
         #: Whether the original request was not intercepted, so the replacement must not run.
         interception_missed = False
         if item.protocol == PROTOCOL_A2A:
-            # OSP defines no SDK stages for pure A2A; only the runtime chain applies. The
+            # The corpus defines no SDK stages for pure A2A; only the runtime chain applies. The
             # blocked_followup replacement belongs to the A2A-T pre-send gate: a pure request is
             # free text with no Task-T to intercept, and the case's A2A dialogue expects the
             # vendor's own overlap question before the client answers.
@@ -1479,7 +1479,7 @@ class EvalBatchManager:
                 elif result.status == STAGE_FAILED:
                     # A Task-T difference is a warning for the reviewer, not a failed case: the
                     # case verdict follows the downstream's own reading of the Task-T, not our
-                    # rendering of it. ``eval/osp`` keeps its own failure semantics because
+                    # rendering of it. ``eval/corpus`` keeps its own failure semantics because
                     # Task-T accuracy is what that report measures.
                     result.status = STAGE_WARNING
                     result.message = messages.get("task_t_mismatch")
@@ -3825,7 +3825,7 @@ def _baseline_request(case: Mapping[str, Any] | None = None) -> str:
 
     Every Modify case ships a ``baseline.request``: the manual-acceptance Create Task-T for
     ``A2ATestRegion`` (three day segments, no outage), which the vendor accepts without opening a
-    negotiation (see eval/osp/README.md 3.5). This function returns it. A case without one falls
+    negotiation (see eval/corpus/README.md 3.5). This function returns it. A case without one falls
     back to the shared fixture below, which keeps the previous behaviour for hand-written rows.
 
     The demo's ``Region A`` placeholder is not a served region: the real NMS answers it with an
@@ -4263,11 +4263,11 @@ def _correction_detail(run: RunState) -> dict[str, object] | None:
 
 
 def _normalize_validation_verdict(value: str) -> str:
-    """Map the run's TaskValidation verdict to the OSP vocabulary a case expects.
+    """Map the run's TaskValidation verdict to the corpus vocabulary a case expects.
 
     The client flow reports ``passed`` for a clean validation and ``negotiable`` when the content
     is repairable by a negotiation (the request is still sent). The cases and the SDK runner call
-    both ``pass``: the OSP column asks whether the Task-T is intercepted, not how the SDK spelled
+    both ``pass``: the acceptance column asks whether the Task-T is intercepted, not how the SDK spelled
     the verdict.
     """
     if value in {"passed", "negotiable", "pass"}:

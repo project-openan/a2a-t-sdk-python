@@ -68,7 +68,7 @@ def _snapshot() -> dict[str, Any]:
         "taskId": "task-1",
     }
     return {
-        "schema": "osp-tester/v3",
+        "schema": "tester-report/v3",
         "batchId": "batch-1",
         "status": "finished",
         "transport": "sse",

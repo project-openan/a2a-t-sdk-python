@@ -44,9 +44,9 @@ from demo.web.tester.service import (
     _Batch,
     _pairs,
 )
-from eval.osp.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog
-from eval.osp.followup import followup_input, is_blocked_case
-from eval.osp.runner import load_cases
+from eval.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog
+from eval.corpus.followup import followup_input, is_blocked_case
+from eval.corpus.runner import load_cases
 from langfuse_export.config import Config
 from protocol.client_flow import ClientFlowResult
 from protocol.client_runtime import MODE_AUTO
@@ -1132,7 +1132,7 @@ def test_a_persisted_batch_without_a_stage_loads_as_accepted(tmp_path: Path) -> 
     history = tmp_path / "tester"
     history.mkdir(parents=True)
     document = {
-        "schema": "osp-tester/v4",
+        "schema": "tester-report/v4",
         "batchId": "no-stage-batch",
         "caseIds": [1],
         "protocols": [PROTOCOL_A2A_T],
@@ -2577,7 +2577,7 @@ def test_an_old_v2_batch_loads_with_empty_export_fields(tmp_path: Path) -> None:
     history = tmp_path / "tester"
     history.mkdir(parents=True)
     document = {
-        "schema": "osp-tester/v2",
+        "schema": "tester-report/v2",
         "batchId": "old-batch",
         "caseIds": [1],
         "protocols": [PROTOCOL_A2A_T],
@@ -2625,7 +2625,7 @@ def test_an_old_batch_without_a_language_loads_as_chinese(tmp_path: Path) -> Non
     history = tmp_path / "tester"
     history.mkdir(parents=True)
     document = {
-        "schema": "osp-tester/v2",
+        "schema": "tester-report/v2",
         "batchId": "old-language-batch",
         "caseIds": [1],
         "protocols": [PROTOCOL_A2A_T],
@@ -4424,7 +4424,7 @@ def test_an_old_v3_batch_loads_as_a_single_round(tmp_path: Path) -> None:
     batch_id = str(created["batchId"])
     path = tmp_path / "tester" / f"{batch_id}.json"
     document = json.loads(path.read_text(encoding="utf-8"))
-    document["schema"] = "osp-tester/v3"
+    document["schema"] = "tester-report/v3"
     for key in ("rounds", "currentRound", "roundSummaries", "crossRound"):
         document.pop(key, None)
     for item in document["items"]:

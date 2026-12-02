@@ -1,6 +1,6 @@
 """HTTP routes of the redesigned tester console.
 
-The console is now catalog-driven: it lists the OSP YAML cases, starts one batch item per
+The console is now catalog-driven: it lists the YAML cases, starts one batch item per
 ``(case, protocol)`` and runs the requested stage chain. Excel is an export format only.
 """
 
@@ -15,7 +15,7 @@ from concurrent.futures import TimeoutError as FuturesTimeoutError
 from pathlib import Path
 from typing import Any, Final
 
-from eval.osp.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog, CatalogReloadError
+from eval.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog, CatalogReloadError
 from langfuse_export.config import Config as LangfuseConfig
 from protocol.client_service import RunManager
 from shared.run_constants import LANGUAGE_ZH
@@ -352,7 +352,7 @@ def build_tester_routes(
         return Response(
             json.dumps(snapshot, ensure_ascii=False, indent=2),
             media_type="application/json",
-            headers={"Content-Disposition": f'attachment; filename="osp-tester-{batch_id}.json"'},
+            headers={"Content-Disposition": f'attachment; filename="tester-report-{batch_id}.json"'},
         )
 
     async def export_xlsx(request: Request) -> Response:
@@ -392,7 +392,7 @@ def build_tester_routes(
         return Response(
             content,
             media_type=XLSX_MEDIA_TYPE,
-            headers={"Content-Disposition": f'attachment; filename="osp-tester-{batch_id}.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="tester-report-{batch_id}.xlsx"'},
         )
 
     routes = [

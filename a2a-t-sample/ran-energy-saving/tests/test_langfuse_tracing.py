@@ -557,7 +557,7 @@ def test_full_span_level_keeps_every_observation(offline_config: SampleConfig) -
     assert "phase · execution" in names
 
 
-def test_phase_span_level_keeps_only_the_osp_carriers(offline_config: SampleConfig) -> None:
+def test_phase_span_level_keeps_only_the_corpus_carriers(offline_config: SampleConfig) -> None:
     names = _exported_names(offline_config, "phase")
 
     assert "Pure A2A message sent" in names
@@ -650,7 +650,7 @@ def test_minimal_span_level_keeps_only_llm_tool_and_result(offline_config: Sampl
     assert "COMPLETED" not in names
 
 
-def test_trace_metadata_carries_the_osp_case_and_the_round_count(
+def test_trace_metadata_carries_the_corpus_case_and_the_round_count(
     offline_config: SampleConfig,
 ) -> None:
     runtime = _Runtime()

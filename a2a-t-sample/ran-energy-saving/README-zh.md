@@ -53,7 +53,7 @@ Web UI 保留 approval 1（`--mode confirm`）。执行审批属于厂商网管�
 
 ## 3. 测试台
 
-`/tester` 使用 OSP 用例集（`eval/osp/cases`）对配置的端点执行验收，并导出 xlsx 报告，包含
+`/tester` 使用用例集（`eval/corpus/cases`）对配置的端点执行验收，并导出 xlsx 报告，包含
 Task-T、校验、发送、协商、accepted、working、final 各阶段证据。客户端始终使用 live 决策
 agent；Q/P 列仅作为期望参考，不再回放。
 
@@ -69,7 +69,7 @@ python run_demo.py --nms --ui
 样例只有一种进程级语言：`--language en-US|zh-CN`（也可用 `A2AT_LANGUAGE`），启动器默认
 `en-US`。它决定 SDK 提示词资源、场景数据、presentation、`/tester` 与 `/status` 的语言，修改后
 需要重启。tester 会记录每个批次的创建语言；切换语言后打开旧批次，消息与导出仍使用该批次的
-原语言，界面会给出提示。OSP 用例原文、wire/trace 证据与协议错误文本不做翻译。
+原语言，界面会给出提示。用例原文、wire/trace 证据与协议错误文本不做翻译。
 
 ## 4. 可观测性
 
