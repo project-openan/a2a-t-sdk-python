@@ -44,7 +44,8 @@ assert:
   a2a-t: { task_t: true, negotiation: true }
 ```
 
-- 用例的 Q/P 列是**期望参考**，不是回放脚本；客户端始终使用 live 决策 agent。
+- 用例中记录的协商答复（`expect.protocols.<protocol>.negotiation.rounds`）是**期望参考**，
+  不是回放脚本；客户端始终使用 live 决策 agent。
 - 真机 run 的 accuracy 只比较终态与报告是否存在；演示录制序列不参与评分。
 - 拦截命中时，原始请求按 record-only 记录，不继续下发。
 

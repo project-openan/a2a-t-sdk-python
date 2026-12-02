@@ -21,7 +21,8 @@
   → 采集 wire、trace、阶段结论 → xlsx 报告
 ```
 
-- 客户端决策模式固定为 live；Q/P 列只作为期望参考，不参与回放。
+- 客户端决策模式固定为 live；用例中记录的协商答复
+  （`expect.protocols.<protocol>.negotiation.rounds`）只作为期望参考，不参与回放。
 - 每个阶段按用例的 `expect` 判定；拦截命中会记录原始请求（record-only），不继续下发。
 - 真机验收必须对准真机网管；本地参考服务端只用于进场前演练。
 

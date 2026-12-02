@@ -22,8 +22,9 @@ select cases / protocol → create batch → start one client run per case
   → collect wire, trace, stage verdicts → xlsx report
 ```
 
-- The client decision mode is always `live`; the Q/P columns are expectation reference only and are
-  never replayed.
+- The client decision mode is always `live`; the negotiation replies recorded in each case
+  (`expect.protocols.<protocol>.negotiation.rounds`) are expectation references only and are never
+  replayed.
 - Every stage is judged against the case's `expect`; an interception hit records the original
   request (record-only) and does not dispatch it.
 - Acceptance must target the real NMS; the local reference server is for pre-lab rehearsal only.

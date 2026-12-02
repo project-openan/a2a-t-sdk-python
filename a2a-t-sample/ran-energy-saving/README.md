@@ -130,8 +130,9 @@ Execution approval belongs to the vendor NMS; the sample has no local approval/M
 
 `/tester` runs the case corpus (`testing/corpus/cases`) against the configured endpoint and exports
 an xlsx report with per-stage evidence: Task-T, validation, send, negotiation, accepted, working,
-final. The client always uses the live decision agent; Q/P columns are kept as expectation
-reference data and are not replayed.
+final. The client always uses the live decision agent; the negotiation replies recorded in each
+case (`expect.protocols.<protocol>.negotiation.rounds`) are expectation references only and are
+never replayed.
 
 ```bash
 # Start the UI first, then open /tester.
