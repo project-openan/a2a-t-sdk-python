@@ -1,8 +1,8 @@
 /** Presentation page controller.
  *
- * The page is a stage plus an evidence column. Every stage action is driven by the same SSE
- * frames as the Run Explorer; the player only changes their pacing. Two frames can stop the show
- * for a human: a negotiation decision and a change approval.
+ * The page is a stage plus an evidence column. Every stage action is driven by SSE frames; the
+ * player only changes their pacing. Two frames can stop the show for a human: a negotiation
+ * decision and a change approval.
  */
 
 import {
