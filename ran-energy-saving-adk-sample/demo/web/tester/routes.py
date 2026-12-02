@@ -77,8 +77,6 @@ def build_tester_routes(
     prompt_client: Any | None = None,
     env_path: Path | None = None,
     scenarios_by_protocol: Mapping[str, Sequence[str]] | None = None,
-    judge: Any | None = None,
-    judge_model_label: str = "",
     pure_hop: str = "",
     trace_config: LangfuseConfig | None = None,
 ) -> tuple[list[Route], EvalBatchManager]:
@@ -104,8 +102,6 @@ def build_tester_routes(
         metrics_grace_seconds=metrics_grace_seconds,
         prompt_client=prompt_client,
         env_path=env_path,
-        judge=judge,
-        judge_model_label=judge_model_label,
         pure_hop=pure_hop,
         trace_config=trace_config,
     )

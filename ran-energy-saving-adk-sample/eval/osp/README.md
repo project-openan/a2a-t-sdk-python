@@ -15,7 +15,7 @@
 | `conditions.py` | 客户端条件 |
 | `principles.py` / `negotiation-principles.yaml` | 冻结的通用协商原则 |
 | `runner.py` | SDK 阶段驱动 |
-| `intent_judge.py` / `client_quality.py` | 独立的意图/决策质量判定 |
+| `intent_judge.py` / `client_quality.py` | 确定性的意图/决策质量检查；语义项标记 unjudged |
 | `followup.py` | 拦截后补充信息请求 |
 
 `cases/*.yaml` 直接手工维护：没有生成器、没有 `--check`，改完跑
