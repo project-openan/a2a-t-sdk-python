@@ -1,7 +1,7 @@
 # Tester architecture (delivery profile)
 
-**In one sentence**: the system under test is the vendor NMS that is about to go live; the client
-agent drives it as a real client; the tester only supplies inputs, collects evidence and judges.
+**In one sentence**: the system under test is the vendor NMS that is about to go live; the OSS
+Agent drives it as a real client; the tester only supplies inputs, collects evidence and judges.
 The primary verdict is NMS acceptance; client decision quality gets a separate sheet.
 
 ## 1. Roles
@@ -9,7 +9,7 @@ The primary verdict is NMS acceptance; client decision quality gets a separate s
 | Party | Composition | Note |
 |---|---|---|
 | Tester `/tester` | case catalog, batch execution, stage verdicts, xlsx report | drives and collects evidence only |
-| Client agent | client agent, protocol layer, slot-extraction gate | our product; both drives the SUT and is assessed on decision quality |
+| OSS Agent | protocol runtime, decision model, slot-extraction gate | our product; both drives the SUT and is assessed on decision quality |
 | Real NMS | vendor implementation | system under test |
 
 ## 2. Execution chain
@@ -17,7 +17,7 @@ The primary verdict is NMS acceptance; client decision quality gets a separate s
 ```
 select cases / protocol → create batch → start one client run per case
   → SDK slot extraction / Task-T generation (before send; a slot.* failure blocks)
-  → A2A-T / standard A2A negotiation (answered by the client agent)
+  → A2A-T / standard A2A negotiation (answered by the decision model)
   → accepted / working / final observation
   → collect wire, trace, stage verdicts → xlsx report
 ```

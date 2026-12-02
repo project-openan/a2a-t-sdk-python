@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from demo.pure_concession import plan_pure_answer
-from protocol.client_policy import ClientPolicy
+from ossagent.decision.policy import ClientPolicy
 from shared.models import NegotiationProposeView
 
 

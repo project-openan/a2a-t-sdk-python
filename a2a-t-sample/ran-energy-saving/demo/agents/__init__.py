@@ -1,1 +1,1 @@
-"""ADK agents of the RAN energy-saving ADK sample."""
+"""Server-side agent used by the reference NMS."""

@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
-from demo.agents.client_agent.agent import build_client_agent
 from demo.scenario import SCENARIO_INFORMATION, get_scenario
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
-from protocol.decision_provider import (
+from ossagent.decision.decision_model import build_decision_model
+from ossagent.decision.provider import (
     CLIENT_APP_NAME,
     CLIENT_USER_ID,
     AdkDecisionProvider,
@@ -30,7 +30,7 @@ from protocol.decision_provider import (
 from shared.models import NegotiationDecision, NegotiationProposeView
 
 from tests.support.adk_fake_model import (
-    CLIENT_AGENT_NAME,
+    DECISION_MODEL_NAME,
     PROGRESS_FUNCTION_RESPONSES,
     PROGRESS_MODEL_TURNS,
     FakeLlm,
@@ -67,7 +67,7 @@ def _view(kind: str = "information", *, content: str = "Please provide the regio
 
 def test_all_providers_satisfy_the_protocol() -> None:
     providers = (
-        AdkDecisionProvider(agent_factory=build_client_agent, model=build_fake_model()),
+        AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model()),
         ScriptedDecisionProvider([NegotiationDecision(action="accept", rationale="ok")]),
         ManualDecisionProvider(timeout_seconds=0.1),
         ConfirmingDecisionProvider(ScriptedDecisionProvider([NegotiationDecision(action="accept", rationale="ok")])),
@@ -187,7 +187,7 @@ def test_build_decision_prompt_without_a_basis_has_no_basis_section() -> None:
 
 def test_build_decision_prompt_carries_the_client_policy() -> None:
     """The static acceptance policy belongs in the prompt, not in a tool the model can loop on."""
-    from protocol.client_policy import ClientPolicy
+    from ossagent.decision.policy import ClientPolicy
 
     prompt = build_decision_prompt(
         _view(), _session(1), policy=ClientPolicy(min_throughput_mbps=2)
@@ -210,7 +210,7 @@ async def test_set_decision_basis_is_task_local_on_a_shared_provider() -> None:
     """Concurrent inbound requests share one provider."""
     from shared.models import DecisionBasis
 
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=build_fake_model())
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
     seen: dict[str, str | None] = {}
 
     async def run_a() -> None:
@@ -229,9 +229,9 @@ async def test_set_decision_basis_is_task_local_on_a_shared_provider() -> None:
     assert seen == {"a": "conditions-a", "b": "conditions-b"}
 
 
-def test_the_client_agent_has_no_tools() -> None:
+def test_the_decision_model_has_no_tools() -> None:
     """The basis and the policy are in the prompt; a tool call can only cost a model turn."""
-    agent = build_client_agent(model=build_fake_model())
+    agent = build_decision_model(model=build_fake_model())
 
     assert list(agent.tools) == []
 
@@ -473,7 +473,7 @@ async def test_cancelling_respond_releases_the_child_tasks() -> None:
 
 
 async def test_adk_provider_returns_the_fake_model_decision() -> None:
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=build_fake_model())
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
 
     decision = await provider.respond(_view(), _session())
 
@@ -484,8 +484,8 @@ async def test_adk_provider_returns_the_fake_model_decision() -> None:
 
 async def test_a_turn_stops_after_the_tool_call_budget() -> None:
     """A looping model is cut off and asked once more for the decision itself."""
-    from demo.agents.client_agent.agent import REQUEST_INSTRUCTION
     from google.adk.agents import LlmAgent
+    from ossagent.decision.decision_model import DECISION_INSTRUCTION
 
     async def test_probe(value: str) -> dict[str, object]:
         """Return a fixed answer; this test only exercises the tool-call budget."""
@@ -496,7 +496,7 @@ async def test_a_turn_stops_after_the_tool_call_budget() -> None:
     model = build_fake_model(
         (
             FakeScript(
-                marker=CLIENT_AGENT_NAME,
+                marker=DECISION_MODEL_NAME,
                 turns=(FakeTurn(tool_calls=(call,)), FakeTurn(tool_calls=(call,))),
                 default_text=json.dumps({"action": "accept", "rationale": "ok"}),
                 progress=PROGRESS_FUNCTION_RESPONSES,
@@ -504,9 +504,9 @@ async def test_a_turn_stops_after_the_tool_call_budget() -> None:
         )
     )
     agent = LlmAgent(
-        name=CLIENT_AGENT_NAME,
+        name=DECISION_MODEL_NAME,
         model=model,
-        instruction=REQUEST_INSTRUCTION,
+        instruction=DECISION_INSTRUCTION,
         tools=[test_probe],
         output_schema=NegotiationDecision,
     )
@@ -536,7 +536,7 @@ async def test_an_inconsistent_decision_is_retried_once() -> None:
         }
     )
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=_scripted_model(inconsistent, consistent),
     )
 
@@ -556,7 +556,7 @@ async def test_an_inconsistent_decision_that_stays_inconsistent_fails() -> None:
         }
     )
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=_scripted_model(inconsistent, inconsistent),
     )
 
@@ -569,7 +569,7 @@ def _scripted_model(*texts: str) -> FakeLlm:
     return build_fake_model(
         (
             FakeScript(
-                marker=CLIENT_AGENT_NAME,
+                marker=DECISION_MODEL_NAME,
                 turns=tuple(FakeTurn(text=text) for text in texts),
                 progress=PROGRESS_MODEL_TURNS,
             ),
@@ -602,7 +602,7 @@ async def test_adk_provider_structures_a_manual_information_answer() -> None:
             "filled_params": {"guaranteedThroughputTarget": "{00:00~22:00,10Mbps}"},
         }
     )
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=_scripted_model(payload))
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=_scripted_model(payload))
 
     decision = await provider.structure_answer(
         _view(content="Please provide the following missing items: Rate."),
@@ -617,7 +617,7 @@ async def test_adk_provider_structures_a_manual_information_answer() -> None:
 
 async def test_adk_provider_rejects_an_information_accept_without_values() -> None:
     payload = json.dumps({"action": "accept", "rationale": "ok"})
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=_scripted_model(payload))
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=_scripted_model(payload))
 
     decision = await provider.structure_answer(_view(), _session(), "Yes.")
 
@@ -627,7 +627,7 @@ async def test_adk_provider_rejects_an_information_accept_without_values() -> No
 async def test_adk_provider_accepts_a_confirmation_answer_without_values() -> None:
     """A "please confirm" question is answered by the agreement, which carries no Task-T value."""
     payload = json.dumps({"action": "accept", "rationale": "Confirmed."})
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=_scripted_model(payload))
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=_scripted_model(payload))
 
     decision = await provider.structure_answer(
         _view(content="Not feasible, please confirm"),
@@ -648,7 +648,7 @@ async def test_adk_provider_structures_a_target_counter_plan() -> None:
             "counter_params": {"cellId": "cell-001", "window": "00:00~06:00", "targetRate": "2Mbps"},
         }
     )
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=_scripted_model(payload))
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=_scripted_model(payload))
 
     decision = await provider.structure_answer(
         _view("target", content="The target overlaps the outage."),
@@ -669,7 +669,7 @@ async def test_adk_provider_extracts_a_decision_from_prose_and_fences() -> None:
     """A live model may wrap the JSON in a sentence or a fence; the parser still finds it."""
     payload = json.dumps({"action": "reject", "rationale": "The SLA cannot be met."})
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=_scripted_model(f"Here is my decision:\n```json\n{payload}\n```\nDone."),
     )
 
@@ -683,7 +683,7 @@ async def test_adk_provider_retries_once_when_the_model_returns_only_prose() -> 
     """One corrective turn recovers a model that ignored the output schema."""
     payload = json.dumps({"action": "counter", "rationale": "Use a non-overlapping target."})
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=_scripted_model(
             "I need to check the policy before I answer.",
             payload,
@@ -707,7 +707,7 @@ async def test_adk_provider_unwraps_a_single_value_confirmed_intent_object() -> 
             "confirmed_intent": {"guaranteedThroughputTarget": target},
         }
     )
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=_scripted_model(payload))
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=_scripted_model(payload))
 
     decision = await provider.respond(_view("target"), _session())
 
@@ -726,7 +726,7 @@ async def test_adk_provider_rejects_a_confirmed_intent_object_that_conflicts_wit
         }
     )
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=_scripted_model(payload, payload),
     )
 
@@ -741,7 +741,7 @@ async def test_adk_provider_rejects_a_confirmed_intent_object_that_conflicts_wit
 
 async def test_adk_provider_uses_the_configured_fallback_when_the_model_returns_no_decision() -> None:
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=build_fake_model(),
         fallback_decision=_FALLBACK,
     )
@@ -754,7 +754,7 @@ async def test_adk_provider_uses_the_configured_fallback_when_the_model_returns_
 
 
 def test_adk_provider_raises_without_a_fallback_on_unparseable_output() -> None:
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=build_fake_model())
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
 
     with pytest.raises(DecisionProviderError):
         provider._fallback_or_raise("no decision")
@@ -764,7 +764,7 @@ async def test_adk_provider_persists_a_decision_session(tmp_path: Path) -> None:
     """The decision session is durable: it survives the provider and is kept as audit data."""
     db_path = tmp_path / "client.sqlite3"
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=build_fake_model(),
         session_db_path=str(db_path),
     )
@@ -783,7 +783,7 @@ async def test_adk_provider_reuses_one_persisted_session_across_rounds(tmp_path:
     """A durable store already holds the session on the next round; it must load, not re-create."""
     payload = json.dumps({"action": "accept", "rationale": "The plan is feasible."})
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=_scripted_model(payload, payload),
         session_db_path=str(tmp_path / "client.sqlite3"),
     )
@@ -801,7 +801,7 @@ async def test_adk_provider_falls_back_to_memory_when_the_database_cannot_be_ope
     blocker = tmp_path / "not-a-directory"
     blocker.write_text("occupied", encoding="utf-8")
     provider = AdkDecisionProvider(
-        agent_factory=build_client_agent,
+        agent_factory=build_decision_model,
         model=build_fake_model(),
         session_db_path=str(blocker / "client.sqlite3"),
     )
@@ -832,7 +832,7 @@ async def test_sweep_deletes_only_sessions_past_the_retention_window(tmp_path: P
 
 async def test_user_request_is_task_local_on_a_shared_provider() -> None:
     """Concurrent inbound requests share one provider."""
-    provider = AdkDecisionProvider(agent_factory=build_client_agent, model=build_fake_model())
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
     seen: dict[str, str | None] = {}
 
     async def run_a() -> None:

@@ -1,6 +1,6 @@
 """Structured models exchanged between the sample's ADK agents and protocol layers.
 
-``NegotiationDecision`` is the client agent's ``output_schema``: the LLM only states an intent and
+``NegotiationDecision`` is the decision model's ``output_schema``: the LLM only states an intent and
 its rationale, while the deterministic client flow turns that intent into protocol content. The
 ``NegotiationProposeView`` is the read-only projection of an inbound server ``Propose`` handed to a
 decision provider, so providers never parse raw A2A-T metadata themselves.
@@ -13,7 +13,7 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, Field
 
-#: Decision intents the client agent may return.
+#: Decision intents the decision model may return.
 NegotiationAction = Literal["accept", "reject", "abort", "counter"]
 
 

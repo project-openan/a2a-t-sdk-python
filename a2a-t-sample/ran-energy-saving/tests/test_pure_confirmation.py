@@ -7,8 +7,8 @@ from collections.abc import Mapping
 
 from demo.pure_confirmation import NO_ADJUSTMENT_TEXT, PureConfirmationAnswer
 from demo.pure_policy import render_pure_answer
+from ossagent.decision.provider import DecisionTimeoutError
 from protocol.client_runtime import MODE_CONFIRM, MODE_MANUAL
-from protocol.decision_provider import DecisionTimeoutError
 from shared.models import NegotiationDecision
 
 

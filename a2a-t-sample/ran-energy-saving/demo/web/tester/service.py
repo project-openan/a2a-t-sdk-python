@@ -5,7 +5,7 @@ A batch is a list of ``(case, protocol)`` items. Each item runs the SDK-owned st
 (``send`` / ``negotiate`` / ``final``) through the shared :class:`RunManager`. The case YAML is the
 source of truth; the Excel workbook is no longer an input.
 
-One live client agent, with the same frozen principles and case conditions, authors every
+One live decision model, with the same frozen principles and case conditions, authors every
 negotiation answer on both protocols; the Q and P columns become reference text (P is exported)
 and the server dialogue stays the oracle.
 
@@ -1530,7 +1530,7 @@ class EvalBatchManager:
         transport = defaults.get("transport", "sse")
         discovery = defaults.get("discovery", "direct")
         negotiation_expected = _negotiation_expected(case, item.protocol)
-        # The Q/P column is only an expectation; the client agent authors every reply.
+        # The Q/P column is only an expectation; the decision model authors every reply.
         agent_negotiation = negotiation_expected
         # A blocked A2A-T request never reaches the NMS, so it has nothing to continue; without a
         # follow-up, seeding would only create a Task that the case then refuses to modify.
@@ -1544,7 +1544,7 @@ class EvalBatchManager:
             # came from, so the tester pairs every Modify row with one explicit baseline Create
             # (see ``_baseline_request``) and continues the Task it produced. A2A-T and a direct
             # standard-A2A hop both continue the vendor Task; only the local hop continues the
-            # client agent's outer Task, which is the Task id that hop owns.
+            # OSS Agent's outer Task, which is the Task id that hop owns.
             baseline = await self._seed_baseline(batch, index, item, runtime_protocol, case)
             if baseline is None:
                 if item.cancel_requested:
@@ -1967,7 +1967,7 @@ class EvalBatchManager:
         """Poll until the baseline Task reaches the state a Modify can continue from.
 
         A2A-T and a direct standard-A2A hop continue the vendor Task, which the vendor reports as
-        ``SUBMITTED`` on acceptance. The local hop continues the client agent's outer Task, which must
+        ``SUBMITTED`` on acceptance. The local hop continues the OSS Agent's outer Task, which must
         be ``WORKING``: ``COMPLETED`` is terminal (the A2A layer rejects the continuation) and
         ``INPUT_REQUIRED`` would route the Modify text as an answer to the pending question.
 
@@ -3864,7 +3864,7 @@ def _baseline_accepted_states(protocol: str, discovery: str = "") -> frozenset[s
     ``COMPLETED`` is excluded on purpose even though it is an acceptance signal for a Create:
     the A2A layer rejects a message addressed to a terminal Task. A direct hop sees the vendor
     Task itself, so the vendor's ``SUBMITTED`` already means "accepted and continuable"; the
-    local hop sees the client agent's outer Task, which is ``WORKING`` from the first acknowledgement.
+    local hop sees the OSS Agent's outer Task, which is ``WORKING`` from the first acknowledgement.
     """
     if protocol == RUNTIME_A2A_T or discovery == DISCOVERY_NMS:
         return frozenset({TASK_STATE_SUBMITTED, TASK_STATE_WORKING})
@@ -3919,7 +3919,7 @@ def _baseline_continuable(
 ) -> bool:
     """Return whether one baseline run has a Task a Modify can really continue.
 
-    On the local hop the outer Task reports ``WORKING`` as soon as the client agent acknowledges
+    On the local hop the outer Task reports ``WORKING`` as soon as the OSS Agent acknowledges
     it, before the downstream Create is sent. A downstream failure (the field's HTTP 500
     ``Running task limit reached``) then leaves a non-existent Task behind. The outer↔inner
     binding is the evidence that the downstream actually accepted the Create.

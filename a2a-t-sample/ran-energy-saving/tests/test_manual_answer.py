@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from protocol.manual_answer import (
+from ossagent.decision.manual_answer import (
     missing_item_labels,
     requires_operator_decision,
     ungrounded_answer_fields,

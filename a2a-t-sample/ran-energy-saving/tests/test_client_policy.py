@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from protocol.client_policy import (
+from ossagent.decision.policy import (
     ClientPolicy,
     PolicyOutcome,
     agreed_target_value,
