@@ -59,6 +59,17 @@ The product layer is `ossagent/`; everything under `testing/` and `web/` is a de
 surround. Performatives, rounds and Task lifecycles stay in deterministic runtime code; the
 decision model only authors decisions.
 
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [`docs/TECHNICAL.md`](docs/TECHNICAL.md) | process topology, protocol paths, decision ownership, persistence |
+| [`docs/NMS-INTEGRATION.md`](docs/NMS-INTEGRATION.md) | customer NMS setup, `.env`, interface whitelist, common failures |
+| [`docs/TESTER-ARCHITECTURE.md`](docs/TESTER-ARCHITECTURE.md) | `/tester` batches, corpus and reports |
+| [`docs/TRACE-METRICS.md`](docs/TRACE-METRICS.md) | trace, Langfuse and metrics |
+
+Every document has a `-zh` Chinese pair.
+
 ## 1. Quick start (real NMS)
 
 1. Copy `env.example` to `.env` and fill in:
