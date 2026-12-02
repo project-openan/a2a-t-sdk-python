@@ -11,13 +11,23 @@ It also ships a **local RAN reference server** so the client can be exercised wi
 
 ## Scope
 
-This sample covers **RAN cell-level energy saving only**: Create/Modify, region and site list,
-segmented throughput guarantees, background events, RAT/shutdown frequencies and aggressiveness.
-It deliberately does **not** cover electricity-price data, battery charge/discharge strategy or
-Deployment export; those belong to a separate product.
+This sample covers **RAN energy saving**: Create/Modify, region and site list, segmented
+throughput guarantees, background events, RAT/shutdown frequencies and aggressiveness.
 
-It is an SDK acceptance/integration bed, not a customer-deployed product. It ships source and a
-launcher, not an offline package, backup/upgrade or permission model.
+### Scenarios
+
+The scenarios are wireless energy-saving use cases built around creating and modifying
+energy-saving tasks issued in natural language. Two use cases are defined:
+
+- **UC1 — different throughput targets.** Energy-saving zones are categorized by scenario. Each
+  scenario has its own peak and off-peak hours and its own target network throughput, so the
+  energy-saving target differs per zone.
+- **UC2 — service resilience.** Energy transition, infrastructure conditions, climate challenges
+  and geopolitics cause regional power outages. The energy-saving target of the affected zones
+  must be modified to extreme energy saving for the outage period.
+
+This sample is an SDK acceptance/integration bed, not a customer-deployed product. It ships source
+and a launcher, not an offline package, backup/upgrade or permission model.
 
 ```mermaid
 flowchart LR
