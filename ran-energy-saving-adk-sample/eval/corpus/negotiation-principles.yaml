@@ -1,5 +1,5 @@
 # Shared client negotiation principles (test-side asset, frozen per batch).
-# The text is inserted into the client agent's decision prompt as the default basis.
+# The text is inserted into the decision model's decision prompt as the default basis.
 # Case-level `client_conditions` may tighten or relax it; case conditions win.
 schema: negotiation-principles/v1
 version: "2026-11-24.4"

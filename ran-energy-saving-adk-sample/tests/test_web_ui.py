@@ -30,12 +30,12 @@ from integration_helpers import (
     free_tcp_port,
     running_http_app,
 )
+from ossagent.decision.provider import ManualDecisionProvider
 from protocol.client_flow import ClientFlowResult
 from protocol.client_store import (
     ClientRunRecord,
     SqliteClientStore,
 )
-from protocol.decision_provider import ManualDecisionProvider
 from shared.config import DISCOVERY_NMS, PURE_HOP_NMS, TRANSPORT_WEBHOOK, SampleConfig
 from shared.models import NegotiationDecision, NegotiationProposeView
 from shared.run_constants import FINAL_STATE_INTENT_NOT_CONFIRMED, PROTOCOL_A2A_T, PROTOCOL_PURE

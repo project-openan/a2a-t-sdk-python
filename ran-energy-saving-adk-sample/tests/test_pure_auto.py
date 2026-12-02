@@ -11,7 +11,7 @@ from demo.pure_auto import (
     AutoPureAnswer,
     build_auto_pure_answer,
 )
-from protocol.client_policy import ClientPolicy
+from ossagent.decision.policy import ClientPolicy
 from shared.models import DecisionBasis, NegotiationDecision, NegotiationProposeView
 
 

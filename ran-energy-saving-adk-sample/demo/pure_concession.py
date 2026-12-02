@@ -26,8 +26,8 @@ import re
 from dataclasses import dataclass
 from typing import Final
 
-from protocol.client_policy import ClientPolicy
-from protocol.grounding import server_target_rates
+from ossagent.decision.grounding import server_target_rates
+from ossagent.decision.policy import ClientPolicy
 from shared import energy_rules
 from shared.models import NegotiationProposeView
 

@@ -7,7 +7,7 @@ The flow owns the protocol correctness of the client side:
 * it consumes the response events — the SSE stream or the webhook pushes plus the non-blocking RPC
   reply — through one normalized event shape;
 * whenever the server sends a pre-task ``Propose``, it asks the configured
-  :class:`~protocol.decision_provider.NegotiationDecisionProvider` for a decision and renders the
+  :class:`~ossagent.decision.provider.NegotiationDecisionProvider` for a decision and renders the
   matching protocol message with the SDK ``fromText`` generators;
 * an ``accept`` refills the Task-T prompt with ``fromDataWithSchema`` and, on a target or
   feasibility negotiation, carries the corrected value in its accept content; ``reject`` /
@@ -73,6 +73,14 @@ from a2a_t.negotiation.content import (
     TargetEndingContent,
 )
 from google.protobuf.json_format import ParseDict
+from ossagent.decision.grounding import UngroundedValue, find_ungrounded, grounding_reask_text, normalize
+from ossagent.decision.policy import ClientPolicy, agreed_target_value, apply_automated_decision
+from ossagent.decision.provider import (
+    AdkDecisionProvider,
+    DecisionTimeoutError,
+    NegotiationDecisionProvider,
+    current_decision_basis,
+)
 from shared.config import DEFAULT_HTTP_TIMEOUT_SECONDS, DEFAULT_WEBHOOK_IDLE_TIMEOUT
 from shared.logging_setup import log_context
 from shared.models import (
@@ -117,14 +125,6 @@ from shared.trace import (
 )
 from shared.trace_propagation import current_traceparent
 
-from protocol.client_policy import ClientPolicy, agreed_target_value, apply_automated_decision
-from protocol.decision_provider import (
-    AdkDecisionProvider,
-    DecisionTimeoutError,
-    NegotiationDecisionProvider,
-    current_decision_basis,
-)
-from protocol.grounding import UngroundedValue, find_ungrounded, grounding_reask_text, normalize
 from protocol.messages import (
     END_MESSAGE_TEXT,
     SAMPLE_NEGOTIATION_OPTIONS_METADATA_KEY,
@@ -1021,7 +1021,7 @@ async def run_client_flow(
         return True
 
     while True:
-        # Acceptance-report `AL`: the moment the client agent calls the A2A-T SDK. The span is written after the Task-T
+        # Acceptance-report `AL`: the moment the OSS Agent calls the A2A-T SDK. The span is written after the Task-T
         # exists, so the SDK call's own start/end is carried on it (the inner LLM spans are
         # separate).
         sdk_started = time.perf_counter()
@@ -1944,7 +1944,7 @@ async def _build_accept_request(
             and not decision.filled_params
         ):
             # The deterministic mapping found no field. The SDK's own from-text extraction is the
-            # single fallback; it is not the client agent decision parser.
+            # single fallback; it is not the decision model parser.
             try:
                 with trace_stage("task_t_operator_text"):
                     task_content = await asyncio.to_thread(

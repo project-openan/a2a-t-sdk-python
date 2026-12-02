@@ -27,14 +27,14 @@ from typing import Final
 
 from shared.models import NegotiationDecision, NegotiationProposeView
 
-from protocol.client_policy import ClientPolicy
-from protocol.grounding import (
+from ossagent.decision.grounding import (
     normalize,
     server_contains,
     server_entity_values,
     server_target_rates,
 )
-from protocol.manual_answer import asks_for_confirmation, ungrounded_answer_fields
+from ossagent.decision.manual_answer import asks_for_confirmation, ungrounded_answer_fields
+from ossagent.decision.policy import ClientPolicy
 
 #: One plain rate in a value.
 _RATE: Final[re.Pattern[str]] = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*Mbps", re.IGNORECASE)

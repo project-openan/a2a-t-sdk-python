@@ -63,6 +63,11 @@ from demo.scenario import (
     SCENARIO_INFORMATION_SPEC as _INFORMATION_SPEC_BASE,
 )
 from google.protobuf.json_format import MessageToDict
+from ossagent.decision.policy import ClientPolicy
+from ossagent.decision.provider import (
+    DecisionProviderError,
+    DecisionTimeoutError,
+)
 from protocol.client_flow import (
     DEFAULT_CALL_TIMEOUT_SECONDS,
     FINAL_STATE_INCOMPLETE,
@@ -75,11 +80,6 @@ from protocol.client_flow import (
     _final_state,
     normalize_webhook_payload,
     run_client_flow,
-)
-from protocol.client_policy import ClientPolicy
-from protocol.decision_provider import (
-    DecisionProviderError,
-    DecisionTimeoutError,
 )
 from protocol.messages import (
     END_MESSAGE_TEXT,
@@ -2559,13 +2559,13 @@ async def test_a_model_entity_change_is_dropped_and_the_information_accept_is_re
 
 async def test_a_case_condition_grounds_an_entity_change() -> None:
     """The case's frozen conditions are a legitimate source for an information reply."""
-    from demo.agents.client_agent.agent import build_client_agent
-    from protocol.decision_provider import AdkDecisionProvider
+    from ossagent.decision.decision_model import build_decision_model
+    from ossagent.decision.provider import AdkDecisionProvider
     from shared.models import DecisionBasis
 
     from tests.support.adk_fake_model import build_fake_model
 
-    anchor = AdkDecisionProvider(agent_factory=build_client_agent, model=build_fake_model())
+    anchor = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
     anchor.set_decision_basis(
         DecisionBasis(client_conditions="The only valid region is A2ATestRegion.")
     )

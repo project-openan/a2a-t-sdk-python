@@ -1,12 +1,12 @@
-"""Client-side negotiation decision providers of the RAN energy-saving sample.
+"""Negotiation decision providers of the OSS Agent.
 
 The deterministic client flow never decides a negotiation answer itself: it hands the inbound
 ``Propose`` to a :class:`NegotiationDecisionProvider` and turns the returned
 :class:`~shared.models.NegotiationDecision` into protocol content. Three providers cover the three
 integration modes of the design:
 
-* :class:`AdkDecisionProvider` runs the ``agents.client_agent`` ADK agent (the default, automatic
-  mode);
+* :class:`AdkDecisionProvider` runs the ``ossagent.decision.decision_model`` model call (the
+  default, automatic mode);
 * :class:`ManualDecisionProvider` waits for a decision submitted by the Web UI.
 
 Every provider is asynchronous. The flow calls ``respond`` once per inbound proposal and uses the
@@ -46,8 +46,8 @@ from shared.models import (
 )
 from shared.trace import trace_scope
 
-from protocol.client_policy import MUTABLE_FIELDS, ClientPolicy
-from protocol.manual_answer import asks_for_confirmation, missing_item_labels
+from ossagent.decision.manual_answer import asks_for_confirmation, missing_item_labels
+from ossagent.decision.policy import MUTABLE_FIELDS, ClientPolicy
 
 _LOGGER = logging.getLogger("ran_energy_saving.decision_provider")
 
@@ -72,7 +72,7 @@ def current_decision_basis() -> DecisionBasis | None:
     value = _DECISION_BASIS.get()
     return value if isinstance(value, DecisionBasis) else None
 
-#: ADK application name of the client decision agent.
+#: ADK application name of the decision model.
 CLIENT_APP_NAME = "ran_energy_client"
 
 #: ADK user id used for every client decision session.
@@ -170,7 +170,7 @@ SECONDS_PER_DAY = 24 * 60 * 60
 
 
 def build_session_service(db_path: str | None) -> tuple[BaseSessionService, bool]:
-    """Return the ADK session service of the client decision agent.
+    """Return the ADK session service of the decision model.
 
     A configured database makes decision sessions durable across a restart; an unset path (unit
     tests, an ephemeral run) keeps them in memory, matching the "no client database" behavior of
@@ -484,9 +484,9 @@ def build_manual_answer_prompt(
 
 
 class AdkDecisionProvider:
-    """Decision provider backed by the ``agents.client_agent`` ADK agent.
+    """Decision provider backed by the ``ossagent.decision.decision_model`` model call.
 
-    The provider keeps one ADK session per negotiation session id, so the agent sees the previous
+    The provider keeps one ADK session per negotiation session id, so the model sees the previous
     proposals and decisions of the same negotiation. Sessions live in the client database when one
     is configured and in memory otherwise; a durable session stays as an audit record for the
     configured retention window (see :func:`sweep_stale_sessions`). The structured
@@ -512,8 +512,8 @@ class AdkDecisionProvider:
         """Create one ADK-backed provider.
 
         Args:
-            agent: Pre-built ADK agent; defaults to ``agents.client_agent.agent.build_client_agent``
-                with the configured model.
+            agent: Pre-built ADK model object; defaults to
+                ``ossagent.decision.decision_model.build_decision_model`` with the configured model.
             model: Model override used when ``agent`` is not supplied (the fake model in tests).
             app_name: ADK application name.
             user_id: ADK user id of every decision session.
@@ -526,8 +526,8 @@ class AdkDecisionProvider:
             session_db_path: Absolute SQLite path of the client database holding the decision
                 sessions; ``None`` keeps them in memory. An unopenable path degrades to memory
                 with a logged warning (see :func:`build_session_service`).
-            agent_factory: builder of the decision agent from the configured model, supplied by
-                the composition root (the sample's client agent lives with the demo assets).
+            agent_factory: builder of the decision model from the configured model, supplied by
+                the composition root.
             policy: Static client acceptance policy stated in every decision prompt.
             max_tool_calls: Tool responses one decision turn may consume before the provider asks
                 the model for its answer instead of another call.
@@ -538,8 +538,8 @@ class AdkDecisionProvider:
         if agent is None:
             if agent_factory is None:
                 raise ValueError(
-                    "AdkDecisionProvider needs an agent or an agent_factory; the sample client "
-                    "agent is part of the demo package."
+                    "AdkDecisionProvider needs an agent or an agent_factory; the OSS Agent "
+                    "decision model is part of ossagent.decision."
                 )
             agent = agent_factory(build_traced_adk_model(model=model))
         # The trace plugin is attached through the ``App`` (the ``plugins=`` runner argument is

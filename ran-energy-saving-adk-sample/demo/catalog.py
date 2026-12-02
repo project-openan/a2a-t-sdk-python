@@ -10,11 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
+from ossagent.understanding.processor import apply_region_profile_text
 from protocol.run_spec import ExpectedStep, RunSpec
 from shared.config import DISCOVERY_NMS, SampleConfig
 from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 
-from demo.intent import apply_region_profile_text
 from demo.scenario import (
     SCENARIO_ABORT,
     SCENARIO_REJECT,

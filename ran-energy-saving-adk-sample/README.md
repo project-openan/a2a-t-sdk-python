@@ -49,8 +49,8 @@ python run_demo.py --stop --reclaim-port  # also reclaim this instance's orphane
    rewrites the request or guesses slots.
 3. Runs the SDK slot extraction; a `slot.*` failure blocks before a Task-T exists, and a
    generated Task-T is recorded as local passing evidence (no second validation call).
-4. Negotiates with the NMS: information / target / feasibility rounds, with the client ADK agent
-   producing every reply and decision.
+4. Negotiates with the NMS: information / target / feasibility rounds, with the OSS Agent
+   decision model producing every reply and decision.
 5. Sends the accepted request, follows the Task to its terminal state (including long tasks),
    and publishes the report.
 

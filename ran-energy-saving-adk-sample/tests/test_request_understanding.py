@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from demo.intent import (
+from ossagent.understanding import BusinessIntent
+from ossagent.understanding.processor import (
     DemoIntentProcessor,
     IntentExtractionError,
     _processed_intent,
     apply_region_profile_text,
 )
-from demo.request_understanding import BusinessIntent
 from protocol.intent import INTENT_SOURCE_MODEL, INTENT_SOURCE_RAW, OperatorRequest, ProcessedIntent
 
 _TEXT = "Start energy saving in Region A with 00:00–17:30 at 10 Mbps."

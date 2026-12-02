@@ -182,7 +182,7 @@ async def _annotate_server_tasks(
 ) -> None:
     """Add the pure-A2A outer Task ids to the picker rows.
 
-    In pure mode a picker row names the client agent's downstream Task. The A2A peer the page may
+    In pure mode a picker row names the OSS Agent's downstream Task. The A2A peer the page may
     continue is the outer Task, and every pure run that observed the downstream already
     recorded both identities in the client store. Joining them here keeps the vendor task id (used
     for the NMS state checks) next to the id the A2A message must carry.
@@ -711,7 +711,7 @@ def create_app(
                     status_code=400,
                 )
             # The picker always reads the vendor NMS from this process, while a pure run's own hop
-            # is the client agent (direct). What matters is that the page can validate the vendor
+            # is the OSS Agent (direct). What matters is that the page can validate the vendor
             # Task; an A2A-T run additionally continues that same Task directly.
             if config.discovery != DISCOVERY_NMS or (protocol == PROTOCOL_A2A_T and discovery != DISCOVERY_NMS):
                 return JSONResponse(

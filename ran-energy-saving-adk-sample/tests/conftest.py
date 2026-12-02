@@ -127,11 +127,11 @@ def stub_live_models(monkeypatch: pytest.MonkeyPatch) -> None:
     import shared.model_factory as model_factory
 
     monkeypatch.setattr(model_factory, "build_traced_adk_model", traced_model)
-    import demo.agents.client_agent.agent as client_agent
-    import demo.intent as intent_module
-    import demo.request_understanding.reader as request_understanding
+    import ossagent.decision.decision_model as decision_model
+    import ossagent.understanding.processor as intent_module
+    import ossagent.understanding.reader as request_understanding
 
-    monkeypatch.setattr(client_agent, "build_adk_model", lambda config=None: build_fake_model())
+    monkeypatch.setattr(decision_model, "build_adk_model", lambda config=None: build_fake_model())
     monkeypatch.setattr(
         request_understanding, "build_adk_model", lambda config=None: build_fake_model()
     )

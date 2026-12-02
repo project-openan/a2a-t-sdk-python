@@ -53,18 +53,18 @@ async def build_demo_runtime(
     pure_reply_source: str = "",
 ) -> Any:
     """Build one client runtime with the demo catalog."""
-    from protocol.client_policy import ClientPolicy
+    from ossagent.decision.decision_model import build_decision_model
+    from ossagent.decision.policy import ClientPolicy
+    from ossagent.understanding.processor import build_demo_intent_processor
 
-    from demo.agents.client_agent.agent import build_client_agent
     from demo.catalog import DemoRunCatalog
-    from demo.intent import build_demo_intent_processor
 
     resolved_config = replace(config, discovery=discovery)
     policy = ClientPolicy.from_config(config)
 
-    def client_agent_factory(model: Any) -> Any:
+    def decision_model_factory(model: Any) -> Any:
         """Build the decision agent; the basis and policy are stated in the prompt."""
-        return build_client_agent(model)
+        return build_decision_model(model)
 
     if protocol == PROTOCOL_PURE:
         from demo.pure_confirmation import PureConfirmationAnswer
@@ -80,7 +80,7 @@ async def build_demo_runtime(
             # Automatic mode has no separate forwarder to draft a recommendation, so the client
             # agent answers the vendor's question itself. A tester run keeps its own case conditions as
             # the acceptance ground; every other run lets the process policy apply.
-            from protocol.decision_provider import AdkDecisionProvider
+            from ossagent.decision.provider import AdkDecisionProvider
             from shared.model_factory import build_traced_adk_model
 
             from demo.pure_auto import build_auto_pure_answer
@@ -92,7 +92,7 @@ async def build_demo_runtime(
                 model=build_traced_adk_model(config),
                 user_request=run_spec.user_request,
                 session_db_path=config.client_db_path,
-                agent_factory=client_agent_factory,
+                agent_factory=decision_model_factory,
                 policy=policy,
             )
             # A value the client cannot ground is asked of the NMS (which owns the inventory) and
@@ -124,7 +124,7 @@ async def build_demo_runtime(
         run_id=run_id,
         env_path=env_path,
         trace_sink=trace_sink,
-        client_agent_factory=client_agent_factory,
+        decision_model_factory=decision_model_factory,
         pure_answer=pure_answer,
         intent_processor_factory=intent_processor_factory,
         prepared_task_t=prepared_task_t,

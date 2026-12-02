@@ -194,7 +194,7 @@ async def test_a_free_text_request_reaches_the_sdk_unrewritten(
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
     monkeypatch.setattr(
-        "demo.intent.build_demo_intent_processor",
+        "ossagent.understanding.processor.build_demo_intent_processor",
         lambda config, run_spec=None: FakeIntentProcessor(),
     )
     captured: list[dict[str, object]] = []
@@ -246,7 +246,7 @@ async def test_a_raw_run_does_not_call_request_understanding(
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
     monkeypatch.setattr(
-        "demo.intent.build_demo_intent_processor",
+        "ossagent.understanding.processor.build_demo_intent_processor",
         lambda config, run_spec=None: FakeIntentProcessor(),
     )
     captured: list[dict[str, object]] = []
@@ -307,7 +307,7 @@ async def test_processed_intent_overlaps_task_t_generation(
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
     monkeypatch.setattr(
-        "demo.intent.build_demo_intent_processor",
+        "ossagent.understanding.processor.build_demo_intent_processor",
         lambda config, run_spec=None: GatedIntentProcessor(),
     )
     captured: dict[str, object] = {}
@@ -749,7 +749,7 @@ def test_importing_the_client_runtime_does_not_build_a_server_model() -> None:
         "import protocol.client_runtime\n"
         "assert 'protocol.server_app' not in sys.modules, 'server assembly imported'\n"
         "assert 'agents.server_agent.agent' not in sys.modules, 'server agent imported'\n"
-        "assert 'agents.client_agent.agent' not in sys.modules, 'client agent imported'\n"
+        "assert 'ossagent.decision.decision_model' not in sys.modules, 'decision model imported'\n"
         "print('client-import-ok')\n"
     )
     env = os.environ.copy()
