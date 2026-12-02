@@ -139,7 +139,7 @@ from protocol.messages import (
     parse_negotiation_context,
     vendor_negotiation_value,
 )
-from protocol.negotiation_policy import (
+from protocol.negotiation_kind import (
     NegotiationKind,
     negotiation_kind_for_negotiation_type,
     negotiation_kind_for_propose_content,

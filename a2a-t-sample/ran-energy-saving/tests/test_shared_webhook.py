@@ -8,13 +8,13 @@ from dataclasses import replace
 
 import httpx
 from integration_helpers import free_tcp_port, offline_direct_config
-from protocol.shared_webhook import (
+from shared.config import SampleConfig
+from shared.webhook import (
     WebhookRouter,
     WebhookSubscription,
     close_shared_webhooks,
     get_shared_webhook,
 )
-from shared.config import SampleConfig
 
 
 def _config() -> SampleConfig:

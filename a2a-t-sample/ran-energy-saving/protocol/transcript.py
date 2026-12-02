@@ -34,7 +34,7 @@ from protocol.messages import (
 from protocol.messages import (
     parse_negotiation_context,
 )
-from protocol.negotiation_policy import negotiation_kind_for_template_uri
+from protocol.negotiation_kind import negotiation_kind_for_template_uri
 
 #: Direction of an inbound event (server to client).
 DIRECTION_SERVER_TO_CLIENT: Final[str] = "server->client"

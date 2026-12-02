@@ -79,6 +79,7 @@ from shared.trace import (
 )
 from shared.trace_propagation import inject_outgoing
 from shared.traced_llm import register_traced_providers
+from shared.webhook import SharedWebhook, WebhookSubscription, get_shared_webhook
 
 from protocol.client_flow import (
     ClientFlowResult,
@@ -111,7 +112,6 @@ from protocol.nms_client import (
 )
 from protocol.pure_client_flow import pure_proposal_view, run_pure_client_flow
 from protocol.run_spec import RunCatalog, RunSpec
-from protocol.shared_webhook import SharedWebhook, WebhookSubscription, get_shared_webhook
 from protocol.wire_log import HttpWireLog
 
 _LOGGER = logging.getLogger("ran_energy_saving.client_runtime")
@@ -902,7 +902,7 @@ class ClientRuntime:
     async def aclose(self) -> None:
         """Close the HTTP clients and remove the temporary SDK env.
 
-        The webhook receiver is process-owned (see :mod:`protocol.shared_webhook`), so a run never
+        The webhook receiver is process-owned (see :mod:`shared.webhook`), so a run never
         stops it; the Web UI application lifespan does.
         """
         if self._closed:

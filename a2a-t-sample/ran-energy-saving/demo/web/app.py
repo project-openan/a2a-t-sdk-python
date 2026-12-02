@@ -445,7 +445,7 @@ def create_app(
             # Bind the process-level callback receiver now. A public URL pins the port, so a
             # collision can only fail; discovering it here reports it at startup instead of after
             # the operator has already approved a run. Later runs reuse this same instance.
-            from protocol.shared_webhook import get_shared_webhook
+            from shared.webhook import get_shared_webhook
 
             shared_webhook = await get_shared_webhook(config)
             _LOGGER.info("webhook receiver ready: push_url=%s", shared_webhook.url)
@@ -459,7 +459,7 @@ def create_app(
             await tester_batches.shutdown()
             await manager.shutdown()
             # The callback receiver is process-owned, not run-owned; release its port on shutdown.
-            from protocol.shared_webhook import close_shared_webhooks
+            from shared.webhook import close_shared_webhooks
 
             await close_shared_webhooks()
             _LOGGER.info("web ui stopped")
