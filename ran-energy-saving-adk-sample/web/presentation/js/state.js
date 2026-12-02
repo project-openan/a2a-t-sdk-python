@@ -1,7 +1,7 @@
 /** Run state of the presentation page.
  *
- * The reducer consumes the same SSE frames as the Run Explorer. It keeps what the stage and the
- * evidence panels need: the negotiation turns, the structured intent, the trace rows, the pending
+ * The reducer consumes the page's SSE frames. It keeps what the stage and the evidence panels
+ * need: the negotiation turns, the structured intent, the trace rows, the pending
  * human decisions and the final report. It is a pure function of the frames so a replay after a
  * reconnect (or a step back) never duplicates a row.
  */

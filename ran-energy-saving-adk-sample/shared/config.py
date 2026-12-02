@@ -102,7 +102,7 @@ DISCOVERY_ENV_KEY = "A2AT_SAMPLE_DISCOVERY"
 TRANSPORT_ENV_KEY = "A2AT_SAMPLE_TRANSPORT"
 INTENT_MODE_ENV_KEY = "A2AT_SAMPLE_INTENT_MODE"
 
-#: Run Explorer detail exported to Langfuse. ``full`` exports every span, ``phase`` keeps the key
+#: Trace detail exported to Langfuse. ``full`` exports every span, ``phase`` keeps the key
 #: protocol/LLM/tool spans plus one representative per phase, and ``minimal`` keeps only LLM/tool
 #: spans and the final result. The Web UI timeline always keeps every span.
 TRACE_SPAN_LEVEL_FULL = "full"

@@ -1,7 +1,7 @@
 """Build the request-origin document recorded on a run or a tester batch.
 
-The UI process serves several entries: the presentation page, the Run Explorer, the tester console
-and the plain HTTP API. Each records where a request came from so an operator can answer "who
+The UI process serves several entries: the presentation page, the tester console and the plain
+HTTP API. Each records where a request came from so an operator can answer "who
 started this" without reading access logs. The document is bounded and never contains credentials;
 a referer's ``token`` query parameter is removed before storage.
 """
