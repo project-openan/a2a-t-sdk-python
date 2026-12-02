@@ -1,8 +1,8 @@
 """Load and validate the shared client negotiation principles.
 
-The principles are one test-side asset shared by every case in a batch. They are frozen per
-batch: the tester resolves a version when the batch is created and records it on every item, so
-an A2A-T and an A2A batch can only be compared when they used the same version.
+The principles are the OSS Agent's decision basis: presentation confirm mode uses them for its
+agent recommendation, and the tester freezes a version per batch and records it on every item,
+so an A2A-T and an A2A batch can only be compared when they used the same version.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import yaml
 SCHEMA = "negotiation-principles/v1"
 
 #: The committed asset, next to this module.
-DEFAULT_PATH = Path(__file__).with_name("negotiation-principles.yaml")
+DEFAULT_PATH = Path(__file__).with_name("principles.yaml")
 
 
 @dataclass(frozen=True)

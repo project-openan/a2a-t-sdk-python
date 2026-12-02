@@ -123,15 +123,16 @@ flowchart TB
 - SDK slot 抽取是 Task-T 的唯一生产者；`slot.*` 失败会在 Task-T 存在之前终止 run。
 - `RunManager` 负责 run 生命周期、长任务跟踪与持久化；`client_flow` 负责 performative、轮次、
   前置条件与终态处理。
-- 自动模式下决策 provider 由模型支撑，confirm/manual 模式下由运维输入支撑。它只返回决策，
-  不发送 performative，也不推进轮次。
+- 自动与 confirm 模式下决策 provider 由模型支撑；confirm 模式下模型只产生建议，真正发送的是
+  运维提交的决策。manual 模式由运维输入支撑。provider 只返回决策，不发送 performative，也不推进轮次。
 - pure A2A 链路使用 `ossagent/runtime/pure_client_flow.py` 与 `ossagent/decision/pure/`，但
   保持相同的职责划分。
 
 ## 2. 协议链路
 
 - **A2A-T**：Task-T + Negotiation-T 扩展。SDK 从运维原文抽取 slot 并生成 Task-T；`slot.*`
-  失败在 Task-T 生成前拦截，决策模型应答 information / target / feasibility 提案。
+  失败在 Task-T 生成前拦截，决策模型应答 information / target / feasibility 提案（confirm 模式下
+  由模型给出建议、工程师确认）。
 - **标准 A2A**：普通消息 + `TASK_STATE_INPUT_REQUIRED` 续传。两条链路使用同一个决策模型和
   同一套 run/task 存储。
 - pure hop 只支持**直连**：`UI → 网管` 或 `UI → 本地服务端`。已废弃的
@@ -144,7 +145,8 @@ flowchart TB
 2. **SDK slot 抽取**：Task-T 的唯一来源；抽取失败在 Task-T 生成前拦截，生成成功只记录为本地
    通过证据，不再做第二次内容校验。
 3. **决策模型**（`ossagent/decision/decision_model.py`）：依据服务端提案、运维原文与冻结的协商
-   原则，产生协商答复及 accept/reject/abort 决策。
+   原则，产生协商答复及 accept/reject/abort 决策。confirm 模式下同一模型只产生建议，由工程师
+   确认或改写，只有提交后的决策会发送；建议使用 `ossagent/decision/principles.yaml` 的共享原则。
 4. **确定性运行时**（`ossagent/runtime`）负责 performative、轮次、Task 生命周期、终态与前置条件；
    参考服务端对应的是 `testing/mock_nms/negotiation_policy.py`，不是客户端规则。模型不拥有这些判断。
 

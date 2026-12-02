@@ -11,16 +11,16 @@ from ossagent.decision.pure.policy import render_pure_answer
 from ossagent.runtime.client_runtime import MODE_CONFIRM, MODE_MANUAL
 from shared.models import NegotiationDecision
 
+from tests.support.decision_provider import ScriptedDecisionProvider
 
-def _question(*, recommendation: object = "Region A") -> dict[str, object]:
+
+def _question() -> dict[str, object]:
     pure: dict[str, object] = {
         "kind": "negotiation",
         "phase": "question",
         "round": 1,
         "maxRounds": 5,
     }
-    if recommendation is not None:
-        pure["recommendation"] = recommendation
     return {
         "kind": "status",
         "task_id": "outer-1",
@@ -63,7 +63,16 @@ def test_render_pure_answer_keeps_unknown_parameters() -> None:
 
 
 async def test_confirm_mode_publishes_the_recommendation_and_sends_the_answer() -> None:
-    answer = PureConfirmationAnswer(mode=MODE_CONFIRM, timeout_seconds=1.0)
+    recommendation = NegotiationDecision(
+        action="accept",
+        rationale="Region A",
+        filled_params={"region": "Region A"},
+    )
+    answer = PureConfirmationAnswer(
+        mode=MODE_CONFIRM,
+        timeout_seconds=1.0,
+        recommender=ScriptedDecisionProvider([recommendation]),
+    )
     proposals: list[object] = []
     recommendations: list[NegotiationDecision | None] = []
     decisions: list[NegotiationDecision] = []
@@ -100,23 +109,32 @@ async def test_manual_mode_does_not_publish_a_recommendation() -> None:
     assert recommendations == []
 
 
-async def test_confirm_mode_reports_a_suppressed_recommendation() -> None:
-    """A suppressed recommendation is not an agent failure; the page must say why it is empty."""
-    answer = PureConfirmationAnswer(mode=MODE_CONFIRM, timeout_seconds=1.0)
+class _FailingRecommender:
+    """A local decision model that cannot answer."""
+
+    async def respond(self, propose: object, session: object) -> NegotiationDecision:
+        del propose, session
+        raise RuntimeError("model unavailable")
+
+
+async def test_confirm_mode_reports_a_failed_local_recommender() -> None:
+    """A failed local recommendation is published as unavailable; the operator still decides."""
+    answer = PureConfirmationAnswer(
+        mode=MODE_CONFIRM,
+        timeout_seconds=1.0,
+        recommender=_FailingRecommender(),  # type: ignore[arg-type]
+    )
     recommendations: list[NegotiationDecision | None] = []
     answer.set_recommendation_sink(lambda decision, propose, session: recommendations.append(decision))
-    question = _question(recommendation=None)
-    pure = question["metadata"]["pure"]  # type: ignore[index]
-    pure["recommendationSuppressed"] = "already_sent"
 
-    pending = asyncio.create_task(answer(question))
+    pending = asyncio.create_task(answer(_question()))
     await asyncio.sleep(0)
     answer.submit(NegotiationDecision(action="accept", rationale="Region A", filled_params={"region": "Region A"}))
     assert await pending == "The region is Region A."
 
     assert recommendations == [None]
     assert answer.last_recommendation_error is not None
-    assert "already rejected" in answer.last_recommendation_error
+    assert "model unavailable" in answer.last_recommendation_error
 
 
 async def test_a_typed_answer_is_sent_verbatim() -> None:

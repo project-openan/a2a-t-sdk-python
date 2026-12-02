@@ -1903,6 +1903,18 @@ function renderNarrator() {
     // own ground so it does not read as narration written by the demo.
     els.sayDetail.append(el("span", card.type === "decision" ? "raw-text" : "", card.text));
     if (card.detail) els.sayDetail.append(el("span", "reason", card.detail));
+    if (Array.isArray(card.recommendationFields) && card.recommendationFields.length > 0) {
+      const block = el("div", "recommendation-fields");
+      for (const field of card.recommendationFields) {
+        const row = el("div", "recommendation-field");
+        row.append(
+          el("span", "recommendation-label", field.label),
+          el("code", "", field.value),
+        );
+        block.append(row);
+      }
+      els.sayDetail.append(block);
+    }
     if (card.validation) {
       const block = validationBlock(card.validation, ui.copy);
       if (block) els.sayDetail.append(block);
@@ -2041,13 +2053,24 @@ function decisionCardKey(card) {
 /** Render the one answer surface of a negotiation round: prompt is already in the narrator. */
 function renderDecisionAnswer(card, fresh) {
   const labels = ui.copy.decision;
+  if (card.hasRecommendation) {
+    // The recommendation is the primary answer; the textarea below remains the manual override.
+    const confirm = el("button", "primary", card.confirmLabel || labels.confirm);
+    confirm.type = "button";
+    confirm.disabled = ui.submitting;
+    confirm.addEventListener("click", () => submitDecision(card, "confirm"));
+    const confirmRow = el("div", "choices");
+    confirmRow.append(confirm);
+    els.choices.append(confirmRow);
+  }
   const area = el("textarea", "decision-input");
   area.value = ui.decisionText;
   area.placeholder = labels.inputPlaceholder;
   area.setAttribute("aria-label", labels.inputLabel);
   area.rows = 4;
   area.disabled = ui.submitting;
-  const send = el("button", "primary", labels.send);
+  // With a recommendation the Confirm button is the primary action; Send is the manual override.
+  const send = el("button", card.hasRecommendation ? "" : "primary", labels.send);
   send.type = "button";
   const syncSend = () => {
     send.disabled = ui.submitting || (card.inputRequired && !ui.decisionText.trim());

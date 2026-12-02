@@ -1,10 +1,9 @@
 """Confirm-mode answer for the pure A2A form.
 
-The pure hop has no protocol negotiation metadata, so the answer lives entirely in business text.
-A forwarding agent relays the downstream question and, when its decision model produced one, a
-recommended answer. This answer object turns the relayed question into the same human moment the
-A2A-T form already uses: the page shows the question and the recommendation, the operator confirms
-or edits it, and only the submitted answer leaves the client.
+The pure hop has no protocol negotiation metadata, so the question and the answer live entirely in
+business text. The local OSS Agent decision model reads the question and produces a recommendation;
+the page shows the question, the recommendation and its concrete values, and the operator confirms
+or edits it. Only the submitted answer leaves the client.
 """
 
 from __future__ import annotations
@@ -14,20 +13,21 @@ from collections.abc import Callable, Mapping
 from typing import Final
 
 from a2a_t.core.metadata import NegotiationContext
-from shared.models import NegotiationDecision, NegotiationProposeView
+from shared.models import DecisionBasis, NegotiationDecision, NegotiationProposeView
 
 from ossagent.decision.grounding import server_target_rates
-from ossagent.decision.provider import DEFAULT_MANUAL_TIMEOUT_SECONDS, ManualDecisionProvider
-from ossagent.decision.pure.policy import recommendation_decision, render_pure_answer
+from ossagent.decision.provider import (
+    DEFAULT_MANUAL_TIMEOUT_SECONDS,
+    ManualDecisionProvider,
+    NegotiationDecisionProvider,
+)
+from ossagent.decision.pure.policy import render_pure_answer
 from ossagent.runtime.client_runtime import MODE_CONFIRM
 from ossagent.runtime.pure_client_flow import pure_proposal_view
 
 ProposalSink = Callable[[NegotiationProposeView, NegotiationContext], None]
 RecommendationSink = Callable[[NegotiationDecision | None, NegotiationProposeView, NegotiationContext], None]
 DecisionSink = Callable[[NegotiationDecision, NegotiationProposeView, NegotiationContext], None]
-
-#: Metadata key a forwarding agent uses for the relayed question payload.
-_PURE_METADATA_KEY: Final[str] = "pure"
 
 #: How many value-less acceptances the client sends before it refuses the negotiation. The vendor
 #: never stops asking on its own and proposes no value in a pure-A2A round, so a bare "accept"
@@ -44,17 +44,8 @@ NO_ADJUSTMENT_TEXT: Final[str] = (
 _LOGGER = logging.getLogger(__name__)
 
 
-def _pure_metadata(event: Mapping[str, object]) -> Mapping[str, object]:
-    """Return the sample-local ``pure`` metadata of one normalized event."""
-    metadata = event.get("metadata")
-    if not isinstance(metadata, Mapping):
-        return {}
-    raw = metadata.get(_PURE_METADATA_KEY)
-    return raw if isinstance(raw, Mapping) else {}
-
-
 class PureConfirmationAnswer:
-    """Answer one relayed pure A2A question after a human confirmation.
+    """Answer one pure A2A question after a human confirms the local recommendation.
 
     The object is the runtime's ``pure_answer`` callback and its manual provider: the Web UI's
     decision endpoint calls :meth:`submit` with the operator's structured decision.
@@ -66,16 +57,18 @@ class PureConfirmationAnswer:
         mode: str,
         timeout_seconds: float = DEFAULT_MANUAL_TIMEOUT_SECONDS,
         max_rounds: int = 3,
+        recommender: NegotiationDecisionProvider | None = None,
     ) -> None:
         """Create one confirmation answer for the given run mode.
 
-        The wait follows the same policy as the A2A-T manual provider: an expired observation
-        window is reported to the page and never ends the run or the downstream Task. The pure hop
-        used to keep its legacy single-window abort, which turned an operator still deciding into a
-        failed run.
+        ``recommender`` is the local OSS Agent decision model. In confirm mode it produces the
+        advisory answer; the operator still submits the decision that is sent. The wait follows the
+        same policy as the A2A-T manual provider: an expired observation window is reported to the
+        page and never ends the run or the downstream Task.
         """
         self._mode = mode
         self._max_rounds = max_rounds
+        self._recommender = recommender
         self._manual = ManualDecisionProvider(
             timeout_seconds=timeout_seconds,
             keep_waiting=True,
@@ -127,6 +120,48 @@ class PureConfirmationAnswer:
         """Install the expired-window observer of the human wait."""
         self._manual.set_wait_sink(sink)
 
+    def set_user_request(self, user_request: str | None) -> None:
+        """Forward the operator request to the local recommender."""
+        self._forward("set_user_request", user_request)
+
+    def set_decision_basis(self, basis: DecisionBasis | None) -> None:
+        """Forward the shared decision basis to the local recommender."""
+        self._forward("set_decision_basis", basis)
+
+    def set_conversation_context(self, conversation_context: str | None) -> None:
+        """Forward the earlier-turn context to the local recommender."""
+        self._forward("set_conversation_context", conversation_context)
+
+    def set_apply_client_policy(self, apply_client_policy: bool) -> None:
+        """Forward the policy switch when the local recommender supports one."""
+        self._forward("set_apply_client_policy", apply_client_policy)
+
+    def _forward(self, name: str, value: object) -> None:
+        """Call one optional hook of the local recommender."""
+        setter = getattr(self._recommender, name, None)
+        if callable(setter):
+            setter(value)
+
+    async def _recommend(
+        self,
+        propose: NegotiationProposeView,
+        session: NegotiationContext,
+    ) -> NegotiationDecision | None:
+        """Run one local recommendation turn; failures become ``None`` with the reason."""
+        if self._recommender is None:
+            self._last_recommendation_error = "No local decision model is configured for this run."
+            return None
+        try:
+            return await self._recommender.respond(propose, session)
+        except Exception as exc:  # noqa: BLE001 - the operator is the authority, not the model
+            _LOGGER.warning(
+                "pure A2A recommendation unavailable: %s: %s",
+                type(exc).__name__,
+                exc,
+            )
+            self._last_recommendation_error = f"{type(exc).__name__}: {exc}"
+            return None
+
     def set_answer_text(self, text: str | None) -> None:
         """Use the operator's typed answer as the next downstream text.
 
@@ -139,7 +174,6 @@ class PureConfirmationAnswer:
 
     async def __call__(self, event: Mapping[str, object]) -> str:
         """Build the proposal view, wait for the operator, and render the answer text."""
-        pure = _pure_metadata(event)
         self._last_recommendation_error = None
         self._rounds += 1
         propose, session = pure_proposal_view(
@@ -150,17 +184,8 @@ class PureConfirmationAnswer:
         if self._proposal_sink is not None:
             self._proposal_sink(propose, session)
         if self._mode == MODE_CONFIRM and self._recommendation_sink is not None:
-            suppressed = pure.get("recommendationSuppressed")
-            self._last_recommendation_error = (
-                "The AI suggestion repeats a value the NMS already rejected; enter the answer manually."
-                if suppressed == "already_sent"
-                else None
-            )
-            self._recommendation_sink(
-                recommendation_decision(pure.get("recommendation")),
-                propose,
-                session,
-            )
+            recommendation = await self._recommend(propose, session)
+            self._recommendation_sink(recommendation, propose, session)
         decision = await self._manual.respond(propose, session)
         if decision.action == "abort" and decision.rationale and "timed out" in decision.rationale:
             # A pure hop has no protocol abort; stop the flow instead of sending the timeout text.

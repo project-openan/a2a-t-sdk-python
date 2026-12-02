@@ -409,57 +409,28 @@ class _HangingProvider:
             raise
 
 
-async def test_a_submission_beats_a_slow_recommendation() -> None:
+async def test_a_slow_recommendation_blocks_the_card_until_it_returns() -> None:
+    """The card must not open before the recommendation attempt completes."""
     inner = _HangingProvider()
-    provider = ConfirmingDecisionProvider(
-        inner,  # type: ignore[arg-type]
-        timeout_seconds=60,
-        recommendation_timeout_seconds=60,
-    )
+    provider = ConfirmingDecisionProvider(inner, timeout_seconds=60)  # type: ignore[arg-type]
     published: list[NegotiationDecision | None] = []
     provider.set_recommendation_sink(lambda decision, _p, _s: published.append(decision))
 
     task = asyncio.create_task(provider.respond(_view(), _session(round_number=2)))
-    await asyncio.sleep(0.01)
-    provider.submit(NegotiationDecision(action="accept", rationale="operator"))
+    await asyncio.sleep(0.02)
 
-    decision = await asyncio.wait_for(task, timeout=1)
-
-    assert decision.action == "accept"
     assert published == []
-    assert inner.cancelled is True
-
-
-async def test_the_recommendation_budget_publishes_unavailable() -> None:
-    inner = _HangingProvider()
-    provider = ConfirmingDecisionProvider(
-        inner,  # type: ignore[arg-type]
-        timeout_seconds=60,
-        recommendation_timeout_seconds=0.01,
-    )
-    published: list[NegotiationDecision | None] = []
-    provider.set_recommendation_sink(lambda decision, _p, _s: published.append(decision))
-    task = asyncio.create_task(provider.respond(_view(), _session(round_number=2)))
-    await asyncio.sleep(0.03)
-
-    assert published == [None]
-    assert "RecommendationTimeout" in (provider.last_recommendation_error or "")
     assert task.done() is False
-    assert inner.cancelled is True
+    assert provider.pending is False
 
-    provider.submit(NegotiationDecision(action="reject", rationale="operator"))
-    decision = await asyncio.wait_for(task, timeout=1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
 
-    assert decision.action == "reject"
 
-
-async def test_cancelling_respond_releases_the_child_tasks() -> None:
+async def test_cancelling_respond_propagates() -> None:
     inner = _HangingProvider()
-    provider = ConfirmingDecisionProvider(
-        inner,  # type: ignore[arg-type]
-        timeout_seconds=60,
-        recommendation_timeout_seconds=60,
-    )
+    provider = ConfirmingDecisionProvider(inner, timeout_seconds=60)  # type: ignore[arg-type]
     task = asyncio.create_task(provider.respond(_view(), _session(round_number=2)))
     await asyncio.sleep(0.01)
 

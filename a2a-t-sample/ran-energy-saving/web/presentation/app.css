@@ -833,6 +833,12 @@ body.resizing-y { cursor: row-resize; user-select: none; }
 .report-note { margin: 3px 0 0; font-size: 11.5px; color: var(--g300); }
 .say-detail b { color: var(--white); }
 .say-detail .reason { display: block; margin-top: 3px; }
+.recommendation-fields { margin-top: 6px; display: grid; gap: 2px; }
+.recommendation-field { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }
+.recommendation-label { color: var(--g300); min-width: 132px; }
+.say.ask .recommendation-label { color: rgba(0, 0, 0, .72); }
+.recommendation-field code { font-size: 12px; color: var(--white); }
+.say.ask .recommendation-field code { color: var(--black); }
 .say.ask { background: var(--orange); color: var(--black); position: sticky; bottom: 0; z-index: 8; }
 /* The narrator's small type was tuned for a dark ground. Confirm mode turns the strip orange,
    where grey #595959 is only ~2.7:1 and 11–12 px free text is unreadable. Everything the

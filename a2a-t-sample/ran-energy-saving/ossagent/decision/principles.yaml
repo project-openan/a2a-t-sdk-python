@@ -1,4 +1,4 @@
-# Shared client negotiation principles (test-side asset, frozen per batch).
+# Shared client negotiation principles (OSS Agent decision basis; frozen per tester batch).
 # The text is inserted into the decision model's decision prompt as the default basis.
 # Case-level `client_conditions` may tighten or relax it; case conditions win.
 schema: negotiation-principles/v1
