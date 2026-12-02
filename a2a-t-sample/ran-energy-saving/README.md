@@ -9,6 +9,16 @@ The client has one inbound surface: a **Web UI** (presentation) operated by an e
 
 It also ships a **local RAN reference server** so the client can be exercised without a vendor.
 
+## Scope
+
+This sample covers **RAN cell-level energy saving only**: Create/Modify, region and site list,
+segmented throughput guarantees, background events, RAT/shutdown frequencies and aggressiveness.
+It deliberately does **not** cover electricity-price data, battery charge/discharge strategy or
+Deployment export; those belong to a separate product.
+
+It is an SDK acceptance/integration bed, not a customer-deployed product. It ships source and a
+launcher, not an offline package, backup/upgrade or permission model.
+
 ```mermaid
 flowchart LR
     engineer(["Engineer"])
