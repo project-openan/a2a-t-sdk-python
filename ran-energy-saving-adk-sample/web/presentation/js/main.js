@@ -1595,26 +1595,14 @@ function enqueueFrame(frame) {
   ) {
     ui.wireEntry = frame.event;
   }
-  // The recommendation may answer the same round the early card already opened. Keep whatever the
-  // operator typed; a new round (or the first frame) starts from a clean manual surface.
-  const samePendingRound =
-    frame.type === "decision_requested" &&
-    ui.view.decisionPending !== null &&
-    ui.view.decisionPending.round === frame.round;
-  if (frame.type === "decision_pending" || (frame.type === "decision_requested" && !samePendingRound)) {
+  // A fresh decision surface starts from a clean manual input.
+  if (frame.type === "decision_requested") {
     ui.decisionText = "";
     ui.moreOpen = false;
   }
   applyFrame(ui.shadow, frame);
   ui.frameLog.push(frame);
   player.enqueue(scene);
-  if (samePendingRound && player.status().hold) {
-    // The early card is holding the player. Bring the recommendation card in now instead of
-    // queueing it behind a gate the operator already has open.
-    applyFrame(ui.view, frame);
-    render();
-    player.release();
-  }
 }
 
 function frameKey(frame) {
@@ -1628,11 +1616,7 @@ function frameKey(frame) {
   if (frame.type === "intent_review_requested") {
     return `intent:${frame.requestedAt ?? ""}`;
   }
-  if (
-    frame.type === "decision_requested" ||
-    frame.type === "decision_pending" ||
-    frame.type === "decision_recommended"
-  ) {
+  if (frame.type === "decision_requested") {
     return `${frame.type}:${frame.round ?? "?"}:${frame.requestedAt ?? ""}`;
   }
   if (frame.type === "finished") return "finished";
@@ -2146,7 +2130,6 @@ async function submitDecision(card, action) {
     ui.moreOpen = false;
     ui.decisionCardKey = null;
     if (ui.view.decision !== null) ui.view.decision.resolved = true;
-    if (ui.view.decisionPending !== null) ui.view.decisionPending.resolved = true;
     player.release();
     render();
   } catch (error) {
