@@ -83,11 +83,11 @@ from starlette.middleware import Middleware
 from protocol.negotiation_policy import NegotiationState, PolicyDecision
 from protocol.pre_task_negotiation import PreTaskNegotiationHandler, TaskTPrecheck
 from protocol.pure_a2a import (
-    PureTargetPolicy,
     PureTaskHandler,
     TaskRequestDispatcher,
     is_standard_a2a_request,
 )
+from protocol.pure_target_policy import PureTargetPolicy
 from protocol.server_agent_spec import ServerAgentFactory
 from protocol.server_executor import (
     NegotiationAgentExecutor,
@@ -381,7 +381,7 @@ def build_server_runtime(
         set_global_sink(trace_emitter)
     sdk_env_path = prepare_sdk_env_path(resolved_config, env_path)
     prompt_server = A2ATServer(env_path=sdk_env_path, logger=resolved_logger)
-    from protocol.pure_a2a import RegexPureTargetPolicy
+    from protocol.pure_target_policy import RegexPureTargetPolicy
 
     pure_handler = PureTaskHandler(
         policy=pure_policy or RegexPureTargetPolicy(),

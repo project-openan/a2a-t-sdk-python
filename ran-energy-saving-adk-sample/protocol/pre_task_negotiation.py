@@ -72,18 +72,20 @@ from protocol.messages import (
     parse_negotiation_context,
     task_prompt_from_metadata,
 )
-from protocol.negotiation_policy import (
+from protocol.negotiation_kind import (
     ABORT_TEMPLATE_URI,
+    NegotiationKind,
+    negotiation_kind_for_errors,
+    negotiation_kind_for_template_uri,
+)
+from protocol.negotiation_policy import (
     AbortContent,
     InboundDecision,
-    NegotiationKind,
     NegotiationState,
     PolicyDecision,
     ProposalContent,
     SampleProposal,
     decide,
-    negotiation_kind_for_errors,
-    negotiation_kind_for_template_uri,
 )
 from protocol.target_grammar import find_segments
 

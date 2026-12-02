@@ -22,7 +22,7 @@ from a2a_t.llm.models import LLMClientConfig
 from a2a_t.server.a2at_server import A2ATServer
 from demo.scenario import LANGUAGE_ZH, SCENARIOS, Scenario
 from protocol.messages import TASK_TEMPLATE_URI
-from protocol.negotiation_policy import NegotiationKind, negotiation_kind_for_errors
+from protocol.negotiation_kind import NegotiationKind, negotiation_kind_for_errors
 from protocol.server_app import prepare_sdk_env_path
 from shared.config import SampleConfig
 from shared.task_schema import TASK_PARAM_SCHEMA

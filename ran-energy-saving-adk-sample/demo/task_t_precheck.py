@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Final
 
 from a2a_t.core.validation_pipeline import FilledParamData
-from protocol.negotiation_policy import NegotiationKind
+from protocol.negotiation_kind import NegotiationKind
 from protocol.pre_task_negotiation import PrecheckFinding
 from protocol.target_grammar import find_segments
 from shared import energy_rules
