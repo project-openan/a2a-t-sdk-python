@@ -14,7 +14,7 @@ const STAGE_ORDER = ["intent", "task_t", "validate", "send", "negotiate", "accep
 const language = document.querySelector('meta[name="a2at-language"]')?.content || "zh-CN";
 const copy = copyFor(language);
 // The validate stage asks whether the Task-T is intercepted before sending, not whether the
-// task succeeded: the OSP column it judges is "拦截".
+// task succeeded: the acceptance column it judges is "拦截".
 const STAGE_LABELS = stageLabels(copy);
 const SDK_STAGES = new Set(["intent", "task_t", "validate"]);
 const STATUS_LABELS = statusLabels(copy);
@@ -430,7 +430,7 @@ async function exportBatch(format) {
       throw new Error(payload.error || response.statusText);
     }
     const blob = await response.blob();
-    downloadBlob(blob, response.headers.get("content-disposition"), `osp-tester-${batchId}.${format}`);
+    downloadBlob(blob, response.headers.get("content-disposition"), `tester-report-${batchId}.${format}`);
     showToast(t(copy, "export.done", { seconds: elapsedSeconds(startedAt) }), "success", 2000);
   } catch (error) {
     showToast(t(copy, "export.failed", { error: error.message || error }), "error", 8000);

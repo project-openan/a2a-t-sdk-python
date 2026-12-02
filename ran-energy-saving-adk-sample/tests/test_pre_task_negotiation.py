@@ -301,7 +301,7 @@ async def test_initial_task_with_a_missing_required_field_opens_information_nego
 
 
 async def test_a_proposal_emits_the_server_negotiation_started_span() -> None:
-    """OSP `AT`: the server's own understanding start must be observable, not only the arrival."""
+    """Acceptance-report `AT`: the server's own understanding start must be observable, not only the arrival."""
     spans: list[dict[str, object]] = []
     set_global_sink(spans.append)
     try:

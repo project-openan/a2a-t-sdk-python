@@ -275,7 +275,7 @@ def test_events_without_a_downstream_identity_leave_the_fields_unset(tmp_path: P
 
 
 def _submitted_event() -> dict[str, object]:
-    """The A2A status that proves the Task was accepted (OSP `AN`)."""
+    """The A2A status that proves the Task was accepted (acceptance-report `AN`)."""
     return {
         "kind": "status",
         "state": "TASK_STATE_SUBMITTED",

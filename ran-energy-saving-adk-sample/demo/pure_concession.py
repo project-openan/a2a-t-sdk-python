@@ -34,14 +34,14 @@ from shared.models import NegotiationProposeView
 #: The vendor's feasibility floor: a rate at or below this is feasible for a long outage.
 FEASIBILITY_FLOOR_MBPS: Final[float] = energy_rules.FEASIBILITY_RATE_MBPS
 
-#: Concession ladder. The OSP corpus records 10 → 5 → 2 for a ten-hour outage.
+#: Concession ladder. The case corpus records 10 → 5 → 2 for a ten-hour outage.
 _CONCESSION_RATES: Final[tuple[float, ...]] = (10.0, 5.0, 2.0)
 
 #: One ``Mbps`` value in the operator's request.
 _RATE: Final[re.Pattern[str]] = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(?:Mbps|Mbit/s|Mbit)", re.IGNORECASE)
 
 #: A rate written without its unit in a rate-quality sentence ("Ensure the UX target is at least
-#: 10", "Set the DL rate floor to 10", "SLA 10"). The OSP corpus writes it both ways.
+#: 10", "Set the DL rate floor to 10", "SLA 10"). The case corpus writes it both ways.
 _BARE_RATE: Final[re.Pattern[str]] = re.compile(
     r"(?:at\s+least|no\s+less\s+than|ux\s+target|user\s+experience\s+target|dl\s+rate\s+floor|"
     r"rate\s+floor|sla|guaranteed\s+(?:throughput|rate)(?:\s+target)?)"

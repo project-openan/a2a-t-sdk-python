@@ -95,7 +95,7 @@ NEGOTIATION_PARAM_SCHEMA: Final[dict[str, object]] = {"type": "object", "propert
 
 _LOGGER = logging.getLogger("ran_energy_saving.pre_task_negotiation")
 
-#: When the current request started being understood (OSP ``AT``). Set per request in
+#: When the current request started being understood (acceptance-report ``AT``). Set per request in
 #: :meth:`PreTaskNegotiationHandler.handle`; a proposal span uses it as its start so the server's
 #: own thinking time is included in the negotiation latency.
 _NEGOTIATION_STARTED_AT: ContextVar[str | None] = ContextVar(
@@ -709,7 +709,7 @@ class PreTaskNegotiationHandler:
         )
 
     def _emit_negotiation_started(self, context_id: str | None, content: ProposalContent) -> None:
-        """Record the server-side moment the model starts negotiating (OSP ``AT``).
+        """Record the server-side moment the model starts negotiating (acceptance-report ``AT``).
 
         The client can only see the proposal arrive; without this span the negotiation latency
         would miss the server's own understanding time. It is a no-op when no sink is attached.
