@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 from a2a.client import ClientConfig
-from demo.composition import build_demo_runtime
 from dotenv import dotenv_values
-from protocol.client_runtime import (
+from ossagent.composition import build_ossagent_runtime
+from ossagent.runtime.client_runtime import (
     prepare_client_sdk_env,
 )
-from protocol.discovery import DiscoveredAgent
+from ossagent.runtime.discovery import DiscoveredAgent
 from protocol.server_app import build_agent_card
 from shared.config import DISCOVERY_NMS, MODEL_MODE_LIVE, SampleConfig
 
@@ -42,7 +42,7 @@ async def test_runtime_attaches_the_trace_sink_before_building_and_clears_it_on_
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    import protocol.client_runtime as client_runtime
+    import ossagent.runtime.client_runtime as client_runtime
     from shared.trace import Span, emit_span
 
     async def fake_discover(**kwargs: object) -> DiscoveredAgent:
@@ -58,7 +58,7 @@ async def test_runtime_attaches_the_trace_sink_before_building_and_clears_it_on_
     monkeypatch.setenv("A2AT_LANGUAGE", offline_config.language)
 
     spans: list[dict[str, object]] = []
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         offline_config,
         "information",
         "auto",
@@ -122,7 +122,7 @@ async def test_runtime_http_client_uses_the_configured_http_budget(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    import protocol.client_runtime as client_runtime
+    import ossagent.runtime.client_runtime as client_runtime
 
     async def fake_discover(**kwargs: object) -> DiscoveredAgent:
         del kwargs
@@ -136,7 +136,7 @@ async def test_runtime_http_client_uses_the_configured_http_budget(
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
     config = replace(offline_config, http_timeout_seconds=42.0)
 
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         config, "information", "manual", "sse", config.discovery, env_path=tmp_path / "missing.env"
     )
     try:
@@ -152,7 +152,7 @@ async def test_runtime_http_client_uses_the_configured_http_budget(
         return object()
 
     monkeypatch.setattr(client_runtime, "run_client_flow", fake_flow)
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         config, "information", "manual", "sse", config.discovery, env_path=tmp_path / "missing.env"
     )
     try:
@@ -171,8 +171,8 @@ async def test_a_free_text_request_reaches_the_sdk_unrewritten(
     tmp_path: Path,
 ) -> None:
     """The SDK owns the Task-T conversion of free text; the intent layer is display only."""
-    import protocol.client_runtime as client_runtime
-    from protocol.intent import OperatorRequest, ProcessedIntent
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.understanding.intent import OperatorRequest, ProcessedIntent
 
     class FakeIntentProcessor:
         async def process(self, request: OperatorRequest) -> ProcessedIntent:
@@ -205,7 +205,7 @@ async def test_a_free_text_request_reaches_the_sdk_unrewritten(
 
     monkeypatch.setattr(client_runtime, "run_client_flow", fake_flow)
     config = replace(offline_config, intent_mode="processed")
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         config, "information", "manual", "sse", config.discovery, env_path=tmp_path / "missing.env"
     )
     try:
@@ -224,8 +224,8 @@ async def test_a_raw_run_does_not_call_request_understanding(
     tmp_path: Path,
 ) -> None:
     """A2A-T raw mode must not spend an ADK turn on the display-only intent layer."""
-    import protocol.client_runtime as client_runtime
-    from protocol.intent import OperatorRequest, ProcessedIntent
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.understanding.intent import OperatorRequest, ProcessedIntent
 
     calls = 0
 
@@ -257,7 +257,7 @@ async def test_a_raw_run_does_not_call_request_understanding(
 
     monkeypatch.setattr(client_runtime, "run_client_flow", fake_flow)
     config = replace(offline_config, intent_mode="raw")
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         config, "information", "manual", "sse", config.discovery, env_path=tmp_path / "missing.env"
     )
     try:
@@ -284,8 +284,8 @@ async def test_processed_intent_overlaps_task_t_generation(
     import asyncio
     import inspect
 
-    import protocol.client_runtime as client_runtime
-    from protocol.intent import OperatorRequest, ProcessedIntent
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.understanding.intent import OperatorRequest, ProcessedIntent
 
     flow_started = asyncio.Event()
 
@@ -321,7 +321,7 @@ async def test_processed_intent_overlaps_task_t_generation(
 
     monkeypatch.setattr(client_runtime, "run_client_flow", fake_flow)
     config = replace(offline_config, intent_mode="processed")
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         config, "information", "manual", "sse", config.discovery, env_path=tmp_path / "missing.env"
     )
     try:
@@ -338,7 +338,7 @@ async def test_a_pure_runtime_sends_message_send_when_the_mode_is_send(
     tmp_path: Path,
 ) -> None:
     """A real NMS deployment unifies pure A2A with A2A-T on the non-streaming method."""
-    import protocol.client_runtime as client_runtime
+    import ossagent.runtime.client_runtime as client_runtime
     from shared.run_constants import PROTOCOL_PURE
 
     captured: dict[str, object] = {}
@@ -354,7 +354,7 @@ async def test_a_pure_runtime_sends_message_send_when_the_mode_is_send(
 
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         replace(offline_config, pure_message_mode="send"),
         "outage",
         "auto",
@@ -377,8 +377,8 @@ async def test_a_direct_pure_auto_run_negotiates_with_the_decision_agent(
     tmp_path: Path,
 ) -> None:
     """A direct vendor hop no longer degrades auto to confirm; it answers and falls back to a card."""
-    import protocol.client_runtime as client_runtime
-    from demo.pure_auto import AutoPureAnswer
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.decision.pure.auto import AutoPureAnswer
     from shared.run_constants import PROTOCOL_PURE
 
     async def fake_discover(**kwargs: object) -> DiscoveredAgent:
@@ -391,7 +391,7 @@ async def test_a_direct_pure_auto_run_negotiates_with_the_decision_agent(
 
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         replace(
             offline_config,
             pure_hop="nms",
@@ -419,8 +419,8 @@ async def test_a_direct_pure_agent_run_answers_with_the_decision_agent(
     tmp_path: Path,
 ) -> None:
     """A tester agent run needs the same agent on the direct RAN hop as on the A2A-T side."""
-    import protocol.client_runtime as client_runtime
-    from demo.pure_auto import AutoPureAnswer
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.decision.pure.auto import AutoPureAnswer
     from shared.run_constants import PROTOCOL_PURE
 
     async def fake_discover(**kwargs: object) -> DiscoveredAgent:
@@ -433,7 +433,7 @@ async def test_a_direct_pure_agent_run_answers_with_the_decision_agent(
 
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         offline_config,
         "information",
         "auto",
@@ -451,7 +451,7 @@ async def test_a_direct_pure_agent_run_answers_with_the_decision_agent(
 
 def test_the_pure_answer_receives_the_run_decision_context() -> None:
     """The basis and policy switch must reach the pure answer, not only the A2A-T provider."""
-    from protocol.client_runtime import _configure_pure_answer
+    from ossagent.runtime.client_runtime import _configure_pure_answer
     from shared.models import DecisionBasis
 
     class _Answer:
@@ -494,7 +494,7 @@ async def test_a_pure_runtime_keeps_message_stream_by_default(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    import protocol.client_runtime as client_runtime
+    import ossagent.runtime.client_runtime as client_runtime
     from shared.run_constants import PROTOCOL_PURE
 
     captured: dict[str, object] = {}
@@ -510,7 +510,7 @@ async def test_a_pure_runtime_keeps_message_stream_by_default(
 
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         offline_config,
         "outage",
         "auto",
@@ -533,7 +533,7 @@ async def test_auto_pure_mode_sends_when_the_peer_has_no_streaming(
     tmp_path: Path,
 ) -> None:
     """The peer capability, not the deployment transport, decides the pure RPC method."""
-    import protocol.client_runtime as client_runtime
+    import ossagent.runtime.client_runtime as client_runtime
     from shared.run_constants import PROTOCOL_PURE
 
     captured: dict[str, object] = {}
@@ -551,7 +551,7 @@ async def test_auto_pure_mode_sends_when_the_peer_has_no_streaming(
 
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         offline_config,
         "outage",
         "auto",
@@ -574,8 +574,8 @@ async def test_a_pure_modify_sends_the_outer_task_ids(
     tmp_path: Path,
 ) -> None:
     """Pure A2A continues the peer's Task; the vendor id is only the picker's identity."""
-    import protocol.client_runtime as client_runtime
-    from protocol.client_flow import ClientFlowResult
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.runtime.client_flow import ClientFlowResult
     from shared.run_constants import FINAL_STATE_TASK_COMPLETED, PROTOCOL_PURE
 
     captured: dict[str, object] = {}
@@ -595,7 +595,7 @@ async def test_a_pure_modify_sends_the_outer_task_ids(
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
     monkeypatch.setattr(client_runtime, "run_pure_client_flow", fake_pure)
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         offline_config,
         "outage",
         "auto",
@@ -626,8 +626,8 @@ async def test_a_direct_pure_modify_sends_the_vendor_task_ids(
     tmp_path: Path,
 ) -> None:
     """A direct standard-A2A hop continues the vendor Task and answers plain questions."""
-    import protocol.client_runtime as client_runtime
-    from protocol.client_flow import ClientFlowResult
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.runtime.client_flow import ClientFlowResult
     from shared.run_constants import FINAL_STATE_TASK_COMPLETED, PROTOCOL_PURE
 
     captured: dict[str, object] = {}
@@ -646,7 +646,7 @@ async def test_a_direct_pure_modify_sends_the_vendor_task_ids(
         nms_token_user="northbound",
         nms_token_value="secret",
     )
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         direct_config,
         "outage",
         "auto",
@@ -677,8 +677,8 @@ async def test_a_pure_modify_without_the_outer_ids_is_refused(
     tmp_path: Path,
 ) -> None:
     """A vendor Task id cannot be continued over pure A2A without the peer's own Task id."""
-    import protocol.client_runtime as client_runtime
-    from protocol.client_runtime import ClientRuntimeError
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.runtime.client_runtime import ClientRuntimeError
     from shared.run_constants import PROTOCOL_PURE
 
     async def fake_discover(**kwargs: object) -> DiscoveredAgent:
@@ -691,7 +691,7 @@ async def test_a_pure_modify_without_the_outer_ids_is_refused(
 
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fake_create)
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         offline_config,
         "outage",
         "auto",
@@ -746,7 +746,7 @@ def test_importing_the_client_runtime_does_not_build_a_server_model() -> None:
     sample_root = Path(__file__).resolve().parents[1]
     script = (
         "import sys\n"
-        "import protocol.client_runtime\n"
+        "import ossagent.runtime.client_runtime\n"
         "assert 'protocol.server_app' not in sys.modules, 'server assembly imported'\n"
         "assert 'agents.server_agent.agent' not in sys.modules, 'server agent imported'\n"
         "assert 'ossagent.decision.decision_model' not in sys.modules, 'decision model imported'\n"
@@ -775,8 +775,8 @@ async def test_nms_runtime_uses_the_raw_transport_and_skips_the_a2a_sdk_client(
 ) -> None:
     from dataclasses import replace
 
-    import protocol.client_runtime as client_runtime
-    from protocol.nms_client import NmsSseTransport
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.runtime.nms_client import NmsSseTransport
 
     async def fake_discover(**kwargs: object) -> DiscoveredAgent:
         return _card()
@@ -796,7 +796,7 @@ async def test_nms_runtime_uses_the_raw_transport_and_skips_the_a2a_sdk_client(
         nms_token_user="northbound",
         nms_token_value="secret",
     )
-    runtime = await build_demo_runtime(
+    runtime = await build_ossagent_runtime(
         nms_config,
         "information",
         "manual",
@@ -843,7 +843,7 @@ def test_sdk_env_follows_a_shell_adk_model_over_the_source_sdk_keys(
 
 async def test_a_scripted_pure_answer_is_recorded_as_an_accept_decision() -> None:
     """The audit stream keeps both halves of a pure round, like an A2A-T proposal/decision."""
-    from protocol.client_runtime import _announce_pure_proposals
+    from ossagent.runtime.client_runtime import _announce_pure_proposals
 
     proposals: list[tuple[object, object]] = []
     decisions: list[tuple[object, object, object]] = []
@@ -873,7 +873,7 @@ async def test_a_scripted_pure_answer_is_recorded_as_an_accept_decision() -> Non
 
 async def test_a_peer_that_does_not_number_its_rounds_get_a_sequence() -> None:
     """Two unlabelled questions are rounds 1 and 2, not two round 1s."""
-    from protocol.client_runtime import _announce_pure_proposals
+    from ossagent.runtime.client_runtime import _announce_pure_proposals
 
     rounds: list[int] = []
     answer = _announce_pure_proposals(
@@ -895,7 +895,7 @@ async def test_a_peer_that_does_not_number_its_rounds_get_a_sequence() -> None:
 
 async def test_the_announce_wrapper_mirrors_why_the_inner_answer_was_empty() -> None:
     """The flow reads the wrapper, so the inner answer's skip reason must be visible there."""
-    from protocol.client_runtime import _announce_pure_proposals
+    from ossagent.runtime.client_runtime import _announce_pure_proposals
 
     class _SilentAnswer:
         last_skip_reason = ""

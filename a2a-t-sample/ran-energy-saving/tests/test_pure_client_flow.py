@@ -6,13 +6,13 @@ from pathlib import Path
 
 from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest
-from protocol.client_service.run_state import RunState
-from protocol.pure_client_flow import (
+from ossagent.runtime.pure_client_flow import (
     is_empty_vendor_question,
     pure_proposal_view,
     run_pure_client_flow,
 )
-from protocol.transcript import NegotiationTranscript
+from ossagent.runtime.service.run_state import RunState
+from ossagent.runtime.transcript import NegotiationTranscript
 from shared.run_constants import (
     FINAL_STATE_INCOMPLETE,
     FINAL_STATE_NEGOTIATION_ENDED,

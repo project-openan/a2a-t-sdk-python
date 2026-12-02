@@ -20,19 +20,19 @@ from a2a_t.core.metadata import (
     NegotiationContext,
     NegotiationPerformative,
 )
-from demo.scenario import (
-    FINAL_STATE_TASK_COMPLETED,
-    get_scenario,
-    resolve_user_request,
-)
 from demo.web.app import create_app
 from integration_helpers import (
     free_tcp_port,
     running_http_app,
 )
+from ossagent.business.scenario import (
+    FINAL_STATE_TASK_COMPLETED,
+    get_scenario,
+    resolve_user_request,
+)
 from ossagent.decision.provider import ManualDecisionProvider
-from protocol.client_flow import ClientFlowResult
-from protocol.client_store import (
+from ossagent.runtime.client_flow import ClientFlowResult
+from ossagent.runtime.store import (
     ClientRunRecord,
     SqliteClientStore,
 )
@@ -515,7 +515,7 @@ async def test_nms_task_list_reports_an_nms_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    from protocol.nms_client import NmsProtocolError
+    from ossagent.runtime.nms_client import NmsProtocolError
 
     async def failing_list(_config: SampleConfig) -> list[dict[str, object]]:
         raise NmsProtocolError("NMS task list returned HTTP 500")
@@ -1432,8 +1432,8 @@ async def test_meta_exposes_the_default_request_per_scenario(client: httpx.Async
 
 def test_the_profiled_catalog_pre_fills_the_vendor_region() -> None:
     """A real-NMS page must not show the neutral demo region it will never send."""
-    from demo.catalog import DemoRunCatalog
     from demo.web.app import _scenario_request
+    from ossagent.business.catalog import DemoRunCatalog
 
     catalog = DemoRunCatalog(
         region="A2ATestRegion",
@@ -2140,7 +2140,7 @@ async def test_cancel_nms_task_endpoint_reports_a_missing_task(
     tmp_path: Path,
     _fake_cancel_client: type[_FakeCancelNmsClient],
 ) -> None:
-    from protocol.nms_client import NmsProtocolError
+    from ossagent.runtime.nms_client import NmsProtocolError
 
     _fake_cancel_client.cancel_error = NmsProtocolError("NMS cancel returned HTTP 404: gone")
     app, _ = _nms_app(offline_config, tmp_path, factory)

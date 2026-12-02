@@ -1,6 +1,6 @@
 """Structured business intent produced by the request understanding step.
 
-The schema mirrors :class:`protocol.intent.ProcessedIntent`: ADK parses the model response into
+The schema mirrors :class:`ossagent.understanding.intent.ProcessedIntent`: ADK parses the model response into
 :class:`BusinessIntent`, so the client never reads business fields out of free text.
 """
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from demo.scenario import (
+from ossagent.business.scenario import (
     FINAL_STATE_NEGOTIATION_ENDED,
     FINAL_STATE_TASK_COMPLETED,
     MODIFY_REQUEST,

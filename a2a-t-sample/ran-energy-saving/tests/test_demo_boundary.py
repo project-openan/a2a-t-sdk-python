@@ -21,8 +21,8 @@ def _child_env() -> dict[str, str]:
 
 
 _CORE_MODULES = (
-    "protocol.client_runtime",
-    "protocol.client_service",
+    "ossagent.runtime.client_runtime",
+    "ossagent.runtime.service",
     "ossagent.decision.provider",
     "protocol.pre_task_negotiation",
     "protocol.negotiation_policy",
@@ -67,7 +67,7 @@ def test_the_runtime_requires_a_run_catalog() -> None:
     script = """
 import asyncio
 from shared.config import load_config
-from protocol.client_runtime import build_client_runtime
+from ossagent.runtime.client_runtime import build_client_runtime
 
 config = load_config()
 try:

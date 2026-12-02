@@ -461,7 +461,7 @@ def main() -> None:
         build_demo_negotiation_policy,
         build_demo_task_t_precheck,
     )
-    from demo.pure_policy import build_demo_pure_policy
+    from demo.reference_pure_policy import build_demo_pure_policy
 
     resolved_config = load_config(env_path=resolved_env_path)
     install_flush_at_exit(resolved_config)

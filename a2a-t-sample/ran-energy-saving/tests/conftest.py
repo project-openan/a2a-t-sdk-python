@@ -19,7 +19,7 @@ TESTS_ROOT = Path(__file__).resolve().parent
 if str(TESTS_ROOT) not in sys.path:
     sys.path.insert(0, str(TESTS_ROOT))
 
-from demo.scenario import LANGUAGE_EN  # noqa: E402
+from ossagent.business.scenario import LANGUAGE_EN  # noqa: E402
 from shared.config import (  # noqa: E402
     DISCOVERY_DIRECT,
     MODEL_MODE_LIVE,
@@ -150,7 +150,7 @@ def stub_live_models(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(server_factory, "build_planner_model", planner_model)
 
-    import protocol.client_runtime as client_runtime
+    import ossagent.runtime.client_runtime as client_runtime
 
     monkeypatch.setattr(client_runtime, "build_traced_adk_model", traced_model)
 

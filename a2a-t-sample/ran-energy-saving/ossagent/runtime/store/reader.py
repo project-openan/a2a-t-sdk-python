@@ -8,7 +8,7 @@ from pathlib import Path
 
 from shared.sqlite import readonly_connection
 
-from protocol.client_store.store import _load_json
+from ossagent.runtime.store.store import _load_json
 
 _LOGGER = logging.getLogger("ran_energy_saving.client_store")
 

@@ -22,12 +22,6 @@ from a2a_t.core.metadata import (
     TEMPLATE_URI_METADATA_KEY,
     NegotiationPerformative,
 )
-from shared.config import DEFAULT_RUNS_DIR
-from shared.logging_utils import summarize_text
-from shared.models import NegotiationDecision, NegotiationProposeView
-from shared.trace import PHASE_NEGOTIATION, infer_event_phase, is_report_artifact
-
-from protocol.client_flow import ClientFlowResult
 from protocol.messages import (
     is_negotiation_message as carries_negotiation_metadata,
 )
@@ -35,6 +29,12 @@ from protocol.messages import (
     parse_negotiation_context,
 )
 from protocol.negotiation_kind import negotiation_kind_for_template_uri
+from shared.config import DEFAULT_RUNS_DIR
+from shared.logging_utils import summarize_text
+from shared.models import NegotiationDecision, NegotiationProposeView
+from shared.trace import PHASE_NEGOTIATION, infer_event_phase, is_report_artifact
+
+from ossagent.runtime.client_flow import ClientFlowResult
 
 #: Direction of an inbound event (server to client).
 DIRECTION_SERVER_TO_CLIENT: Final[str] = "server->client"

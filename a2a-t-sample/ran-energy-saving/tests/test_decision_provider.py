@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
-from demo.scenario import SCENARIO_INFORMATION, get_scenario
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
+from ossagent.business.scenario import SCENARIO_INFORMATION, get_scenario
 from ossagent.decision.decision_model import build_decision_model
 from ossagent.decision.provider import (
     CLIENT_APP_NAME,

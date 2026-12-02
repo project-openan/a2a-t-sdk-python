@@ -6,9 +6,9 @@ import asyncio
 
 from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest
-from demo.catalog import DemoRunCatalog
-from demo.pure_confirmation import PureConfirmationAnswer
-from protocol.client_runtime import MODE_CONFIRM, ClientRuntime
+from ossagent.business.catalog import DemoRunCatalog
+from ossagent.decision.pure.confirmation import PureConfirmationAnswer
+from ossagent.runtime.client_runtime import MODE_CONFIRM, ClientRuntime
 from shared.config import SampleConfig
 from shared.models import NegotiationDecision
 from shared.run_constants import FINAL_STATE_TASK_COMPLETED, PROTOCOL_PURE
@@ -232,7 +232,7 @@ class _FakeOuterTaskClient:
 async def test_a_pure_modify_refuses_a_terminal_outer_task(offline_config: SampleConfig) -> None:
     """A previous Modify can fail the outer Task while the picker's vendor Task looks active."""
     from a2a.types import TaskState
-    from protocol.client_runtime import ClientRuntimeError
+    from ossagent.runtime.client_runtime import ClientRuntimeError
 
     client = _FakeOuterTaskClient(TaskState.TASK_STATE_FAILED)
     transport = _FakeTransport([[_completed()]])

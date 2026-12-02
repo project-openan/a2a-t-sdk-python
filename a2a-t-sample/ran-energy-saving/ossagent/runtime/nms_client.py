@@ -37,6 +37,7 @@ from a2a_t.core.metadata import (
     NEGOTIATION_T_EXTENSION_URI,
 )
 from google.protobuf.json_format import MessageToDict, ParseDict, ParseError
+from protocol.messages import metadata_to_dict
 from shared.config import (
     DEFAULT_NMS_IDLE_TIMEOUT_SECONDS,
     DEFAULT_NMS_POLL_AFTER_SECONDS,
@@ -62,9 +63,8 @@ from shared.trace_propagation import (
     vendor_request_span,
 )
 
-from protocol.client_flow import is_stop_event, is_terminal_event
-from protocol.messages import metadata_to_dict
-from protocol.wire_log import redact
+from ossagent.runtime.client_flow import is_stop_event, is_terminal_event
+from ossagent.runtime.wire_log import redact
 
 _LOGGER = logging.getLogger("ran_energy_saving.nms_client")
 

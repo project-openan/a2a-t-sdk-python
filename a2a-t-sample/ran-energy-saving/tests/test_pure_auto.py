@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import pytest
 from a2a_t.core.metadata import NegotiationContext
-from demo.pure_auto import (
+from ossagent.decision.policy import ClientPolicy
+from ossagent.decision.pure.auto import (
     ASK_TEMPLATE,
     MAX_SERVER_ASKS,
     REJECT_TEMPLATE,
     AutoPureAnswer,
     build_auto_pure_answer,
 )
-from ossagent.decision.policy import ClientPolicy
 from shared.models import DecisionBasis, NegotiationDecision, NegotiationProposeView
 
 

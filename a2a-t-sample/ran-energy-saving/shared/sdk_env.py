@@ -3,7 +3,7 @@
 The A2A-T SDK reads its configuration from a file, never from process environment variables, so
 both runtimes hand it a temporary copy of the sample ``.env`` instead of mutating the source file.
 The builder lives in ``shared`` so neither runtime has to import the other: the server used to
-delegate to :mod:`protocol.client_runtime`, and the client used to import the server assembly just
+delegate to :mod:`ossagent.runtime.client_runtime`, and the client used to import the server assembly just
 for its AgentCard constants (which built an unused ADK model at import time).
 
 The builder keeps the SDK endpoint values of the source file and fills any missing one from the ADK

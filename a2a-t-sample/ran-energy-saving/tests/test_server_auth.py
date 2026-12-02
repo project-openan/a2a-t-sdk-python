@@ -9,7 +9,7 @@ import httpx
 from a2a.server.agent_execution.agent_executor import AgentExecutor
 from a2a.server.agent_execution.context import RequestContext
 from a2a.server.events.event_queue import EventQueue
-from protocol.client_runtime import _server_auth_headers
+from ossagent.runtime.client_runtime import _server_auth_headers
 from protocol.server_app import build_agent_card, build_rest_app
 from shared.config import SampleConfig
 

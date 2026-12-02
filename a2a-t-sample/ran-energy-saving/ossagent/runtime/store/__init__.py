@@ -1,13 +1,13 @@
 """Client persistence: the write store and the read-only query helpers.
 
-``protocol.client_store`` keeps its historical import surface; the implementation is split into
-:mod:`protocol.client_store.store` (writes) and :mod:`protocol.client_store.reader` (UI queries).
+``ossagent.runtime.store`` keeps its historical import surface; the implementation is split into
+:mod:`ossagent.runtime.store.store` (writes) and :mod:`ossagent.runtime.store.reader` (UI queries).
 """
 
 from __future__ import annotations
 
-from protocol.client_store.reader import read_client_run_detail
-from protocol.client_store.store import (
+from ossagent.runtime.store.reader import read_client_run_detail
+from ossagent.runtime.store.store import (
     NEGOTIATION_DIRECTION_INBOUND,
     NEGOTIATION_DIRECTION_OUTBOUND,
     RUN_STATUS_FAILED,

@@ -67,9 +67,9 @@ from eval.corpus.runner import (
     STAGE_ORDER as SDK_STAGE_ORDER,
 )
 from langfuse_export.config import Config as LangfuseConfig
-from protocol.client_runtime import MODE_AUTO
-from protocol.client_service import STATUS_FAILED, RunManager, RunState
-from protocol.run_metrics import build_run_metrics
+from ossagent.runtime.client_runtime import MODE_AUTO
+from ossagent.runtime.run_metrics import build_run_metrics
+from ossagent.runtime.service import STATUS_FAILED, RunManager, RunState
 from shared.config import DISCOVERY_NMS, MODEL_MODE_LIVE
 from shared.run_constants import (
     FINAL_STATE_DECISION_UNGROUNDED,
@@ -200,7 +200,7 @@ _PRE_SEND_TERMINAL_STATES: Final[frozenset[str]] = frozenset(
 )
 
 #: Prefix of the reason the client flow records when the vendor answered with an ``INPUT_REQUIRED``
-#: that carried no question. ``protocol.pure_client_flow`` owns the full sentence; the marker is
+#: that carried no question. ``ossagent.runtime.pure_client_flow`` owns the full sentence; the marker is
 #: kept narrow so no client-side reason can match it by accident. It stays Chinese on purpose:
 #: detection works on the raw protocol error, which is evidence and is never translated (D10).
 _VENDOR_DEFECT_MARKER: Final[str] = "NMS 侧 bug"

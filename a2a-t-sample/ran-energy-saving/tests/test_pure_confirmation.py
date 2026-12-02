@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping
 
-from demo.pure_confirmation import NO_ADJUSTMENT_TEXT, PureConfirmationAnswer
-from demo.pure_policy import render_pure_answer
 from ossagent.decision.provider import DecisionTimeoutError
-from protocol.client_runtime import MODE_CONFIRM, MODE_MANUAL
+from ossagent.decision.pure.confirmation import NO_ADJUSTMENT_TEXT, PureConfirmationAnswer
+from ossagent.decision.pure.policy import render_pure_answer
+from ossagent.runtime.client_runtime import MODE_CONFIRM, MODE_MANUAL
 from shared.models import NegotiationDecision
 
 

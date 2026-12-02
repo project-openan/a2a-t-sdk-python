@@ -20,12 +20,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+from protocol.target_grammar import canonical_target
 from shared.run_constants import FINAL_STATE_TASK_COMPLETED
 
-from protocol.client_flow import ClientFlowResult
-from protocol.run_spec import RunSpec
-from protocol.target_grammar import canonical_target
-from protocol.transcript import NegotiationTranscript
+from ossagent.business.run_spec import RunSpec
+from ossagent.runtime.client_flow import ClientFlowResult
+from ossagent.runtime.transcript import NegotiationTranscript
 
 #: Token counter aliases different providers report.
 TOKEN_KEYS_PROMPT: Final[tuple[str, ...]] = ("prompt", "prompt_tokens", "input_tokens")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from protocol.task_t_readback import read_task_t_fields
+from ossagent.runtime.task_t_readback import read_task_t_fields
 
 _EN_TASK_T = """## Operation Type
 Create

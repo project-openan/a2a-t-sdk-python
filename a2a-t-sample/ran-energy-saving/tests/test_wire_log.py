@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import httpx
-from protocol.wire_log import HttpWireLog
+from ossagent.runtime.wire_log import HttpWireLog
 
 
 def _handler(request: httpx.Request) -> httpx.Response:

@@ -6,19 +6,19 @@ from a2a.server.agent_execution.context import RequestContext
 from a2a.server.context import ServerCallContext, UnauthenticatedUser
 from a2a.types import Message, Role, SendMessageRequest, Task, TaskState
 from a2a_t.core.metadata import TASK_T_EXTENSION_URI
-from demo.pure_policy import (
-    build_demo_pure_policy,
-    pure_answer_for,
-    pure_base_target,
-    pure_corrected_target,
-    render_pure_answer,
-)
-from demo.scenario import (
+from demo.reference_pure_policy import build_demo_pure_policy
+from ossagent.business.scenario import (
     EXAMPLE_REQUESTS,
     KIND_TARGET,
     SCENARIO_INFORMATION,
     SCENARIO_NIGHT,
     SCENARIO_TARGET,
+)
+from ossagent.decision.pure.policy import (
+    pure_answer_for,
+    pure_base_target,
+    pure_corrected_target,
+    render_pure_answer,
 )
 from protocol.pure_a2a import PureTaskHandler
 from protocol.pure_target_policy import parse_target_segments
