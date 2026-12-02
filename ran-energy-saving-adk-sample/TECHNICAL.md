@@ -145,6 +145,20 @@ Reading the pipeline:
 - The pure hop is **direct**: `UI → NMS` or `UI → local server`. The deprecated
   `UI → OSS Agent → downstream` proxy is not part of the delivery.
 
+### 2.1 NMS negotiation capabilities
+
+| Capability | Status |
+|---|---|
+| Negotiation-T metadata with `negotiationContext` (id / round / maxRounds / performative) | Required; the main path |
+| Propose `templateUri` | Supported; a missing URI is typed from the heading when `A2AT_SAMPLE_NMS_INFER_NEGOTIATION_KIND` is enabled (the default) |
+| Separate `POST /tasks/{id}/decision` endpoint | Not implemented. The client answers through the negotiation message; vendor confirmation is required before adding a second style |
+| Standard A2A `message/send` + `INPUT_REQUIRED` continuation | Supported |
+| Transport | SSE and webhook; long tasks continue through webhook push or polling |
+| Long-task budget | Tracking after the synchronous window; no fixed 120 s task timeout |
+
+The capability matrix is documentation, not a runtime switch. A deployment whose vendor uses a
+different negotiation style needs an adapter and contract tests, not a flag in `client_flow`.
+
 ## 3. Decision ownership
 
 1. **Request understanding** (`ossagent/understanding`): display and approval 1 only. It never

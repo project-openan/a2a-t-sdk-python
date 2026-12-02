@@ -138,6 +138,20 @@ flowchart TB
 - pure hop 只支持**直连**：`UI → 网管` 或 `UI → 本地服务端`。已废弃的
   `UI → OSS Agent → downstream` 代理不在交付范围内。
 
+### 2.1 网管协商能力
+
+| 能力 | 状态 |
+|---|---|
+| `Negotiation-T` metadata + `negotiationContext`（id / round / maxRounds / performative） | 必需；主路径 |
+| Propose `templateUri` | 支持；缺失时在 `A2AT_SAMPLE_NMS_INFER_NEGOTIATION_KIND` 开启（默认）下按标题推断 |
+| 独立 `POST /tasks/{id}/decision` 接口 | 未实现。客户端通过协商消息作答；厂商确认后才增加第二种风格 |
+| 标准 A2A `message/send` + `INPUT_REQUIRED` 续答 | 支持 |
+| 传输 | SSE 与 webhook；长任务通过推送或轮询继续跟踪 |
+| 长任务预算 | 同步窗口结束后继续跟踪；没有固定 120 秒任务超时 |
+
+能力矩阵是文档，不是运行时开关。厂商使用不同协商风格时，应增加 adapter 与 contract test，
+而不是在 `client_flow` 里加配置分支。
+
 ## 3. 决策职责
 
 1. **请求理解**（`ossagent/understanding`）：仅用于展示与 approval 1，不重写请求、不生成

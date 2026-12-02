@@ -81,6 +81,33 @@ print("boundary-ok")
     assert "boundary-ok" in result.stdout
 
 
+def test_the_runtime_imports_only_the_business_contract() -> None:
+    """The runtime may consume ``business.run_spec`` but not the concrete business assets."""
+    script = """
+import importlib
+import sys
+
+for name in {modules!r}:
+    importlib.import_module(name)
+
+forbidden = {{
+    "ossagent.business.scenario",
+    "ossagent.business.catalog",
+    "ossagent.business.served_areas",
+}}
+loaded = sorted(name for name in sys.modules if name in forbidden)
+assert not loaded, loaded
+print("business-contract-ok")
+""".format(modules=[
+        "ossagent.runtime.client_runtime",
+        "ossagent.runtime.service",
+        "ossagent.runtime.run_metrics",
+    ])
+    result = _run(script)
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert "business-contract-ok" in result.stdout
+
+
 def test_the_reference_server_imports_without_the_web_host() -> None:
     """The reference server is usable on its own; it must not pull in the Web UI."""
     script = """
