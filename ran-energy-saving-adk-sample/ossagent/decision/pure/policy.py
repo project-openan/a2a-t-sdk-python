@@ -170,35 +170,10 @@ def render_pure_answer(decision: NegotiationDecision) -> str:
     return decision.rationale or ("Rejected." if decision.action == "reject" else "Aborted.")
 
 
-def recommendation_decision(value: object) -> NegotiationDecision | None:
-    """Build the advisory decision from one relayed recommendation payload.
-
-    The forwarding agent sends a structured recommendation (action plus ``filledParams``); older relays
-    may send a plain string. A reject/abort recommendation is not an answer, so it returns
-    ``None`` and the operator decides without advice.
-    """
-    if isinstance(value, Mapping):
-        action = str(value.get("action") or "accept")
-        if action not in ("accept", "counter"):
-            return None
-        filled = value.get("filledParams")
-        counter = value.get("counterProposal")
-        return NegotiationDecision(
-            action=action,
-            rationale=str(value.get("rationale") or ""),
-            filled_params=dict(filled) if isinstance(filled, Mapping) else None,
-            counter_proposal=counter if isinstance(counter, str) else None,
-        )
-    if isinstance(value, str) and value.strip():
-        return NegotiationDecision(action="accept", rationale=value.strip())
-    return None
-
-
 __all__ = [
     "pure_answer_for",
     "pure_answer_from_event",
     "pure_base_target",
     "pure_corrected_target",
-    "recommendation_decision",
     "render_pure_answer",
 ]

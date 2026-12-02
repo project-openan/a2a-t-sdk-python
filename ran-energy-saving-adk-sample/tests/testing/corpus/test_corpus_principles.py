@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 import yaml
-from testing.corpus.principles import NegotiationPrinciples, load_principles
+from ossagent.decision.principles import NegotiationPrinciples, load_principles
 
 CORPUS_DIR = Path(__file__).resolve().parents[3] / "testing" / "corpus"
-PRINCIPLES_PATH = CORPUS_DIR / "negotiation-principles.yaml"
+PRINCIPLES_PATH = Path(__file__).resolve().parents[3] / "ossagent" / "decision" / "principles.yaml"
 
 
 def _write(tmp_path: Path, document: object) -> Path:

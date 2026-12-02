@@ -49,12 +49,30 @@ async def build_ossagent_runtime(
     if protocol == PROTOCOL_PURE:
         from ossagent.decision.pure.confirmation import PureConfirmationAnswer
 
+        run_spec = DemoRunCatalog.from_config(config).spec(
+            scenario, language=config.language
+        )
         if mode in (MODE_CONFIRM, MODE_MANUAL):
             # The pure hop has no protocol negotiation: the server asks with a plain text message
-            # and the operator confirms the answer in the same card the A2A-T form uses.
+            # and the operator confirms the answer in the same card the A2A-T form uses. Confirm
+            # mode adds the local OSS Agent recommendation; manual mode stays human-only.
+            recommender = None
+            if mode == MODE_CONFIRM:
+                from shared.model_factory import build_traced_adk_model
+
+                from ossagent.decision.provider import AdkDecisionProvider
+
+                recommender = AdkDecisionProvider(
+                    model=build_traced_adk_model(config),
+                    user_request=run_spec.user_request,
+                    session_db_path=config.client_db_path,
+                    agent_factory=decision_model_factory,
+                    policy=policy,
+                )
             pure_answer = PureConfirmationAnswer(
                 mode=mode,
                 timeout_seconds=config.manual_decision_timeout_seconds,
+                recommender=recommender,
             )
         else:
             # Automatic mode has no separate forwarder to draft a recommendation, so the client
@@ -65,9 +83,6 @@ async def build_ossagent_runtime(
             from ossagent.decision.provider import AdkDecisionProvider
             from ossagent.decision.pure.auto import build_auto_pure_answer
 
-            run_spec = DemoRunCatalog.from_config(config).spec(
-                scenario, language=config.language
-            )
             provider = AdkDecisionProvider(
                 model=build_traced_adk_model(config),
                 user_request=run_spec.user_request,

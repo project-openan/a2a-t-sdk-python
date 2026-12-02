@@ -13,7 +13,7 @@
 | `compare.py` | Task-T / 意图逐字段对比 |
 | `intent_schema.py` | 11 个意图键的结构契约（期望与下游观察值共用） |
 | `conditions.py` | 客户端条件 |
-| `principles.py` / `negotiation-principles.yaml` | 冻结的通用协商原则 |
+| `ossagent/decision/principles.py` / `principles.yaml` | 冻结的通用协商原则（OSS Agent 决策依据） |
 | `runner.py` | SDK 阶段驱动 |
 | `intent_judge.py` / `client_quality.py` | 确定性的意图/决策质量检查；语义项标记 unjudged |
 | `followup.py` | 拦截后补充信息请求 |

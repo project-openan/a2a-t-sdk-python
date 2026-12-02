@@ -13,6 +13,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -69,6 +70,7 @@ from shared.trace_propagation import (
 
 from ossagent.business.run_spec import RunCatalog
 from ossagent.decision.manual_answer import missing_item_labels
+from ossagent.decision.principles import load_principles
 from ossagent.decision.provider import DecisionTimeoutError, sweep_stale_sessions
 from ossagent.runtime.client_flow import ClientFlowResult, scripted_correction
 from ossagent.runtime.client_runtime import MODE_CONFIRM, MODE_MANUAL, build_poll_runtime
@@ -154,7 +156,7 @@ class _PolledTask:
     report: dict[str, object] | None
     #: Status message of an ``INPUT_REQUIRED`` Task (the vendor question, or a relayed one).
     text: str = ""
-    #: Metadata of that status message; the pure relay keeps ``round``/``recommendation`` here.
+    #: Metadata of that status message; the pure relay keeps its ``round`` and phase tags here.
     metadata: dict[str, object] | None = None
 
 
@@ -437,12 +439,25 @@ def _decision_origin(mode: str) -> str:
 def _waits_for_recommendation(run: RunState) -> bool:
     """Whether this run's confirmation waits for an agent recommendation before the page.
 
-    The confirmation card now opens on the server prompt and sends the operator's text directly;
-    no run waits for an advisory model answer. The helper stays so the dormant recommendation
-    plumbing keeps a single, explicit predicate.
+    Confirm mode is the only human mode with an agent recommendation, on both A2A-T and pure A2A.
+    The card opens after the recommendation attempt completes, never before it.
     """
-    del run
-    return False
+    return run.mode == MODE_CONFIRM
+
+
+@lru_cache(maxsize=1)
+def _confirm_decision_basis() -> DecisionBasis:
+    """Return the shared decision basis of a presentation confirm run.
+
+    Presentation runs use the shared negotiation principles without case-level conditions; a
+    tester run supplies its own frozen basis and never reaches this helper.
+    """
+    principles = load_principles()
+    return DecisionBasis(
+        principles=principles.text,
+        principles_version=principles.version,
+        client_conditions="",
+    )
 
 
 _UNROUTABLE_SPAN_WARN_INTERVAL_SECONDS: Final[float] = 30.0
@@ -1117,6 +1132,15 @@ class RunManager:
                 client_conditions=run.client_conditions,
             )
             run.apply_client_policy = False
+        elif run.mode == MODE_CONFIRM:
+            # The presentation's confirm recommendation uses the same shared principles as the
+            # tester, without case-level conditions. Mirror the fields the trace and transcript
+            # record so the basis is auditable even outside a tester batch.
+            basis = _confirm_decision_basis()
+            run.decision_basis = basis
+            run.negotiation_principles = basis.principles
+            run.principles_version = basis.principles_version
+            run.client_conditions = basis.client_conditions
         run.transcript = NegotiationTranscript(
             scenario=scenario,
             language=self._config.language,
@@ -1470,6 +1494,9 @@ class RunManager:
         #: the provider; this only mirrors it to late subscribers so a reload still shows why the
         #: run is idle.
         decision_wait_round: int | None = None
+        #: Round whose agent recommendation is being prepared. The confirmation card opens only
+        #: after it completes, so this activity is the only feedback while the model is running.
+        recommendation_wait_round: int | None = None
 
         def _decision_wait_detail(
             round_number: int,
@@ -1522,6 +1549,39 @@ class RunManager:
             except Exception:  # noqa: BLE001 - observation must not change the protocol result
                 _LOGGER.warning("decision wait cleanup failed for run %s", run.run_id, exc_info=True)
 
+        def _recommendation_wait_detail(round_number: int, *, status: str) -> dict[str, object]:
+            return {
+                "activityId": f"recommendation-wait:{round_number}",
+                "activityKind": "recommendation_wait",
+                "labelKey": "preparingRecommendation",
+                "stage": "recommendation",
+                "status": status,
+                "round": round_number,
+            }
+
+        def _show_recommendation_wait(round_number: int) -> None:
+            nonlocal recommendation_wait_round
+            recommendation_wait_round = round_number
+            try:
+                run.record_activity(_recommendation_wait_detail(round_number, status="running"))
+            except Exception:  # noqa: BLE001 - observation must not change the protocol result
+                _LOGGER.warning(
+                    "recommendation wait activity failed for run %s", run.run_id, exc_info=True
+                )
+
+        def _clear_recommendation_wait() -> None:
+            nonlocal recommendation_wait_round
+            round_number = recommendation_wait_round
+            if round_number is None:
+                return
+            recommendation_wait_round = None
+            try:
+                run.record_activity(_recommendation_wait_detail(round_number, status="done"))
+            except Exception:  # noqa: BLE001 - observation must not change the protocol result
+                _LOGGER.warning(
+                    "recommendation wait cleanup failed for run %s", run.run_id, exc_info=True
+                )
+
         def on_decision_window_expired(expired: DecisionTimeoutError) -> None:
             """Mirror one expired local window; never produce or send a decision."""
             try:
@@ -1551,42 +1611,17 @@ class RunManager:
                 _LOGGER.warning("decision wait expiry was not recorded for run %s", run.run_id, exc_info=True)
 
         def on_decision_requested(propose: NegotiationProposeView, session: NegotiationContext) -> None:
-            # The proposals are recorded in both modes because the finished run pairs them with the
-            # provider decisions; a manual decision panel only exists in manual mode.
+            # The proposals are recorded in every mode because the finished run pairs them with the
+            # provider decisions; a decision panel exists in manual and confirm modes.
             run.record_proposal(propose, session)
             run.proposals.append(propose)
             NEGOTIATION_ROUNDS_TOTAL.inc({"role": "server", "round": session.round})
             if _waits_for_recommendation(run):
-                # Open the decision surface immediately, before the model answers. The operator
-                # can decide now; a later recommendation is advisory and is dropped once the
-                # operator has submitted.
-                run.pending_decision = True
-                provider = getattr(run.runtime, "provider", None)
-                recommendation_timeout = getattr(provider, "recommendation_timeout_seconds", None)
-                run.broadcast(
-                    {
-                        "type": "decision_pending",
-                        "mode": run.mode,
-                        "proposal": propose.model_dump(),
-                        "round": session.round,
-                        "maxRounds": session.max_rounds,
-                        "performative": session.performative.value,
-                        "phase": "negotiation",
-                        "recommendationTimeoutSeconds": (
-                            float(recommendation_timeout)
-                            if isinstance(recommendation_timeout, (int, float))
-                            else None
-                        ),
-                        "requestedAt": now_iso(),
-                        "missingItems": list(missing_item_labels(propose.content)),
-                    }
-                )
-                _show_decision_wait(
-                    session.round,
-                    float(recommendation_timeout)
-                    if isinstance(recommendation_timeout, (int, float))
-                    else None,
-                )
+                # The card waits for the agent recommendation. Show a non-interactive activity and
+                # leave ``pending_decision`` false, so /decisions refuses an answer before the card
+                # exists. ``on_decision_recommended`` opens the card.
+                run.pending_decision = False
+                _show_recommendation_wait(session.round)
                 return
             if run.mode not in (MODE_MANUAL, MODE_CONFIRM):
                 return
@@ -1625,6 +1660,7 @@ class RunManager:
             )
             # The decision is consumed: the run is no longer waiting for a submission.
             run.pending_decision = False
+            _clear_recommendation_wait()
             _clear_decision_wait()
             NEGOTIATION_ROUNDS_TOTAL.inc({"role": "client", "round": session.round})
 
@@ -1634,10 +1670,10 @@ class RunManager:
             session: NegotiationContext,
         ) -> None:
             """Publish the recommendation, or an unavailable notice, and let the engineer decide."""
-            if _waits_for_recommendation(run) and not run.pending_decision:
-                # The operator already answered while the model was thinking. Publishing the late
-                # recommendation would reopen a card they already resolved.
+            if not _waits_for_recommendation(run):
                 return
+            # The recommendation attempt is over (success or failure); the card may open now.
+            _clear_recommendation_wait()
             run.pending_decision = True
             timeout_seconds = getattr(run.manual_provider, "timeout_seconds", None)
             _show_decision_wait(
@@ -1645,7 +1681,7 @@ class RunManager:
                 float(timeout_seconds) if isinstance(timeout_seconds, (int, float)) else None,
             )
             # A pure run has no negotiation provider: its confirmation answer owns the human
-            # moment and reports why a relayed recommendation is missing.
+            # moment and reports why the local recommendation is missing.
             provider = getattr(run.runtime, "provider", None) or getattr(run.runtime, "pure_answer", None)
             error = getattr(provider, "last_recommendation_error", None)
             frame = _recommendation_frame(
@@ -1665,6 +1701,22 @@ class RunManager:
                     round_number=session.round,
                     detail={
                         "reason": frame["recommendationError"],
+                        "negotiationKind": propose.kind,
+                    },
+                )
+            else:
+                run.emit_trace(
+                    kind="decision_recommended",
+                    phase=PHASE_NEGOTIATION,
+                    title="OSS Agent recommendation",
+                    round_number=session.round,
+                    detail={
+                        "action": decision.action,
+                        "rationale": decision.rationale,
+                        "filledParams": decision.filled_params,
+                        "confirmedIntent": decision.confirmed_intent,
+                        "feasibilitySummary": decision.feasibility_summary,
+                        "principlesVersion": run.principles_version,
                         "negotiationKind": propose.kind,
                     },
                 )

@@ -209,8 +209,11 @@ class FakeRuntime:
         target_context_id: str | None = None,
         target_server_task_id: str | None = None,
         target_server_context_id: str | None = None,
+        decision_basis: object | None = None,
+        apply_client_policy: bool = True,
     ) -> ClientFlowResult:
         del validate_before_send, enforce_required_fields, require_rate_target, site_level_rate_optional
+        del decision_basis, apply_client_policy
         self.run_id = run_id
         self.user_request = user_request
         self.conversation_context = conversation_context
@@ -1187,11 +1190,11 @@ async def test_manual_run_publishes_a_manual_decision_request(
     await _wait_status(client, run_id, lambda data: data["status"] != "running")
 
 
-async def test_confirm_run_opens_the_same_decision_surface_without_a_recommendation(
+async def test_confirm_run_opens_the_card_with_the_agent_recommendation(
     client: httpx.AsyncClient,
     runtimes: list[FakeRuntime],
 ) -> None:
-    """Confirm and manual share one card: the server prompt, no advisory model answer."""
+    """Confirm waits for the agent recommendation and opens the card with it."""
     start = await client.post(
         "/api/runs",
         json={"scenario": "information", "mode": "confirm", "transport": "sse"},
@@ -1212,7 +1215,7 @@ async def test_confirm_run_opens_the_same_decision_surface_without_a_recommendat
     requests = [payload for payload in _sse_payloads(events.text) if payload["type"] == "decision_requested"]
     assert len(requests) == 1
     assert requests[0]["mode"] == "confirm"
-    assert "recommendation" not in requests[0]
+    assert requests[0]["recommendation"]["action"] == "accept"
     assert requests[0]["proposal"]["kind"] == "information"
     assert requests[0]["timeoutSeconds"] == 5.0
     await _wait_status(client, run_id, lambda data: data["status"] != "running")

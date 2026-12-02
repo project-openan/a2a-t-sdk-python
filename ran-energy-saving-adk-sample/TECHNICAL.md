@@ -128,8 +128,9 @@ Reading the pipeline:
   Task-T exists.
 - `RunManager` owns the run, long-task tracking and persistence; `client_flow` owns performatives,
   rounds, preconditions and terminal handling.
-- The decision provider is model-backed in automatic mode and operator-backed in confirm/manual
-  mode. It returns a decision; it never emits a performative or advances a round.
+- The decision provider is model-backed in automatic and confirm modes. In confirm mode the model
+  produces an advisory recommendation; the operator's submitted decision is the only one sent.
+  Manual mode is operator-backed. The provider never emits a performative or advances a round.
 - The pure A2A hop uses `ossagent/runtime/pure_client_flow.py` and `ossagent/decision/pure/` but
   keeps the same ownership split.
 
@@ -137,7 +138,8 @@ Reading the pipeline:
 
 - **A2A-T**: Task-T + Negotiation-T extension. The SDK extracts the slots and generates the
   Task-T from the operator's original text; a `slot.*` failure blocks before a Task-T exists, and
-  the decision model answers information/target/feasibility proposals.
+  the decision model answers information/target/feasibility proposals (in confirm mode it
+  recommends and the engineer confirms).
 - **standard A2A**: a plain message and `TASK_STATE_INPUT_REQUIRED` continuation. Both paths use
   the same decision model and the same run/task stores.
 - The pure hop is **direct**: `UI → NMS` or `UI → local server`. The deprecated
@@ -151,7 +153,9 @@ Reading the pipeline:
    validation verdict.
 3. **Decision model** (`ossagent/decision/decision_model.py`): authors negotiation replies and
    the accept/reject/abort decision from the server proposal, the original request and the frozen
-   negotiation principles.
+   negotiation principles. In confirm mode the same model authors an advisory recommendation; the
+   engineer confirms or overrides it, and only the submitted decision is sent. The recommendation
+   uses the shared principles in `ossagent/decision/principles.yaml`.
 4. **Deterministic runtime** (`ossagent/runtime`): owns performatives, rounds, Task lifecycle,
    terminal states and precondition checks. The reference server's
    `testing/mock_nms/negotiation_policy.py` is the server-side counterpart, not a client rule.

@@ -62,6 +62,7 @@ class FakeRuntime:
         self.expire_windows = expire_windows
         self.skip_decision = skip_decision
         self.wait_sink: Callable[[DecisionTimeoutError], None] | None = None
+        self.recommendation_sink: Callable[..., None] | None = None
         self.conversation_context: str | None = None
         self.user_request: str | None = None
         self.closed = False
@@ -77,6 +78,10 @@ class FakeRuntime:
         """Accept the manager's expired-window observer."""
         self.wait_sink = sink
         return True
+
+    def set_recommendation_sink(self, sink: Callable[..., None] | None) -> None:
+        """Accept the manager's recommendation observer."""
+        self.recommendation_sink = sink
 
     async def run(
         self,
@@ -147,6 +152,12 @@ class FakeRuntime:
         )
         if on_decision_requested is not None:
             on_decision_requested(propose, session)
+        if self.recommendation_sink is not None:
+            self.recommendation_sink(
+                NegotiationDecision(action="accept", rationale="The proposal is acceptable."),
+                propose,
+                session,
+            )
         self.decision_entered.set()
         for window in range(self.expire_windows):
             if self.wait_sink is not None:
@@ -404,7 +415,7 @@ async def test_a_pure_waiting_decision_keeps_the_run_running(
     assert run.status == "finished"
 
 
-async def test_confirm_opens_the_decision_surface_without_a_recommendation(
+async def test_confirm_opens_the_decision_surface_with_the_agent_recommendation(
     tmp_path: Path,
     offline_config: SampleConfig,
 ) -> None:
@@ -423,9 +434,12 @@ async def test_confirm_opens_the_decision_surface_without_a_recommendation(
         requested = [frame for frame in run.messages if frame.get("type") == "decision_requested"]
         assert len(requested) == 1
         assert requested[0]["round"] == 1
-        assert "recommendation" not in requested[0]
+        assert requested[0]["recommendation"]["action"] == "accept"
         assert "timeoutSeconds" in requested[0]
         assert not any(frame.get("type") == "decision_pending" for frame in run.messages)
+        assert run.principles_version
+        assert any(span.get("kind") == "decision_basis_recorded" for span in run.traces)
+        assert any(span.get("kind") == "decision_recommended" for span in run.traces)
     finally:
         hold.set()
     await _finish(manager, run.run_id)

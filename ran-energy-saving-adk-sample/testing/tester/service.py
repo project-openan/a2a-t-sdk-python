@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from langfuse_export.config import Config as LangfuseConfig
+from ossagent.decision.principles import NegotiationPrinciples, load_principles
 from ossagent.runtime.client_runtime import MODE_AUTO
 from ossagent.runtime.run_metrics import build_run_metrics
 from ossagent.runtime.service import STATUS_FAILED, RunManager, RunState
@@ -74,7 +75,6 @@ from testing.corpus.followup import (
     original_dispatch_case,
 )
 from testing.corpus.intent_judge import STATUS_PASS, judge_intent
-from testing.corpus.principles import NegotiationPrinciples, load_principles
 from testing.corpus.runner import (
     STAGE_ERROR,
     STAGE_FAILED,

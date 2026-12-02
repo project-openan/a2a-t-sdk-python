@@ -37,6 +37,44 @@ def _card() -> DiscoveredAgent:
     )
 
 
+async def test_confirm_builds_a_confirming_provider_around_the_local_model(
+    offline_config: SampleConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Confirm mode always has the ADK recommendation provider behind the human wait."""
+    import ossagent.runtime.client_runtime as client_runtime
+    from ossagent.decision.provider import AdkDecisionProvider, ConfirmingDecisionProvider
+
+    async def fake_discover(**kwargs: object) -> DiscoveredAgent:
+        del kwargs
+        return _card()
+
+    async def fake_create(agent: object, client_config: ClientConfig | None = None) -> _FakeA2AClient:
+        del agent, client_config
+        return _FakeA2AClient()
+
+    monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
+    monkeypatch.setattr(client_runtime, "create_client", fake_create)
+    monkeypatch.setenv("A2AT_LANGUAGE", offline_config.language)
+
+    runtime = await build_ossagent_runtime(
+        offline_config,
+        "information",
+        "confirm",
+        "sse",
+        offline_config.discovery,
+        env_path=tmp_path / "missing.env",
+    )
+    try:
+        assert isinstance(runtime.provider, ConfirmingDecisionProvider)
+        assert isinstance(runtime.provider.structurer, AdkDecisionProvider)
+        assert runtime.manual_provider is runtime.provider
+        assert runtime.manual_structurer is runtime.provider.structurer
+    finally:
+        await runtime.aclose()
+
+
 async def test_runtime_attaches_the_trace_sink_before_building_and_clears_it_on_close(
     offline_config: SampleConfig,
     monkeypatch: pytest.MonkeyPatch,

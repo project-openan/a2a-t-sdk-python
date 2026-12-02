@@ -13,6 +13,8 @@ from shared.config import SampleConfig
 from shared.models import NegotiationDecision
 from shared.run_constants import FINAL_STATE_TASK_COMPLETED, PROTOCOL_PURE
 
+from tests.support.decision_provider import ScriptedDecisionProvider
+
 
 class _FakeTransport:
     """Return one pre-built batch per send and record the requests."""
@@ -31,27 +33,14 @@ class _FakeTransport:
         return self._batches.pop(0) if self._batches else []
 
 
-def _relayed_question() -> dict[str, object]:
+def _question() -> dict[str, object]:
     return {
         "kind": "status",
         "task_id": "outer-1",
         "context_id": "ctx-1",
         "state": "TASK_STATE_INPUT_REQUIRED",
         "text": "Please provide a real region.",
-        "metadata": {
-            "pure": {
-                "kind": "negotiation",
-                "phase": "question",
-                "round": 1,
-                "maxRounds": 5,
-                "recommendation": {
-                    "action": "accept",
-                    "rationale": "Region A",
-                    "text": "Region A",
-                    "filledParams": {"region": "Region A"},
-                },
-            }
-        },
+        "metadata": {"pure": {"kind": "negotiation", "phase": "question", "round": 1, "maxRounds": 5}},
     }
 
 
@@ -65,10 +54,19 @@ def _completed() -> dict[str, object]:
     }
 
 
-async def test_confirm_mode_answers_the_relayed_question(offline_config: SampleConfig) -> None:
-    """The runtime publishes the question, waits for the operator and sends the text answer."""
-    answer = PureConfirmationAnswer(mode=MODE_CONFIRM, timeout_seconds=1.0)
-    transport = _FakeTransport([[_relayed_question()], [_completed()]])
+async def test_confirm_mode_uses_the_local_recommendation(offline_config: SampleConfig) -> None:
+    """The runtime publishes the question, recommends locally, waits for the operator and sends."""
+    recommendation = NegotiationDecision(
+        action="accept",
+        rationale="Region A",
+        filled_params={"region": "Region A"},
+    )
+    answer = PureConfirmationAnswer(
+        mode=MODE_CONFIRM,
+        timeout_seconds=1.0,
+        recommender=ScriptedDecisionProvider([recommendation]),
+    )
+    transport = _FakeTransport([[_question()], [_completed()]])
     runtime = ClientRuntime(
         config=offline_config,
         run_spec=DemoRunCatalog().spec("information"),
@@ -131,7 +129,7 @@ async def test_a_scripted_pure_answer_publishes_the_relayed_question(
         del event
         return answers.pop(0)
 
-    transport = _FakeTransport([[_relayed_question()], [_completed()]])
+    transport = _FakeTransport([[_question()], [_completed()]])
     runtime = ClientRuntime(
         config=offline_config,
         run_spec=DemoRunCatalog().spec("information"),

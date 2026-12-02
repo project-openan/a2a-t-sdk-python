@@ -79,11 +79,13 @@ python run_demo.py --stop --reclaim-port  # 另回收本实例遗留的 Web UI
 2. SDK 从**运维原文**生成 Task-T，样例不重写请求、不猜测 slot。
 3. 执行 SDK slot 抽取；`slot.*` 失败在 Task-T 生成前拦截，生成的 Task-T 只记录为本地通过证据
    （不再做第二次校验调用）。
-4. 与网管协商：information / target / feasibility，客户端 ADK agent 负责每一次答复与决策。
+4. 与网管协商：information / target / feasibility。自动模式下由 ADK agent 直接产生答复与决策；
+   confirm 模式下 agent 产生建议（动作、理由与具体值），由工程师确认或改写，只有确认后的决策
+   会发送。
 5. 发送已接受请求，跟踪 Task 到终态（含长任务），发布报告。
 
-Web UI 保留 approval 1（`--mode confirm`）。执行审批属于厂商网管，样例不再提供本地 MIE/MML
-审批环节。
+Web UI 保留 approval 1（`--mode confirm`）；confirm 模式还会在工程师确认前展示 agent 的协商
+建议。manual 模式保持纯人工。执行审批属于厂商网管，样例不再提供本地 MIE/MML 审批环节。
 
 ## 3. 测试台
 
