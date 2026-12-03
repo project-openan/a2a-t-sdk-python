@@ -10,7 +10,10 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ossagent.decision.provider import DecisionSessions
 
 from shared.config import INTENT_MODE_PROCESSED, SampleConfig
 from shared.run_constants import PROTOCOL_A2A_T, PROTOCOL_PURE
@@ -32,6 +35,7 @@ async def build_ossagent_runtime(
     prepared_task_t: str | None = None,
     prepared_filled: Mapping[str, object] | None = None,
     pure_reply_source: str = "",
+    decision_sessions: DecisionSessions | None = None,
 ) -> Any:
     """Build one OSS Agent runtime with the sample business catalog."""
     from ossagent.business.catalog import DemoRunCatalog
@@ -69,6 +73,7 @@ async def build_ossagent_runtime(
                     agent_factory=decision_model_factory,
                     policy=policy,
                     run_id=run_id,
+                    sessions=decision_sessions,
                 )
             pure_answer = PureConfirmationAnswer(
                 mode=mode,
@@ -91,6 +96,7 @@ async def build_ossagent_runtime(
                 agent_factory=decision_model_factory,
                 policy=policy,
                 run_id=run_id,
+                sessions=decision_sessions,
             )
             # A value the client cannot ground is asked of the EMS (which owns the inventory) and
             # refused after three unanswered questions; the pure answer object owns that budget.
@@ -126,4 +132,5 @@ async def build_ossagent_runtime(
         intent_processor_factory=intent_processor_factory,
         prepared_task_t=prepared_task_t,
         prepared_filled=prepared_filled,
+        decision_sessions=decision_sessions,
     )

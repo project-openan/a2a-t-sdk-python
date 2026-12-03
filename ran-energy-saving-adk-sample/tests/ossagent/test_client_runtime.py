@@ -409,6 +409,48 @@ async def test_a_pure_runtime_sends_message_send_when_the_mode_is_send(
         await runtime.aclose()
 
 
+async def test_a_pure_runtime_does_not_build_the_display_only_intent_reader(
+    offline_config: SampleConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Pure A2A sends the raw request: its display-only ADK reader must not be constructed."""
+    import ossagent.runtime.client_runtime as client_runtime
+    from shared.run_constants import PROTOCOL_PURE
+
+    async def fake_discover(**kwargs: object) -> DiscoveredAgent:
+        del kwargs
+        return _card()
+
+    async def fake_create(agent: object, client_config: ClientConfig | None = None) -> _FakeA2AClient:
+        del agent, client_config
+        return _FakeA2AClient()
+
+    built: list[str] = []
+
+    def fake_intent_processor(config: SampleConfig) -> object:
+        del config
+        built.append("intent")
+        raise AssertionError("a pure run must not build the display-only intent reader")
+
+    monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
+    monkeypatch.setattr(client_runtime, "create_client", fake_create)
+    monkeypatch.setattr("ossagent.understanding.processor.build_demo_intent_processor", fake_intent_processor)
+    runtime = await build_ossagent_runtime(
+        replace(offline_config, intent_mode="processed"),
+        "outage",
+        "auto",
+        "sse",
+        "direct",
+        protocol=PROTOCOL_PURE,
+        env_path=tmp_path / "missing.env",
+    )
+    try:
+        assert built == []
+    finally:
+        await runtime.aclose()
+
+
 async def test_a_direct_pure_auto_run_negotiates_with_the_decision_agent(
     offline_config: SampleConfig,
     monkeypatch: pytest.MonkeyPatch,

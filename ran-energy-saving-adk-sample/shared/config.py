@@ -96,7 +96,9 @@ ADK_MODEL_PROVIDER_ENV_KEY = "ADK_MODEL_PROVIDER"
 ADK_MODEL_NAME_ENV_KEY = "ADK_MODEL_NAME"
 ADK_MODEL_API_BASE_ENV_KEY = "ADK_MODEL_API_BASE"
 ADK_MODEL_API_KEY_ENV_KEY = "ADK_MODEL_API_KEY"
-#: Whether ADK may put a response schema and tools into the same model request.
+#: Whether ADK may put a response schema and tools into the same model request. Only a
+#: tool-bearing agent is affected: the two OSS agents declare no tools, so the setting is inert
+#: for them until one is added.
 ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS_ENV_KEY = "ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS"
 DISCOVERY_ENV_KEY = "A2AT_SAMPLE_DISCOVERY"
 TRANSPORT_ENV_KEY = "A2AT_SAMPLE_TRANSPORT"

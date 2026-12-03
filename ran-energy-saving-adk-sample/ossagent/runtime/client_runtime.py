@@ -86,6 +86,7 @@ from ossagent.decision.policy import ClientPolicy
 from ossagent.decision.provider import (
     AdkDecisionProvider,
     ConfirmingDecisionProvider,
+    DecisionSessions,
     ManualDecisionProvider,
     NegotiationDecisionProvider,
 )
@@ -309,6 +310,7 @@ def _decision_provider(
     run_id: str = "",
     model: Any | None = None,
     decision_model_factory: Callable[[Any], Any] | None = None,
+    decision_sessions: DecisionSessions | None = None,
 ) -> NegotiationDecisionProvider:
     """Build the decision provider of one client mode.
 
@@ -330,6 +332,7 @@ def _decision_provider(
             run_id=run_id,
             model=model,
             decision_model_factory=decision_model_factory,
+            decision_sessions=decision_sessions,
         )
         if mode == MODE_CONFIRM:
             # The agent recommendation is advisory; the provider publishes it and then waits for
@@ -349,6 +352,7 @@ def _build_adk_decision_provider(
     run_id: str = "",
     model: Any | None,
     decision_model_factory: Callable[[Any], Any] | None,
+    decision_sessions: DecisionSessions | None = None,
 ) -> AdkDecisionProvider:
     """Build one ADK decision provider for automatic decisions or manual-answer structuring."""
     # The traced wrapper keeps the ADK decision turns visible in the trace timeline. The original
@@ -361,6 +365,7 @@ def _build_adk_decision_provider(
         agent_factory=decision_model_factory,
         policy=ClientPolicy.from_config(config),
         run_id=run_id,
+        sessions=decision_sessions,
     )
 
 
@@ -1014,6 +1019,7 @@ async def build_client_runtime(
     intent_processor_factory: Callable[[SampleConfig], IntentProcessor] | None = None,
     prepared_task_t: str | None = None,
     prepared_filled: Mapping[str, object] | None = None,
+    decision_sessions: DecisionSessions | None = None,
 ) -> ClientRuntime:
     """Assemble the client runtime of one run.
 
@@ -1033,6 +1039,8 @@ async def build_client_runtime(
             A2A-T SDK facade and the negotiation decision provider entirely.
         intent_processor_factory: optional builder of the business intent layer; when omitted,
             processed mode falls back to the raw text.
+        decision_sessions: process-level decision session holder; when supplied, every run of the
+            process shares one ADK decision session service.
 
     Returns:
         The assembled runtime; the caller owns it and must call :meth:`ClientRuntime.aclose`.
@@ -1051,7 +1059,13 @@ async def build_client_runtime(
         raise ClientRuntimeError(f"Unsupported protocol: {protocol}; expected one of {SUPPORTED_PROTOCOLS}")
 
     run_spec = catalog.spec(scenario, language=config.language)
-    intent_processor = intent_processor_factory(config) if intent_processor_factory is not None else None
+    # Pure A2A sends the raw request: the display-only intent reader is never used on that path,
+    # so do not pay for its ADK app, runner and model construction.
+    intent_processor = (
+        intent_processor_factory(config)
+        if intent_processor_factory is not None and protocol != PROTOCOL_PURE
+        else None
+    )
     register_traced_providers()
     # Task-local: a concurrent run built on the same loop gets its own sink, and `aclose` clears
     # only this runtime's override.
@@ -1191,6 +1205,7 @@ async def build_client_runtime(
                         run_id=run_id,
                         model=None,
                         decision_model_factory=decision_model_factory,
+                        decision_sessions=decision_sessions,
                     )
                 except Exception as exc:  # noqa: BLE001 - optional preview capability
                     _LOGGER.warning("manual answer parsing unavailable: %s", exc)
@@ -1201,6 +1216,7 @@ async def build_client_runtime(
                 mode,
                 run_id=run_id,
                 decision_model_factory=decision_model_factory,
+                decision_sessions=decision_sessions,
             )
             if isinstance(provider, ConfirmingDecisionProvider):
                 # The confirmation mode already builds an ADK provider for its recommendation;
@@ -1218,6 +1234,7 @@ async def build_client_runtime(
                         run_id=run_id,
                         model=None,
                         decision_model_factory=decision_model_factory,
+                        decision_sessions=decision_sessions,
                     )
                 except Exception as exc:  # noqa: BLE001 - optional preview capability
                     _LOGGER.warning("manual answer parsing unavailable: %s", exc)
