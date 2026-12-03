@@ -226,6 +226,9 @@ class RunState:
     #: Latest Task state the remote side pushed. A ``GET /tasks/{id}`` poll refreshes the identity
     #: only: the vendor's push channel is the authoritative state signal.
     latest_task_state: str | None = None
+    #: Status timestamp that produced :attr:`latest_task_state`. A buffered/replayed frame from
+    #: before a follow-up must not regress a newer state (the tester's acceptance check reads it).
+    latest_status_timestamp: str | None = None
     #: The vendor's submission success copy, latched the first time it is pushed. The contract
     #: appends ``Task creation succeeded{...}`` / ``Task modification succeeded{...}`` to the status
     #: that accepts a request, and a bare ``TASK_STATE_SUBMITTED`` without it is only an
@@ -762,12 +765,31 @@ class RunState:
         context_id = _string_value(event.get("context_id"))
         if context_id is not None:
             self.remote_context_id = context_id
-        if state is not None:
+        if state is not None and not self._is_stale_status(event):
             self.latest_task_state = state
+            timestamp = _string_value(event.get("timestamp"))
+            if timestamp is not None:
+                self.latest_status_timestamp = timestamp
         text = _string_value(event.get("text"))
         if text is not None and is_acceptance_copy(text):
             self.acceptance_copy = text
         return entry
+
+    def _is_stale_status(self, event: Mapping[str, object]) -> bool:
+        """Return whether one status frame predates the state already applied.
+
+        A follow-up binds the same Task and the transport replays frames buffered before the new
+        run subscribed. Those older frames arrive after the new request's own statuses and would
+        otherwise overwrite them (a baseline ``WORKING`` frame overwriting the negotiation's
+        ``INPUT_REQUIRED``). Frames without a timestamp keep the historical arrival-order behavior.
+        """
+        if _string_value(event.get("kind")) != "status":
+            return False
+        incoming = _string_value(event.get("timestamp"))
+        applied = self.latest_status_timestamp
+        if incoming is None or applied is None:
+            return False
+        return incoming < applied
 
     def _promote_intent_span(self, intent: Mapping[str, object]) -> None:
         """Give the pure-A2A business intent its own span.

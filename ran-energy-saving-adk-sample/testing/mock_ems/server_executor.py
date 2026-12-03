@@ -55,7 +55,13 @@ from shared.config import SampleConfig
 from shared.logging_setup import log_context
 from shared.metrics import SERVER_TASKS_TOTAL
 from shared.trace import PHASE_EXECUTION, Span, current_trace, emit_span, trace_scope
-from shared.trace_propagation import annotate_run_id, current_run_id
+from shared.trace_propagation import (
+    RUN_ID_HEADER,
+    annotate_run_id,
+    current_conversation_id,
+    current_run_id,
+    inbound_request_scope,
+)
 
 from testing.mock_ems.pre_task_negotiation import NegotiationOutcome
 from testing.mock_ems.pure_a2a import is_standard_a2a_request
@@ -244,11 +250,38 @@ def _metadata(context: RequestContext) -> dict[str, object]:
     return metadata_to_dict(message.metadata) if message is not None else {}
 
 
+def _request_headers(context: RequestContext) -> dict[str, str]:
+    """Return the HTTP headers of this request, lowercased.
+
+    ``DefaultServerCallContextBuilder`` stores the headers in ``call_context.state``. They belong
+    to the current request even when the server executes it inside the long-lived A2A task created
+    by the first request, where ambient ContextVars still hold that first request's values.
+    """
+    call_context = getattr(context, "call_context", None)
+    state = getattr(call_context, "state", None)
+    if not isinstance(state, Mapping):
+        return {}
+    headers = state.get("headers")
+    if not isinstance(headers, Mapping):
+        return {}
+    return {str(key).lower(): str(value) for key, value in headers.items()}
+
+
 def _run_id(context: RequestContext) -> str:
-    """Return the Run Explorer run id carried by the current trace or message."""
-    trace_run_id = current_trace().run_id or current_run_id()
+    """Return the Run Explorer run id of this request.
+
+    The request's own correlation header wins over the ambient ContextVar: a follow-up request is
+    executed by the A2A task created for the first request, so ``current_run_id()`` there is stale.
+    """
+    headers = _request_headers(context)
+    trace_run_id = current_trace().run_id
+    if not trace_run_id:
+        trace_run_id = headers.get(RUN_ID_HEADER, "").strip() or current_run_id()
     if trace_run_id:
-        annotate_run_id(trace_run_id)
+        annotate_run_id(
+            trace_run_id,
+            conversation_id=current_conversation_id() or None,
+        )
         return trace_run_id
     value = _metadata(context).get(SAMPLE_RUN_ID_METADATA_KEY)
     run_id = value if isinstance(value, str) else ""
@@ -1086,49 +1119,55 @@ class NegotiationAgentExecutor(AgentExecutor):
             context: inbound A2A request context.
             event_queue: A2A event queue of this request.
         """
+        headers = _request_headers(context)
         run_id = self._resolve_run_id(context) or ""
         metadata = _metadata(context)
         message = context.message
-        detail = request_detail(
-            protocol="pure" if is_standard_a2a_request(context) else "a2a-t",
-            metadata=metadata,
-            message_id=str(message.message_id or "") if message is not None else None,
-            template_uri=str(metadata.get(TEMPLATE_URI_METADATA_KEY) or "") or None,
-            run_id=run_id,
-            context_id=context.context_id,
-            task_id=context.task_id,
-        )
         started = trace_now()
         status = "ok"
         outcome_name = "execute"
         error: str | None = None
-        with trace_scope(
-            run_id=run_id or None,
-            role="server",
-            context_id=context.context_id,
-            stage="server_execution_agent",
-        ):
-            trace, token = begin_request(context, run_id=run_id, detail=detail)
-            traced_queue = TracedEventQueue(event_queue)
-            try:
-                outcome_name = await self._dispatch(context, traced_queue)
-            except asyncio.CancelledError:
-                status = "cancelled"
-                outcome_name = "cancelled"
-                raise
-            except Exception as exc:  # noqa: BLE001 - record the error and re-raise unchanged
-                status = "error"
-                error = f"{type(exc).__name__}: {exc}"
-                raise
-            finally:
-                finish_request(
-                    trace,
-                    status=status,
-                    outcome=outcome_name,
-                    duration_ms=(trace_now() - started) * 1000.0,
-                    error=error,
-                )
-                reset_request_trace(token)
+        # A follow-up is executed by the A2A task created for the first request, so the ambient
+        # ContextVars (run id, trace id, conversation, user, decision mode) still describe that
+        # first request. Re-bind them from this request's headers, and attach its traceparent as
+        # the OTel parent for the SDK spans created while handling it.
+        with inbound_request_scope(headers, run_id=run_id or None):
+            detail = request_detail(
+                protocol="pure" if is_standard_a2a_request(context) else "a2a-t",
+                metadata=metadata,
+                message_id=str(message.message_id or "") if message is not None else None,
+                template_uri=str(metadata.get(TEMPLATE_URI_METADATA_KEY) or "") or None,
+                run_id=run_id,
+                context_id=context.context_id,
+                task_id=context.task_id,
+            )
+            with trace_scope(
+                run_id=run_id or None,
+                role="server",
+                context_id=context.context_id,
+                stage="server_execution_agent",
+            ):
+                trace, token = begin_request(context, run_id=run_id, detail=detail)
+                traced_queue = TracedEventQueue(event_queue)
+                try:
+                    outcome_name = await self._dispatch(context, traced_queue)
+                except asyncio.CancelledError:
+                    status = "cancelled"
+                    outcome_name = "cancelled"
+                    raise
+                except Exception as exc:  # noqa: BLE001 - record the error and re-raise unchanged
+                    status = "error"
+                    error = f"{type(exc).__name__}: {exc}"
+                    raise
+                finally:
+                    finish_request(
+                        trace,
+                        status=status,
+                        outcome=outcome_name,
+                        duration_ms=(trace_now() - started) * 1000.0,
+                        error=error,
+                    )
+                    reset_request_trace(token)
 
     async def _dispatch(self, context: RequestContext, event_queue: EventQueue) -> str:
         """Route one request outcome and return the request-level outcome name."""
@@ -1158,14 +1197,48 @@ class NegotiationAgentExecutor(AgentExecutor):
                 message=status_message,
             )
             return "input_required"
+        if outcome.task_updates:
+            # A follow-up on an existing Task may not answer with a standalone Message: the A2A
+            # consumer only accepts Task events in task mode and would fail the whole Task.
+            task = context.current_task
+            if task is None:
+                raise ValueError("A Task-scoped response requires an existing Task")
+            updater = TaskUpdater(event_queue, task.id, task.context_id)
+            for update in outcome.task_updates:
+                await updater.update_status(update.state, message=update.message)
+            return "task_status"
         if outcome.short_circuit:
             if outcome.terminal_task is not None:
+                task = context.current_task
+                if task is not None:
+                    # The terminal Task built by the pre-task flow carries the same state and
+                    # message; publishing it as a status keeps a follow-up's response Task-scoped.
+                    terminal = outcome.terminal_task
+                    updater = TaskUpdater(event_queue, task.id, task.context_id)
+                    await updater.update_status(
+                        terminal.status.state,
+                        message=(
+                            terminal.status.message if terminal.status.HasField("message") else None
+                        ),
+                    )
+                    return "rejected"
                 await event_queue.enqueue_event(outcome.terminal_task)
                 return "rejected"
             if outcome.message is None:
                 raise ValueError(
                     "The pre-task handler short-circuited without a message or a terminal task"
                 )
+            task = context.current_task
+            if task is not None:
+                # Defense in depth: a short-circuit Message is message-mode only. A follow-up
+                # whose handler still returns one must not reach the A2A consumer, which would
+                # reject it and mark the existing Task FAILED.
+                updater = TaskUpdater(event_queue, task.id, task.context_id)
+                await updater.update_status(
+                    TaskState.TASK_STATE_WORKING,
+                    message=outcome.message,
+                )
+                return "task_status"
             await event_queue.enqueue_event(outcome.message)
             return "short_circuit"
         if outcome.task_request is None:
@@ -1195,24 +1268,29 @@ class NegotiationAgentExecutor(AgentExecutor):
         return "execute"
 
     def _resolve_run_id(self, context: RequestContext) -> str | None:
-        """Return the client run id from the header or the legacy message metadata.
+        """Return the client run id carried by this request.
 
-        The header is the current contract; ``sampleRunId`` remains the fallback for an external
-        client that only knows the sample's message convention. The value is sticky per context so
-        a follow-up without either signal keeps the same run.
+        The request header is the contract; ``sampleRunId`` is the fallback for an external client
+        that only knows the sample's message convention. The sticky per-context value is the last
+        resort for a follow-up that carries neither signal. Ambient ``current_run_id()`` is
+        deliberately not consulted: the A2A task that executes a follow-up was created by the
+        first request, so its ContextVars belong to that earlier run.
         """
         key = context.context_id or context.task_id or ""
         metadata = _metadata(context)
         advertised = metadata.get(SAMPLE_RUN_ID_METADATA_KEY)
-        header_run_id = current_run_id()
-        if isinstance(advertised, str) and advertised.strip():
+        header_run_id = _request_headers(context).get(RUN_ID_HEADER, "").strip()
+        if not header_run_id and isinstance(advertised, str):
             header_run_id = advertised.strip()
         if header_run_id:
             with self._run_ids_lock:
                 self._run_ids[key] = header_run_id
             return header_run_id
         with self._run_ids_lock:
-            return self._run_ids.get(key)
+            sticky = self._run_ids.get(key)
+        # Last resort for a request that carries no identity at all (an embedding caller or an
+        # older external client). The ambient value is never allowed to override a header.
+        return sticky or (current_run_id() or None)
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         """Delegate cancellation to the graph executor."""

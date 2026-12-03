@@ -44,6 +44,7 @@ from protocol.messages import (
     SAMPLE_PROPOSAL_METADATA_KEY,
     STRUCTURED_ERRORS_METADATA_KEY,
 )
+from protocol.negotiation_kind import PROPOSE_TEMPLATE_URI_BY_KIND, NegotiationKind
 from shared.config import SampleConfig
 from shared.trace import set_global_sink
 from testing.mock_ems.pre_task_negotiation import NegotiationOutcome, PreTaskNegotiationHandler
@@ -757,6 +758,77 @@ async def test_modify_follow_up_is_validated_and_returns_a_modify_outcome() -> N
     assert len(server.task_calls) == 1
 
 
+async def test_modify_follow_up_opens_a_task_scoped_negotiation_for_an_infeasible_outage() -> None:
+    """An infeasible Modify is negotiated on the existing Task, not answered with a Message."""
+    gate, server = _gate()
+    server.task_params = {
+        "operationType": "Modify",
+        "region": "Region A",
+        "guaranteedThroughputTarget": "{08:00~12:00,10Mbps}, {12:00~18:00,5Mbps}",
+        "backgroundEvent": "power outage from 08:00 to 18:00",
+        "siteList": "Site 1,Site 2",
+    }
+    prompt = (
+        "## Operation Type\n\nModify\n\n## Task Type\n\nRAN energy saving\n\n"
+        "## Task Context\n\npower outage from 08:00 to 18:00, "
+        "target {08:00~12:00,10Mbps}, {12:00~18:00,5Mbps}"
+    )
+    task = Task(
+        id="task-1",
+        context_id=CONTEXT_ID,
+        status=TaskStatus(state=TaskState.TASK_STATE_WORKING),
+    )
+
+    outcome = await gate.handle(_make_context(_initial_message(prompt), current_task=task))
+
+    assert outcome.short_circuit is True
+    assert outcome.message is None
+    assert len(outcome.task_updates) == 1
+    update = outcome.task_updates[0]
+    assert update.state == TaskState.TASK_STATE_INPUT_REQUIRED
+    assert update.message is not None
+    metadata = _metadata(update.message)
+    assert NEGOTIATION_T_EXTENSION_URI in metadata
+    assert server.propose_generations
+
+
+async def test_task_scoped_accept_continues_the_existing_task_as_a_modify() -> None:
+    """The accept of a task-scoped negotiation refills the Task-T and runs the Modify."""
+    gate, server = _gate()
+    accepted_prompt = (
+        "## Operation Type\n\nModify\n\n## Task Type\n\nRAN energy saving\n\n"
+        "## Task Context\n\npower outage from 08:00 to 12:00, "
+        "target {08:00~12:00,2Mbps}, {12:00~18:00,5Mbps}"
+    )
+    server.task_params = {
+        "operationType": "Modify",
+        "region": "Region A",
+        "guaranteedThroughputTarget": "{08:00~12:00,2Mbps}, {12:00~18:00,5Mbps}",
+        "backgroundEvent": "power outage from 08:00 to 12:00",
+        "siteList": "Site 1,Site 2",
+    }
+    message = _negotiation_message(
+        NegotiationPerformative.ACCEPT,
+        round_number=2,
+        template_uri=PROPOSE_TEMPLATE_URI_BY_KIND[NegotiationKind.FEASIBILITY],
+        task_prompt=accepted_prompt,
+    )
+    task = Task(
+        id="task-1",
+        context_id=CONTEXT_ID,
+        status=TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED),
+    )
+
+    outcome = await gate.handle(_make_context(message, current_task=task))
+
+    assert outcome.short_circuit is False
+    assert outcome.task_request is not None
+    assert outcome.modify_prompt == accepted_prompt
+    assert outcome.modify_params is not None
+    assert outcome.modify_params["operationType"] == "Modify"
+    assert server.accept_calls
+
+
 async def test_modify_follow_up_rejects_a_completed_task() -> None:
     gate, server = _gate()
     server.task_params = {
@@ -773,9 +845,17 @@ async def test_modify_follow_up_rejects_a_completed_task() -> None:
         status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED),
     )
 
-    result = _assert_no_task(await gate.handle(_make_context(message, current_task=task)))
+    outcome = await gate.handle(_make_context(message, current_task=task))
 
-    assert "not in a modifiable state" in result.parts[0].text
+    # A follow-up is answered on the existing Task: a standalone Message would be rejected by
+    # the A2A consumer and would mark the Task FAILED.
+    assert outcome.short_circuit is True
+    assert outcome.message is None
+    assert len(outcome.task_updates) == 1
+    update = outcome.task_updates[0]
+    assert update.state == TaskState.TASK_STATE_WORKING
+    assert update.message is not None
+    assert "not in a modifiable state" in update.message.parts[0].text
 
 
 async def test_initial_modify_task_t_is_rejected_without_an_existing_task() -> None:
