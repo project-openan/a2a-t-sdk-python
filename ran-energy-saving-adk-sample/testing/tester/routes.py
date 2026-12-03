@@ -135,6 +135,11 @@ def build_tester_routes(
         del request
         return FileResponse(TESTER_DIR / "copy.js", media_type="text/javascript")
 
+    async def catalog_query_module(request: Request) -> Response:
+        """Serve the case-catalog id expression parser as an ES module."""
+        del request
+        return FileResponse(TESTER_DIR / "catalog_query.js", media_type="text/javascript")
+
     async def meta(request: Request) -> Response:
         """Describe what the page may offer."""
         del request
@@ -400,6 +405,7 @@ def build_tester_routes(
         Route("/tester/app.css", stylesheet),
         Route("/tester/main.js", script),
         Route("/tester/copy.js", copy_module),
+        Route("/tester/catalog_query.js", catalog_query_module),
         Route("/api/tester/meta", meta),
         Route("/api/tester/catalog", catalog_rows),
         # Must precede the ``{case_id}`` route: Starlette matches in declaration order and would

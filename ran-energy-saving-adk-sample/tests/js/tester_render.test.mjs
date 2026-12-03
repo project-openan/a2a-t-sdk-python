@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
+import * as catalogQueryModule from "../../testing/tester/catalog_query.js";
 import * as copyModule from "../../testing/tester/copy.js";
 
 // ``void init()`` runs at load time; the fake DOM cannot serve it, and nothing here awaits it.
@@ -102,6 +103,7 @@ const context = vm.createContext({
   document: fakeDocument,
   window: fakeWindow,
   ...copyModule,
+  ...catalogQueryModule,
   console,
   fetch: fakeWindow.fetch,
   setTimeout: fakeWindow.setTimeout,

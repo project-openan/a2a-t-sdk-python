@@ -669,6 +669,15 @@ async def test_the_tester_serves_its_copy_module(
     assert "export const COPY" in response.text
 
 
+async def test_the_tester_serves_its_catalog_query_module(
+    client: httpx.AsyncClient,
+) -> None:
+    response = await client.get("/tester/catalog_query.js")
+    assert response.status_code == 200
+    assert "text/javascript" in response.headers["content-type"]
+    assert "export function parseCaseIdQuery" in response.text
+
+
 async def test_error_bodies_follow_the_process_language(
     client: httpx.AsyncClient,
 ) -> None:
@@ -748,6 +757,23 @@ def test_tester_render_harness_runs_in_node() -> None:
 
     assert result.returncode == 0, result.stderr
     assert "tester render harness: ok" in result.stdout
+
+
+def test_tester_catalog_query_harness_runs_in_node() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    harness = Path(__file__).resolve().parents[2] / "js" / "tester_catalog_query.test.mjs"
+
+    result = subprocess.run(
+        [node, str(harness)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "tester catalog query harness: ok" in result.stdout
 
 
 async def test_the_status_page_reports_the_process_and_is_linked_from_the_tester(
