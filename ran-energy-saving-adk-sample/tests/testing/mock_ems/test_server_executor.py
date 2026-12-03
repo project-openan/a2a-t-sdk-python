@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
@@ -35,6 +37,7 @@ from google.protobuf.struct_pb2 import Struct
 from protocol.messages import SAMPLE_PROPOSAL_METADATA_KEY, TASK_TEMPLATE_URI
 from shared.config import MODEL_MODE_LIVE, SampleConfig
 from shared.metrics import render_prometheus, reset_metrics
+from shared.trace import set_global_sink
 from shared.trace_propagation import propagated_trace
 from testing.mock_ems import ran_data
 from testing.mock_ems.agent.factory import build_server_agent, server_agent_factory
@@ -322,6 +325,57 @@ async def test_langgraph_executor_publishes_task_artifacts_and_report(
     assert "Energy saving:" in task_t_report
     assert report.artifact.parts[0].HasField("data")
     assert report.artifact.parts[1].text
+
+
+async def test_a_cancelled_planner_leaves_a_server_span(
+    offline_config: SampleConfig,
+) -> None:
+    """An accepted-only run cancels the planner; the server must still leave evidence."""
+    started = asyncio.Event()
+    spans: list[dict[str, object]] = []
+
+    class BlockingGraph:
+        async def astream(
+            self, *args: object, **kwargs: object
+        ) -> AsyncIterator[dict[str, object]]:
+            del args, kwargs
+            started.set()
+            await asyncio.Event().wait()
+            yield {}  # pragma: no cover - cancellation ends the generator first
+
+    class BlockingAgent:
+        graph = BlockingGraph()
+        initial_messages: list[object] = []
+        report_tool_name = "generate_report"
+        model = "blocked-model"
+        system_prompt = ""
+
+        @staticmethod
+        def parse_tool_result(content: str) -> dict[str, object]:
+            del content
+            return {}
+
+    set_global_sink(spans.append)
+    try:
+        context = _make_context()
+        executor = LangGraphTaskExecutor(
+            agent_factory=lambda *_args, **_kwargs: BlockingAgent(),
+            config=offline_config,
+        )
+        queue = RecordingEventQueue()
+        running = asyncio.create_task(executor.execute(context, queue))
+        await asyncio.wait_for(started.wait(), timeout=5)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+    finally:
+        set_global_sink(None)
+
+    cancelled = [span for span in spans if span.get("title") == "Planner cancelled"]
+    assert len(cancelled) == 1
+    assert cancelled[0]["kind"] == "llm"
+    assert cancelled[0]["status"] == "error"
+    assert str(cancelled[0]["parentSpanId"]).startswith("exec_server_")
 
 
 async def test_langgraph_executor_fails_when_the_planner_cannot_generate_a_report(
