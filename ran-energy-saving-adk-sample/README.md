@@ -11,9 +11,6 @@ It also ships a **local RAN reference server** so the client can be exercised wi
 
 ## Scope
 
-This sample covers **RAN energy saving**: Create/Modify, region and site list, segmented
-throughput guarantees, background events, RAT/shutdown frequencies and aggressiveness.
-
 ### Scenarios
 
 The scenarios are wireless energy-saving use cases built around creating and modifying
@@ -33,23 +30,21 @@ and a launcher, not an offline package, backup/upgrade or permission model.
 flowchart LR
     engineer(["Engineer"])
 
-    subgraph ui["Web UI process — web.serve :8080"]
+    subgraph ui["OSS Agent — :8080"]
         presentation["Presentation"]
-        agent["OSS Agent<br/>decision model + deterministic runtime"]
+        agent["OSS Agent core<br/>workflow + negotiation decider"]
         tester["/tester acceptance console"]
-        receiver["Webhook receiver :9000"]
         presentation --> agent
         tester --> agent
-        receiver --> agent
     end
 
-    ems["Vendor EMS<br/>A2A-T / standard A2A"]
-    ref["Local RAN reference server<br/>testing.mock_ems.server_app :8000<br/>(optional)"]
+    ems["RAN Agent<br/>A2A-T / standard A2A"]
+    ref["Mocked RAN Agent<br/>:8000<br/>(optional)"]
 
     engineer --> presentation
     agent -->|"A2A-T: Task-T + Negotiation-T<br/>or A2A: message + INPUT_REQUIRED"| ems
     agent -->|"same protocols, pre-lab only"| ref
-    ems -.->|"webhook push by taskId / contextId"| receiver
+    ems -.->|"webhook push by taskId / contextId"| agent
 ```
 
 
@@ -57,9 +52,13 @@ flowchart LR
 
 | Path | Role |
 |---|---|
-| `ossagent/` | the OSS Agent: request understanding, decision model, pure-A2A strategy, runtime (`runtime/`), business assets (`business/`) and composition |
-| `web/` | presentation UI host: run control, `/tester` wiring and `/status` |
-| `testing/mock_ems/` | local reference EMS: server agent, negotiation policy and task execution |
+| `ossagent/` | the OSS Agent itself; `composition.py` is its entry module |
+| `ossagent/understanding/` | request understanding: the ADK step reads the operator text into business fields (display and approval 1 only) |
+| `ossagent/decision/` | negotiation decision model: principles, prompts, pure-A2A strategy and its guards |
+| `ossagent/runtime/` | deterministic runtime: A2A/A2A-T flow, EMS transport, discovery, run/service layer and client store |
+| `ossagent/business/` | business assets: scenarios, run catalog, served areas and run specification |
+| `web/` | Web presentation layer of the OSS Agent: run control, `/tester` wiring and `/status` |
+| `testing/mock_ems/` | local reference RAN Agent: server agent, negotiation policy and task execution |
 | `testing/tester/`, `testing/corpus/` | acceptance console and its hand-maintained YAML case corpus |
 | `protocol/` | shared A2A/A2A-T vocabulary only: messages, negotiation kinds, target grammar |
 | `shared/` | configuration, tracing, webhook and other cross-cutting infrastructure |
@@ -77,7 +76,7 @@ decision model only authors decisions.
 | [`docs/EMS-INTEGRATION.md`](docs/EMS-INTEGRATION.md) | customer EMS setup, `.env`, interface whitelist, common failures |
 | [`docs/TESTER-ARCHITECTURE.md`](docs/TESTER-ARCHITECTURE.md) | `/tester` batches, corpus and reports |
 | [`docs/TRACE-METRICS.md`](docs/TRACE-METRICS.md) | trace, Langfuse and metrics |
-| [`docs/adk-usage-assessment-capabilities-scenarios-and-selection.md`](docs/adk-usage-assessment-capabilities-scenarios-and-selection.md) | ADK capabilities, scenario fit, and why orchestration is not adopted |
+| [`docs/adk-usage-assessment-capabilities-scenarios-and-selection.md`](docs/adk-usage-assessment-capabilities-scenarios-and-selection.md) | ADK capabilities and scenario fit |
 
 Every document has a `-zh` Chinese pair.
 
