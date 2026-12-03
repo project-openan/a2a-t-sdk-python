@@ -7,37 +7,35 @@ OSS 代理、MIE 审批以及内部观测/审核控制台的说明已不再适�
 
 | 进程 | 模块 | 默认端口 | 职责 |
 |---|---|---:|---|
-| Web UI | `web.serve` | 8080 | presentation + `/tester` + `/status` |
-| 本地 RAN 服务端 | `testing.mock_ems.server_app` | 8000 | 进场前自测的参考服务端 |
-| 回调接收 | UI 内部 | 9000 | 网管推送 |
+| OSS Agent | `web.serve` | 8080 | OSS Agent 核心（工作流 + 协商决策器）+ presentation + `/tester` + `/status` |
+| Mocked RAN Agent | `testing.mock_ems.server_app` | 8000 | 进场前自测的参考 RAN 服务端 |
+| Webhook 接收 | OSS Agent 内部 | 9000 | 网管推送（按 taskId / contextId 归属） |
 
-真机部署为 `UI → 厂商网管`。UI 进程是唯一长期运行的客户端进程；本地参考服务端是可选项，
-只用于进场前自测。
+真机部署为 `OSS Agent → RAN Agent`。OSS Agent 进程是唯一长期运行的客户端进程；本地参考
+服务端是可选项，只用于进场前自测。
 
 ```mermaid
 flowchart LR
     operator(["运维工程师"])
 
-    subgraph UI["Web UI 进程 — web.serve :8080"]
+    subgraph UI["OSS Agent — :8080（web.serve）"]
         presentation["Presentation"]
         tester["/tester 验收台"]
         status["/status（只读）"]
-        receiver["Webhook 接收端 :9000"]
-        runtime["OSS Agent 运行时<br/>RunManager · client flow · EMS transport<br/>（内部结构见 1.1）"]
+        runtime["OSS Agent 核心<br/>工作流 + 协商决策器<br/>RunManager · client flow · EMS transport<br/>（内部结构见 1.1）"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
         status -.->|"只读"| store
-        receiver --> runtime
         runtime --> store
     end
 
-    subgraph EMS["厂商网管"]
+    subgraph EMS["RAN Agent（厂商网管）"]
         ems_a2a["A2A 端点<br/>A2AT_SAMPLE_EMS_*"]
         ems_token["Token 端点"]
     end
 
-    subgraph REF["本地 RAN 参考服务端 — testing.mock_ems.server_app :8000（可选）"]
+    subgraph REF["Mocked RAN Agent — testing.mock_ems.server_app :8000（可选）"]
         ref_a2a["A2A-T + 标准 A2A"]
         ref_store[("runs/task-status.sqlite3")]
         ref_a2a --> ref_store
@@ -50,20 +48,20 @@ flowchart LR
     runtime -->|"标准 A2A：消息 + INPUT_REQUIRED"| ems_a2a
     runtime -->|"A2A-T 或标准 A2A"| ref_a2a
     runtime -.->|"获取 token"| ems_token
-    ems_a2a -.->|"按 taskId / contextId 推送 webhook"| receiver
+    ems_a2a -.->|"按 taskId / contextId 推送 webhook"| runtime
     runtime -.->|"span / 指标，best effort"| langfuse
 ```
 
 图示说明：
 
-- run 在 UI 内创建，并在同一进程内完成决策链：请求理解、SDK slot 抽取/校验、客户端决策
-  agent 以及确定性的协议规则。
+- run 在 OSS Agent 进程内创建，并在同一进程内完成决策链：请求理解、SDK slot 抽取/校验、客户端
+  决策 agent 以及确定性的协议规则。
 - 客户端对厂商网管使用 **A2A-T**（Task-T + Negotiation-T）或**标准 A2A**（消息 +
   `TASK_STATE_INPUT_REQUIRED` 续传）；协议按 run 选择，`--protocol both` 让同一 agent 同时
   提供两种形式。
-- 真机 run 通过 UI 的 webhook 接收端获取更新；推送按 task/context id 归属，不会投给“唯一的
-  run”。
-- 不带 `--ems` 时客户端改为访问本地参考服务端；该服务端同时提供 A2A-T 扩展与标准 A2A。
+- 真机 run 通过 OSS Agent 内置的 webhook 接收端获取更新；推送按 task/context id 归属，不会
+  投给“唯一的 run”。
+- 不带 `--ems` 时客户端改为访问 Mocked RAN Agent；它同时提供 A2A-T 扩展与标准 A2A。
 - `runs/client-state.sqlite3` 是客户端的状态来源（runs、协商事件、workflow roots、ADK
   sessions）；`runs/<runId>/wire.jsonl` 保存每个 run 的原始报文；`runs/task-status.sqlite3`
   属于本地参考服务端。
@@ -71,8 +69,9 @@ flowchart LR
 
 ### 1.1 OSS Agent 运行时内部
 
-上面的拓扑刻意停在进程边界。在 UI 进程内部，OSS Agent 走一条确定性流水线，只有决策步骤由
-模型驱动。
+上面的拓扑刻意停在进程边界。在 OSS Agent 进程内部（`ossagent/` 的 `understanding/`、
+`runtime/`、`decision/`、`business/` 四个子包，`composition.py` 为模块入口），它走一条确定性
+流水线，只有决策步骤由模型驱动。
 
 ```mermaid
 flowchart TB
@@ -106,7 +105,7 @@ flowchart TB
         provider --- policy
     end
 
-    ems["厂商网管或本地参考服务端"]
+    ems["RAN Agent 或 Mocked RAN Agent"]
     report(["Run 报告 / 对话记录"])
 
     operator --> understanding
@@ -148,8 +147,8 @@ reject/abort 结果，以及运行中任务的计划停电 Modify。
   由模型给出建议、工程师确认）。
 - **标准 A2A**：普通消息 + `TASK_STATE_INPUT_REQUIRED` 续传。两条链路使用同一个决策模型和
   同一套 run/task 存储。
-- pure hop 只支持**直连**：`UI → 网管` 或 `UI → 本地服务端`。已废弃的
-  `UI → OSS Agent → downstream` 代理不在交付范围内。
+- pure hop 只支持**直连**：`OSS Agent → RAN Agent` 或 `OSS Agent → Mocked RAN Agent`。
+  已废弃的 `UI → OSS Agent → downstream` 代理不在交付范围内。
 
 ### 2.1 网管协商能力
 

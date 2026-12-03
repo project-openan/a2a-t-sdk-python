@@ -10,9 +10,6 @@
 
 ## 范围
 
-本样例覆盖 **RAN 节能**：Create/Modify、区域与站点列表、分时速率保障、背景事件、
-RAT/关断频点与节能激进程度。
-
 ### 场景
 
 场景均为无线节能用例，围绕用自然语言创建与修改节能任务展开。定义两个用例：
@@ -29,23 +26,21 @@ RAT/关断频点与节能激进程度。
 flowchart LR
     engineer(["运维工程师"])
 
-    subgraph ui["Web UI 进程 — web.serve :8080"]
+    subgraph ui["OSS Agent — :8080"]
         presentation["Presentation"]
-        agent["OSS Agent<br/>决策模型 + 确定性运行时"]
+        agent["OSS Agent 核心<br/>工作流 + 协商决策器"]
         tester["/tester 验收台"]
-        receiver["Webhook 接收端 :9000"]
         presentation --> agent
         tester --> agent
-        receiver --> agent
     end
 
-    ems["厂商网管<br/>A2A-T / 标准 A2A"]
-    ref["本地 RAN 参考服务端<br/>testing.mock_ems.server_app :8000<br/>（可选）"]
+    ems["RAN Agent<br/>A2A-T / 标准 A2A"]
+    ref["Mocked RAN Agent<br/> :8000<br/>（可选）"]
 
     engineer --> presentation
     agent -->|"A2A-T：Task-T + Negotiation-T<br/>或 A2A：消息 + INPUT_REQUIRED"| ems
     agent -->|"相同协议，仅进场前自测"| ref
-    ems -.->|"按 taskId / contextId 推送 webhook"| receiver
+    ems -.->|"按 taskId / contextId 推送 webhook"| agent
 ```
 
 
@@ -53,9 +48,13 @@ flowchart LR
 
 | 路径 | 职责 |
 |---|---|
-| `ossagent/` | OSS Agent 本体：请求理解、决策模型、pure A2A 策略、运行时（`runtime/`）、业务资产（`business/`）与组合根 |
-| `web/` | Web UI 宿主：运行控制、`/tester` 挂载与 `/status` |
-| `testing/mock_ems/` | 本地参考 EMS：服务端 agent、协商策略与任务执行 |
+| `ossagent/` | OSS Agent 核心；`composition.py` 是模块入口 |
+| `ossagent/understanding/` | 请求理解：ADK 把运维原文读成业务字段（仅用于展示与 approval 1） |
+| `ossagent/decision/` | 协商决策模型：原则、提示词、pure A2A 策略与守卫 |
+| `ossagent/runtime/` | 确定性运行时：A2A/A2A-T 链路、EMS transport、发现、run/service 层与客户端 store |
+| `ossagent/business/` | 业务资产：场景、run 目录、服务区域与 run spec |
+| `web/` | OSS Agent 的 Web 呈现层：运行控制、`/tester` 挂载与 `/status` |
+| `testing/mock_ems/` | 本地参考 RAN Agent：服务端 agent、协商策略与任务执行 |
 | `testing/tester/`、`testing/corpus/` | 验收控制台与手工维护的 YAML 用例集 |
 | `protocol/` | 仅共享 A2A/A2A-T 词汇：消息、协商类型、目标语法 |
 | `shared/` | 配置、trace、webhook 等横切基础设施 |
@@ -72,7 +71,7 @@ Task 生命周期由确定性运行时控制，决策模型只负责给出决策
 | [`docs/EMS-INTEGRATION-zh.md`](docs/EMS-INTEGRATION-zh.md) | 客户网管对接、`.env`、接口白名单、常见故障 |
 | [`docs/TESTER-ARCHITECTURE-zh.md`](docs/TESTER-ARCHITECTURE-zh.md) | `/tester` 批次、语料与报告 |
 | [`docs/TRACE-METRICS-zh.md`](docs/TRACE-METRICS-zh.md) | trace、Langfuse 与 metrics |
-| [`docs/adk-usage-assessment-capabilities-scenarios-and-selection-zh.md`](docs/adk-usage-assessment-capabilities-scenarios-and-selection-zh.md) | ADK 能力、场景适配与为何不做编排迁移 |
+| [`docs/adk-usage-assessment-capabilities-scenarios-and-selection-zh.md`](docs/adk-usage-assessment-capabilities-scenarios-and-selection-zh.md) | ADK 能力、场景适配 |
 
 每份文档都有对应的英文版本（去掉 `-zh`）。
 
