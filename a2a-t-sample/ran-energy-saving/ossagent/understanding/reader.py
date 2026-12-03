@@ -5,8 +5,9 @@ fields shown in the intent panel and used by approval 1. It is not an ADK entry 
 ``root_agent`` is exported, so ``adk run`` / ``adk web`` cannot load it as a standalone agent.
 
 The model comes from :func:`shared.model_factory.build_adk_model`, so the step uses the configured
-OpenAI-compatible endpoint. The structured output is :class:`BusinessIntent`: ADK parses the model
-response into that schema, so the sample never reads business fields out of free text.
+OpenAI-compatible endpoint. ``output_schema`` asks ADK to request a JSON response conforming to
+:class:`BusinessIntent`; the processor parses and validates the final text, because an
+OpenAI-compatible gateway may ignore ``response_format``.
 """
 
 from __future__ import annotations

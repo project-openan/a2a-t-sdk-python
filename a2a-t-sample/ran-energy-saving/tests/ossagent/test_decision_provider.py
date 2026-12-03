@@ -10,7 +10,9 @@ from pathlib import Path
 
 import pytest
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
+from google.adk.models.llm_response import LlmResponse
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
+from google.genai import types
 from ossagent.business.scenario import SCENARIO_INFORMATION, get_scenario
 from ossagent.decision.decision_model import DECISION_INSTRUCTION, build_decision_model
 from ossagent.decision.principles import load_principles
@@ -39,6 +41,7 @@ from tests.support.adk_fake_model import (
     FakeScript,
     FakeToolCall,
     FakeTurn,
+    FixedResponseModel,
     build_fake_model,
 )
 from tests.support.decision_provider import ScriptedDecisionProvider
@@ -927,3 +930,75 @@ async def test_sweep_skips_a_database_without_session_tables(tmp_path: Path) -> 
     with sqlite3.connect(db_path) as connection:
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "sessions" not in tables
+
+
+async def test_an_error_final_event_fails_with_the_model_error_code() -> None:
+    """An ADK error carrier is final; re-asking cannot fix it and must not hide the real cause."""
+    model = FixedResponseModel(
+        response=LlmResponse(
+            content=None,
+            error_code="MAX_TOKENS",
+            error_message="the model output limit was reached",
+        )
+    )
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=model)
+
+    with pytest.raises(DecisionProviderError, match="MAX_TOKENS"):
+        await provider.respond(_view(), _session())
+
+    # The error is not a formatting mistake: a corrective turn would be wasted.
+    assert model.calls == 1
+
+
+async def test_a_thought_part_is_not_read_as_the_decision() -> None:
+    """Reasoning text is not the answer; only the model's declared content is."""
+    content = types.Content(
+        role="model",
+        parts=[
+            types.Part(text='{"action": "reject", "rationale": "draft in the thought part"}', thought=True),
+            types.Part(text='{"action": "accept", "rationale": "the declared answer"}'),
+        ],
+    )
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=FixedResponseModel(response=LlmResponse(content=content)),
+    )
+
+    decision = await provider.respond(_view(), _session())
+
+    assert decision.action == "accept"
+    assert decision.rationale == "the declared answer"
+
+
+def test_the_decision_agent_declares_the_negotiation_decision_schema() -> None:
+    """The response contract must not silently disappear from the agent definition."""
+    agent = build_decision_model(build_fake_model())
+
+    assert agent.output_schema is NegotiationDecision
+
+
+async def test_the_model_request_carries_the_decision_schema() -> None:
+    """ADK forwards the declared schema as the request's response schema."""
+    content = types.Content(
+        role="model",
+        parts=[types.Part(text='{"action": "accept", "rationale": "ok"}')],
+    )
+    model = FixedResponseModel(response=LlmResponse(content=content))
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=model)
+
+    await provider.respond(_view(), _session())
+
+    assert model.last_request is not None
+    assert model.last_request.config.response_schema is NegotiationDecision
+
+
+async def test_structure_answer_returns_none_on_a_model_error() -> None:
+    """Structuring a manual answer is a preview; a model error must not fail the request."""
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=FixedResponseModel(
+            response=LlmResponse(content=None, error_code="MAX_TOKENS")
+        ),
+    )
+
+    assert await provider.structure_answer(_view(), _session(), "Yes, accept.") is None

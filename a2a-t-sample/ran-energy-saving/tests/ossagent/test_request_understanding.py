@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import pytest
+from google.adk.models.llm_response import LlmResponse
+from google.genai import types
 from ossagent.understanding import BusinessIntent
 from ossagent.understanding.intent import INTENT_SOURCE_MODEL, INTENT_SOURCE_RAW, OperatorRequest, ProcessedIntent
 from ossagent.understanding.processor import (
+    AdkIntentReader,
     DemoIntentProcessor,
     IntentExtractionError,
     _processed_intent,
     apply_region_profile_text,
 )
+from ossagent.understanding.reader import build_request_reader
+
+from tests.support.adk_fake_model import FixedResponseModel, build_fake_model
 
 _TEXT = "Start energy saving in Region A with 00:00–17:30 at 10 Mbps."
 
@@ -132,3 +138,52 @@ def test_the_vendor_profile_rewrites_the_example_request_once(
     assert expected_region in profiled
     for old in (old_region, *old_sites):
         assert old not in profiled
+
+
+async def test_the_intent_reader_ignores_a_thought_part() -> None:
+    """Reasoning text is not the model's declared reading of the request."""
+    content = types.Content(
+        role="model",
+        parts=[
+            types.Part(
+                text='{"operation_type": "Modify", "region": "Region Thought"}',
+                thought=True,
+            ),
+            types.Part(
+                text=(
+                    '{"operation_type": "Create", "region": "Region A",'
+                    ' "task_description": "Start the energy-saving task."}'
+                )
+            ),
+        ],
+    )
+    reader = AdkIntentReader(
+        build_request_reader(FixedResponseModel(response=LlmResponse(content=content)))
+    )
+
+    intent = await reader.extract(OperatorRequest(text=_TEXT, language="en-US"))
+
+    assert intent.operation_type == "Create"
+    assert intent.region == "Region A"
+
+
+async def test_the_intent_reader_names_the_model_error_code() -> None:
+    """An ADK error carrier must surface its code instead of a generic 'no intent'."""
+    model = FixedResponseModel(
+        response=LlmResponse(
+            content=None,
+            error_code="MODEL_RETURNED_NO_CONTENT",
+            error_message="the model returned no content",
+        )
+    )
+    reader = AdkIntentReader(build_request_reader(model))
+
+    with pytest.raises(IntentExtractionError, match="MODEL_RETURNED_NO_CONTENT"):
+        await reader.extract(OperatorRequest(text=_TEXT, language="en-US"))
+
+
+def test_the_request_reader_declares_the_business_intent_schema() -> None:
+    """The response contract must not silently disappear from the agent definition."""
+    agent = build_request_reader(build_fake_model())
+
+    assert agent.output_schema is BusinessIntent

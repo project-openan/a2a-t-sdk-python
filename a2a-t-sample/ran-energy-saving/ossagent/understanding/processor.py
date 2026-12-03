@@ -182,22 +182,24 @@ def build_demo_intent_processor(config: SampleConfig) -> IntentProcessor:
 
 
 def _intent_from_event(event: AdkEvent | None) -> BusinessIntent | None:
-    """Read a :class:`BusinessIntent` from one ADK final event, ``None`` when absent."""
+    """Read a :class:`BusinessIntent` from one ADK final event's declared content.
+
+    ADK only hands back a parsed object when the agent sets ``output_key``; this agent does not,
+    so the response is read from the final text. Thought parts are reasoning, not the answer, and
+    are never scanned.
+    """
     if event is None:
         return None
-    output = event.output
-    if isinstance(output, BusinessIntent):
-        return output
-    if isinstance(output, dict):
-        try:
-            return BusinessIntent.model_validate(output)
-        except ValueError:
-            return None
+    if event.error_code:
+        detail = f": {event.error_message}" if event.error_message else ""
+        raise IntentExtractionError(
+            f"The request understanding step failed ({event.error_code}){detail}"
+        )
     content = event.content
     if content is None:
         return None
     for part in content.parts or ():
-        if not part.text:
+        if not part.text or part.thought:
             continue
         for payload, _raw in iter_json_objects(part.text):
             try:

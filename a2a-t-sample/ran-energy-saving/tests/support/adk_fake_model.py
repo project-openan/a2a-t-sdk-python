@@ -28,6 +28,36 @@ from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 from shared.models import NegotiationDecision
 
+
+class FixedResponseModel(BaseLlm):
+    """Deterministic model serving one fixed response and recording every request.
+
+    The scripted :class:`FakeLlm` serves text turns; this double serves an event shape instead
+    (an error carrier, a thought part, a specific content), so a consumer's handling of that shape
+    can be asserted without a live model.
+
+    Attributes:
+        response: The one response served for every call.
+        calls: How many times the model was asked for a response.
+        last_request: The most recent ADK request, for schema/request-shape assertions.
+    """
+
+    model: str = "fixed-response-model"
+    response: LlmResponse
+    calls: int = 0
+    last_request: LlmRequest | None = None
+
+    async def generate_content_async(
+        self,
+        llm_request: LlmRequest,
+        stream: bool = False,
+    ) -> AsyncGenerator[LlmResponse, None]:
+        """Record the request and serve the fixed response."""
+        del stream
+        self.calls += 1
+        self.last_request = llm_request
+        yield self.response
+
 #: Model name reported by the fake model.
 DEFAULT_MODEL_NAME = "fake-ran-energy-saving"
 
