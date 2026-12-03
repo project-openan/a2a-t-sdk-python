@@ -64,20 +64,20 @@ def _activity(status: str, *, activity_id: str = "act-1", **detail: object) -> d
 
 
 def _waiting_event() -> dict[str, object]:
-    """One forwarded event that names the Task the peer continued on the NMS side."""
+    """One forwarded event that names the Task the peer continued on the EMS side."""
     return {
         "kind": "status",
         "state": "TASK_STATE_WORKING",
         "task_id": "outer-task",
         "context_id": "outer-ctx",
         "metadata": {
-            "hop": "nms",
+            "hop": "ems",
             "pure": {
-                "hop": "nms",
+                "hop": "ems",
                 "phase": "waiting",
-                "downstreamTaskId": "nms-task",
-                "downstreamContextId": "nms-ctx",
-                "downstreamHop": "nms",
+                "downstreamTaskId": "ems-task",
+                "downstreamContextId": "ems-ctx",
+                "downstreamHop": "ems",
             },
         },
     }
@@ -243,14 +243,14 @@ def test_record_event_keeps_the_downstream_identity_beside_the_run_identity(tmp_
 
     # The event still belongs to the hop this run owns; the far-side Task is recorded separately.
     assert entry["contextId"] == "outer-ctx"
-    assert run.downstream_task_id == "nms-task"
-    assert run.downstream_context_id == "nms-ctx"
-    assert run.downstream_hop == "nms"
+    assert run.downstream_task_id == "ems-task"
+    assert run.downstream_context_id == "ems-ctx"
+    assert run.downstream_hop == "ems"
 
     snapshot = run.snapshot()
-    assert snapshot["downstreamTaskId"] == "nms-task"
-    assert snapshot["downstreamContextId"] == "nms-ctx"
-    assert snapshot["downstreamHop"] == "nms"
+    assert snapshot["downstreamTaskId"] == "ems-task"
+    assert snapshot["downstreamContextId"] == "ems-ctx"
+    assert snapshot["downstreamHop"] == "ems"
 
 
 def test_events_without_a_downstream_identity_leave_the_fields_unset(tmp_path: Path) -> None:
@@ -260,8 +260,8 @@ def test_events_without_a_downstream_identity_leave_the_fields_unset(tmp_path: P
         {
             "kind": "status",
             "state": "TASK_STATE_WORKING",
-            "task_id": "nms-task",
-            "context_id": "nms-ctx",
+            "task_id": "ems-task",
+            "context_id": "ems-ctx",
             "metadata": {"pure": {"hop": "oss", "phase": "receive"}},
         }
     )
@@ -318,7 +318,7 @@ def test_the_submitted_status_payload_is_kept_as_the_downstream_intent(tmp_path:
 
 
 def test_a_working_status_payload_is_kept_as_the_downstream_intent(tmp_path: Path) -> None:
-    """A real NMS reports an accepted Modify as WORKING; its payload is still the intent."""
+    """A real EMS reports an accepted Modify as WORKING; its payload is still the intent."""
     run = _run(tmp_path)
     payload = {"Operation type": "Modify", "Energy saving region": "A2ATestRegion"}
 
@@ -500,7 +500,7 @@ def test_the_decision_span_records_who_supplied_the_values(tmp_path: Path) -> No
     entry = run.record_decision(
         NegotiationDecision(
             action="accept",
-            rationale="Accepts the NMS question.",
+            rationale="Accepts the EMS question.",
             filled_params={"region": "Region A"},
         ),
         None,

@@ -104,7 +104,7 @@ async function loadMeta() {
     state.meta = null;
   }
   const meta = state.meta;
-  $("nms-warning").hidden = meta?.nmsEnabled !== true;
+  $("ems-warning").hidden = meta?.emsEnabled !== true;
   $("catalog-count").textContent = meta ? t(copy, "meta.catalogCount", { count: meta.catalogCount }) : "";
   const stopAfter = $("config-stop-after");
   clear(stopAfter);
@@ -257,7 +257,7 @@ async function startBatch() {
     rounds > 1
       ? t(copy, "confirm.runItemsRounds", { runs, rounds })
       : t(copy, "confirm.runItems", { runs });
-  if (state.meta?.nmsEnabled && !window.confirm(t(copy, "confirm.nmsBatch", { runLabel }))) {
+  if (state.meta?.emsEnabled && !window.confirm(t(copy, "confirm.emsBatch", { runLabel }))) {
     return;
   }
   $("start-button").disabled = true;
@@ -289,7 +289,7 @@ async function startScratch() {
     $("scratch-status").textContent = t(copy, "scratch.needInput");
     return;
   }
-  if (state.meta?.nmsEnabled && !window.confirm(t(copy, "confirm.nmsScratch"))) {
+  if (state.meta?.emsEnabled && !window.confirm(t(copy, "confirm.emsScratch"))) {
     return;
   }
   $("scratch-status").textContent = t(copy, "scratch.starting");

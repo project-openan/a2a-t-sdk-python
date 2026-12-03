@@ -24,7 +24,7 @@ from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from shared.config import (
     DISCOVERY_DIRECT,
-    DISCOVERY_NMS,
+    DISCOVERY_EMS,
     SUPPORTED_INTENT_MODES,
     SampleConfig,
 )
@@ -194,7 +194,7 @@ def _long_task_id(run: RunState, result: ClientFlowResult | None) -> str:
     """
     if result is not None and result.task_id:
         return result.task_id
-    if run.discovery == DISCOVERY_NMS:
+    if run.discovery == DISCOVERY_EMS:
         return run.target_task_id or run.remote_task_id or ""
     return ""
 
@@ -225,7 +225,7 @@ def _final_state_for_task_state(
 ) -> str | None:
     """Map one remote A2A Task state name to a run final state.
 
-    The vendor NMS reports a refused request as ``COMPLETED`` plus an error sentence, so a polling
+    The vendor EMS reports a refused request as ``COMPLETED`` plus an error sentence, so a polling
     watcher must apply the same rule as the streamed flow: an artifact-less completion whose status
     text carries a refusal phrase is a failure, not a success.
     """
@@ -360,8 +360,8 @@ def _polled_task_from_a2a(task: object, task_id: str) -> _PolledTask:
     )
 
 
-def _polled_task_from_nms(task: Mapping[str, object], task_id: str) -> _PolledTask:
-    """Render one vendor Task document returned by ``NmsClient.get_task``."""
+def _polled_task_from_ems(task: Mapping[str, object], task_id: str) -> _PolledTask:
+    """Render one vendor Task document returned by ``EmsClient.get_task``."""
     status = task.get("status")
     state_name = str(status.get("state") or "") if isinstance(status, Mapping) else ""
     context_id = str(task.get("contextId") or task.get("context_id") or "")
@@ -534,20 +534,20 @@ class RunManager:
 
         A finished run stays in the manager until the process exits, so a status view cannot use
         the raw map. ``detached`` runs are included: their page stopped watching but the remote
-        Task is still tracked, and they are exactly the runs that occupy the NMS quota.
+        Task is still tracked, and they are exactly the runs that occupy the EMS quota.
         """
         return [run for run in self._runs.values() if not run.finished()]
 
     async def cancel(self, run_id: str, *, remote: bool = True, reason: str | None = None) -> bool:
         """Cancel one active run, asking the remote side to cancel its Task first.
 
-        The remote cancel is best effort: the vendor NMS may answer HTTP 503, and the local run
+        The remote cancel is best effort: the vendor EMS may answer HTTP 503, and the local run
         must stop regardless. The terminal ``finished`` frame is still published by the run task.
 
         Args:
             run_id: run to cancel.
             remote: also ask the transport to cancel its Task. The Running-tasks picker already
-                cancelled the NMS Task and passes ``False`` to avoid a second ``:cancel``.
+                cancelled the EMS Task and passes ``False`` to avoid a second ``:cancel``.
             reason: error label recorded on the run; the default distinguishes an operator cancel
                 from a process shutdown. A handover passes :data:`HANDED_OVER`.
 
@@ -568,7 +568,7 @@ class RunManager:
         """End one run's observation window without reporting it as a cancel.
 
         The tester stops watching at its configured stage. The remote Task is still released so a
-        batch does not exhaust the NMS quota, but the run itself finishes with no error: reaching
+        batch does not exhaust the EMS quota, but the run itself finishes with no error: reaching
         the requested stage is a normal end of observation, not an operator cancel or a failure.
         """
         run = self._runs.get(run_id)
@@ -609,12 +609,12 @@ class RunManager:
         Raises:
             RunConflictError: when a live run targets the Task but has not observed it yet. The
                 create is still in flight, so there is no server-side Task to continue; the
-                operator has to wait until the NMS accepts it (SUBMITTED) before modifying it.
+                operator has to wait until the EMS accepts it (SUBMITTED) before modifying it.
         """
         owners = self.active_runs_for_task(task_id)
         if owners and not any(run.remote_task_id == task_id for run in owners):
             raise RunConflictError(
-                f"Task {task_id} has not reached SUBMITTED yet; wait for the NMS to accept it "
+                f"Task {task_id} has not reached SUBMITTED yet; wait for the EMS to accept it "
                 "before modifying it."
             )
         return owners
@@ -646,7 +646,7 @@ class RunManager:
         try:
             # The cancel is issued from the caller's task (a batch worker or an HTTP handler),
             # not from the run task that owns the correlation contextvars. Re-bind the run here
-            # or both the local a2a-sdk hop and the vendor NMS leave without a traceparent.
+            # or both the local a2a-sdk hop and the vendor EMS leave without a traceparent.
             with self._bound_run_trace(run):
                 await asyncio.wait_for(
                     cancel(run.remote_task_id),
@@ -688,7 +688,7 @@ class RunManager:
     def active_runs_for_task(self, task_id: str) -> list[RunState]:
         """Return the live runs whose remote or target Task is ``task_id``.
 
-        The Running-tasks picker cancels an NMS Task, then stops every local run that still
+        The Running-tasks picker cancels an EMS Task, then stops every local run that still
         tracks it. Only exact ids match: a Task id is never inferred from another run.
         """
         if not task_id:
@@ -1012,7 +1012,7 @@ class RunManager:
         run_mode = RUN_MODE_MODIFY if resolved_target_task or resolved_server_task else RUN_MODE_CREATE
         if run_mode == RUN_MODE_MODIFY:
             if protocol == PROTOCOL_PURE:
-                if discovery == DISCOVERY_NMS:
+                if discovery == DISCOVERY_EMS:
                     # The direct hop addresses the vendor Task itself, so the target pair is the
                     # wire identity and no outer Task exists.
                     if not resolved_target_task:
@@ -1204,7 +1204,7 @@ class RunManager:
             model_label=self._config.model_label,
             expected_sequence=[
                 {"actor": step.actor, "performative": step.performative, "round": step.round}
-                for step in (() if discovery == DISCOVERY_NMS else spec.expected_sequence)
+                for step in (() if discovery == DISCOVERY_EMS else spec.expected_sequence)
             ],
         )
         try:
@@ -1298,7 +1298,7 @@ class RunManager:
             workflow_trace=bool(run.workflow_root_span_id),
             decision_mode=run.mode,
         )
-        # The vendor NMS joins its backend trace to the span named in our ``traceparent``. Give
+        # The vendor EMS joins its backend trace to the span named in our ``traceparent``. Give
         # every outbound vendor request a real exported span under this run's root; without an
         # exporter the header falls back to the bound run root span id.
         span_starter = getattr(exporter, "start_vendor_span", None)
@@ -1408,8 +1408,8 @@ class RunManager:
             expected = self._catalog.spec(run.scenario, language=self._config.language)
         except KeyError:
             expected = None
-        if expected is not None and run.discovery == DISCOVERY_NMS:
-            # A real-NMS run is not scored against the demo's recorded dialogue. Only the terminal
+        if expected is not None and run.discovery == DISCOVERY_EMS:
+            # A real-EMS run is not scored against the demo's recorded dialogue. Only the terminal
             # state and report presence remain comparable ground truth.
             expected = replace(
                 expected,
@@ -1771,7 +1771,7 @@ class RunManager:
                 runtime_kwargs["pure_reply_source"] = "agent"
             run.runtime = await self._runtime_factory(
                 # This manager keeps an incomplete remote Task active in the background, so the
-                # NMS transport may hand the task over after a short silence instead of waiting
+                # EMS transport may hand the task over after a short silence instead of waiting
                 # for the full HTTP budget.
                 replace(self._config, intent_mode=run.intent_mode, defer_to_tracker=True),
                 run.scenario,
@@ -1959,7 +1959,7 @@ class RunManager:
     async def _watch_long_task(self, run: RunState, result: ClientFlowResult) -> ClientFlowResult:
         """Keep a run active while its remote Task executes, polling until a terminal state.
 
-        The client flow returns ``incomplete`` as soon as the request stream closes. For a real NMS
+        The client flow returns ``incomplete`` as soon as the request stream closes. For a real EMS
         that is only the start of a task that may run for days, so the UI must not finish the run;
         this watcher polls the authoritative Task and records the terminal status/report.
         """
@@ -1975,7 +1975,7 @@ class RunManager:
             with suppress(Exception):
                 setattr(runtime, "webhook_subscription", None)
         background_interval = max(0.01, self._config.task_poll_interval_seconds)
-        watched_interval = max(0.01, self._config.nms_state_poll_interval)
+        watched_interval = max(0.01, self._config.ems_state_poll_interval)
         # Only the engineer page is a viewer. A closed page switches a presentation run to the
         # background cadence but does not end it: the remote Task may still run for days, and the
         # page must be able to reattach.
@@ -2021,9 +2021,9 @@ class RunManager:
             """Publish the current wait state of the tracked Task (one frame per poll)."""
             run.record_activity(
                 {
-                    "activityId": f"nms-task:{task_id}",
-                    "activityKind": "nms_task",
-                    "labelKey": "waitingNmsTask",
+                    "activityId": f"ems-task:{task_id}",
+                    "activityKind": "ems_task",
+                    "labelKey": "waitingEmsTask",
                     "status": status,
                     "startedAt": tracking_started_at,
                     "taskId": task_id,
@@ -2113,7 +2113,7 @@ class RunManager:
             except Exception:  # noqa: BLE001 - a poll failure must not end a days-long run
                 poll_errors += 1
                 # A failed poll is not retried early: the next attempt keeps the normal cadence.
-                # The vendor NMS delivers progress through its push/webhook channel, so a poll
+                # The vendor EMS delivers progress through its push/webhook channel, so a poll
                 # failure costs at most one observation, not the run.
                 _LOGGER.warning("task poll failed for run %s", run.run_id, exc_info=True)
                 if poll_errors >= _MAX_CONSECUTIVE_POLL_ERRORS:
@@ -2214,14 +2214,14 @@ class RunManager:
         runtime = run.runtime
         if runtime is None:
             raise RuntimeError("The run has no runtime to poll.")
-        if run.discovery == DISCOVERY_NMS:
+        if run.discovery == DISCOVERY_EMS:
             # Any protocol that hopped to the vendor owns a vendor Task; the direct standard-A2A
             # hop is no different from A2A-T here.
-            nms_client = getattr(runtime, "nms_client", None)
-            if nms_client is None:
-                raise RuntimeError("The run has no NMS client to poll.")
-            task = await nms_client.get_task(task_id)
-            return _polled_task_from_nms(task, task_id)
+            ems_client = getattr(runtime, "ems_client", None)
+            if ems_client is None:
+                raise RuntimeError("The run has no EMS client to poll.")
+            task = await ems_client.get_task(task_id)
+            return _polled_task_from_ems(task, task_id)
         a2a_client = getattr(runtime, "a2a_client", None)
         if a2a_client is None:
             raise RuntimeError("The run has no A2A client to poll.")
@@ -2448,7 +2448,7 @@ def _question_turn(run: RunState) -> str | None:
     """
     if run.protocol != PROTOCOL_PURE or not run.proposals:
         return None
-    downstream = "RAN side" if run.discovery == DISCOVERY_NMS else "RAN Agent"
+    downstream = "RAN side" if run.discovery == DISCOVERY_EMS else "RAN Agent"
     questions: list[str] = []
     for propose in run.proposals:
         content = propose.content.strip()

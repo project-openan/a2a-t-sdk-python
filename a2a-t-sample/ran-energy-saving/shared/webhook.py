@@ -1,7 +1,7 @@
 """Process-level webhook callback shared by every client run.
 
 A callback port is a process resource, not a run resource. Starting one receiver per user request
-meant that a run still waiting for an NMS push (the idle timeout can hold it for minutes) blocked
+meant that a run still waiting for an EMS push (the idle timeout can hold it for minutes) blocked
 the next click with ``WinError 10048`` on port 9000. Configuration is chosen by the launch script,
 so the receiver is started once for the process and every run uses it.
 

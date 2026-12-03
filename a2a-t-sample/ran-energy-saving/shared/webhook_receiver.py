@@ -21,7 +21,7 @@ In webhook transport mode the client does not consume the SSE stream: the server
 delivers each task event as an HTTP POST whose JSON body is the ``MessageToDict`` of a
 ``StreamResponse`` — the same shape the SSE stream carries, one of the ``task`` /
 ``statusUpdate`` / ``artifactUpdate`` / ``message`` top-level keys. The a2a-sdk push sender carries
-the registered push token in ``X-A2A-Notification-Token``; the vendor NMS has no push-token concept
+the registered push token in ``X-A2A-Notification-Token``; the vendor EMS has no push-token concept
 and authenticates with ``Authorization: Basic`` instead, so the receiver supports both. ``WebhookReceiver``
 serves the single ``POST /webhook`` route: a missing or wrong credential answers ``401`` and the
 event is dropped; an unparseable JSON body, or one without a recognized ``StreamResponse`` key,
@@ -31,7 +31,7 @@ the dict-to-event adaptation lives with the caller, not here.
 
 The bind address is not necessarily the address the server reaches: ``public_url`` is registered in
 the push config instead, and ``tls_cert`` / ``tls_key`` make the listener serve https (the vendor
-NMS requires an https callback).
+EMS requires an https callback).
 
 Hosting follows the client's lifecycle: ``start()`` runs ``uvicorn.Server.serve()`` as an asyncio
 task on the running event loop and resolves the bound port before returning (an OS-assigned
@@ -69,8 +69,8 @@ def _accepted_auth_headers(credentials: str) -> frozenset[str]:
     """Return the ``Authorization`` values accepted for one configured credential.
 
     ``AuthenticationInfo.credentials`` is an opaque string in A2A, so a peer may echo it verbatim
-    (the vendor NMS does) or send the RFC 7617 base64 form. Both come from the same secret, so
-    accepting both does not weaken the check — re-encoding only one is what rejected the real NMS.
+    (the vendor EMS does) or send the RFC 7617 base64 form. Both come from the same secret, so
+    accepting both does not weaken the check — re-encoding only one is what rejected the real EMS.
     """
     if not credentials:
         return frozenset()
@@ -115,7 +115,7 @@ async def start_receiver_with_fallback(
             raise WebhookPortInUseError(str(exc)) from exc
         _LOGGER.warning(
             "webhook callback port %s is busy; retrying on an OS-assigned port "
-            "(concurrent runs are fine, but the NMS must reach the new port)",
+            "(concurrent runs are fine, but the EMS must reach the new port)",
             port,
         )
     fallback = make(0)
@@ -131,11 +131,11 @@ DEFAULT_WEBHOOK_PORT = 9000
 #: Path of the single webhook route (the path part of the registered push-config URL).
 _WEBHOOK_PATH = "/webhook"
 
-#: Push-token header carried by the a2a-sdk push sender on every webhook POST. The real NMS does
+#: Push-token header carried by the a2a-sdk push sender on every webhook POST. The real EMS does
 #: not send it (it has no push token concept); it authenticates with Basic auth instead.
 _TOKEN_HEADER = "X-A2A-Notification-Token"
 
-#: Header carrying the optional Basic credentials the real NMS sends with every push.
+#: Header carrying the optional Basic credentials the real EMS sends with every push.
 _AUTH_HEADER = "Authorization"
 
 #: Top-level keys of a StreamResponse JSON body (``MessageToDict`` camelCase field names); a body
@@ -210,9 +210,9 @@ class WebhookReceiver:
         self._public_url = public_url
         self._tls_cert = tls_cert
         self._tls_key = tls_key
-        # ``AuthenticationInfo.credentials`` is an opaque string in A2A: the vendor NMS echoes it
+        # ``AuthenticationInfo.credentials`` is an opaque string in A2A: the vendor EMS echoes it
         # verbatim after ``Basic ``, while another peer may apply RFC 7617 encoding. Accept both
-        # forms instead of re-encoding only one and rejecting the shape the real NMS sends.
+        # forms instead of re-encoding only one and rejecting the shape the real EMS sends.
         self._auth_headers = _accepted_auth_headers(auth_credentials)
         self._resolved_port = port
         self._server: uvicorn.Server | None = None
@@ -233,7 +233,7 @@ class WebhookReceiver:
     def url(self) -> str:
         """The webhook callback URL to register in the task push-notification config.
 
-        The configured public URL wins: the real NMS requires ``https`` and reaches the client
+        The configured public URL wins: the real EMS requires ``https`` and reaches the client
         through a gateway address that is not the bind address. Otherwise the bind address is used
         with the scheme of the served listener.
         """
@@ -331,7 +331,7 @@ class WebhookReceiver:
         except SystemExit as exc:
             raise RuntimeError(
                 f"webhook receiver cannot bind {self._host}:{self._port}: the address is already "
-                "in use by another process. Another run may still be waiting for an NMS push "
+                "in use by another process. Another run may still be waiting for an EMS push "
                 "(the idle timeout can hold it for minutes); wait for it to finish or cancel it, "
                 "set A2AT_SAMPLE_WEBHOOK_PORT to a free port, or give each instance its own "
                 "A2AT_SAMPLE_RUN_DIR and ports."
@@ -370,7 +370,7 @@ class WebhookReceiver:
         received = request.headers.get(_AUTH_HEADER, "")
         if self._auth_headers and received not in self._auth_headers:
             # Never log the value: it is the sender's credential. The shape tells us whether the
-            # NMS echoed the push config or used different/basic-mangled credentials.
+            # EMS echoed the push config or used different/basic-mangled credentials.
             scheme, _, payload = received.partition(" ")
             self._log(
                 "auth-rejected",

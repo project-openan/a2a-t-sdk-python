@@ -1,6 +1,6 @@
 /* Presentation page: one booth screen, two synchronized columns.
    Left = the stage (who does what, live); right = the evidence (intent, negotiation, trace).
-   The palette is functional: orange = OSS/Task-T, blue = RAN NMS/status, yellow = a decision,
+   The palette is functional: orange = OSS/Task-T, blue = RAN EMS/status, yellow = a decision,
    green = a change sent to the network, red = a failure or a rejected change. */
 
 :root {
@@ -637,11 +637,11 @@ body.resizing-y { cursor: row-resize; user-select: none; }
 .actor.fail .actor-state::before { background: var(--red); }
 #a-eng { left: 1.5%; width: 16%; }
 #a-oss { left: 22%; width: 18%; }
-#a-nms { left: 60%; width: 18%; }
+#a-ems { left: 60%; width: 18%; }
 #a-cells { left: 83%; width: 15.5%; }
 #a-eng.active, #a-eng.wait { border-color: var(--black); }
 #a-oss.active, #a-oss.wait { border-color: var(--orange); box-shadow: 0 0 0 3px var(--orange-soft); }
-#a-nms.active, #a-nms.wait { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+#a-ems.active, #a-ems.wait { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
 #a-cells.active, #a-cells.wait { border-color: var(--blue); }
 #a-cells .actor-state { min-height: 0; }
 .skills { display: flex; flex-wrap: wrap; gap: .25em; }
@@ -730,7 +730,7 @@ body.resizing-y { cursor: row-resize; user-select: none; }
 #b-eng { left: 1.5%; width: 17%; }
 #b-oss { left: 19%; width: 22.5%; }
 #b-eng .clamp { -webkit-line-clamp: 7; }
-#b-nms { left: 54%; width: 23%; }
+#b-ems { left: 54%; width: 23%; }
 #b-cells { left: 78.8%; width: 19.5%; }
 
 .packet {
@@ -1405,7 +1405,7 @@ h5.content-heading { font-size: 12px; color: var(--g700); }
 .tag.neg-t { background: var(--yellow); color: var(--black); }
 .tag.human { background: var(--g700); color: var(--white); }
 .tag.llm { background: var(--green); color: var(--black); }
-.tag.nms { background: var(--blue); }
+.tag.ems { background: var(--blue); }
 .tag.mie { background: var(--yellow); }
 .tag.cells { background: var(--green); }
 .chip {
@@ -1638,8 +1638,8 @@ h5.content-heading { font-size: 12px; color: var(--g700); }
   border-color: var(--role-oss);
   box-shadow: 0 0 0 3px var(--accent-soft), var(--card-shadow);
 }
-[data-brand="huawei"] #a-nms.active,
-[data-brand="huawei"] #a-nms.wait,
+[data-brand="huawei"] #a-ems.active,
+[data-brand="huawei"] #a-ems.wait,
 [data-brand="huawei"] #a-cells.active,
 [data-brand="huawei"] #a-cells.wait {
   border-color: var(--role-ran);
@@ -1718,7 +1718,7 @@ h5.content-heading { font-size: 12px; color: var(--g700); }
 /* Theme-aware vector marks and playback chrome. */
 .actor-icon .icon-bg-eng { fill: #000; }
 .actor-icon .icon-bg-oss { fill: #ff7900; }
-.actor-icon .icon-bg-nms { fill: #4bb4e6; }
+.actor-icon .icon-bg-ems { fill: #4bb4e6; }
 .actor-icon .icon-ink-fill { fill: #000; }
 .actor-icon .icon-ink-stroke { stroke: #000; }
 .legend i.lg-chat { background: #000; border-color: #000; }
@@ -1730,7 +1730,7 @@ h5.content-heading { font-size: 12px; color: var(--g700); }
 
 [data-brand="huawei"] .actor-icon .icon-bg-eng { fill: var(--text); }
 [data-brand="huawei"] .actor-icon .icon-bg-oss { fill: var(--role-oss); }
-[data-brand="huawei"] .actor-icon .icon-bg-nms { fill: var(--role-ran); }
+[data-brand="huawei"] .actor-icon .icon-bg-ems { fill: var(--role-ran); }
 [data-brand="huawei"] .actor-icon .icon-ink-fill { fill: #fff; }
 [data-brand="huawei"] .actor-icon .icon-ink-stroke { stroke: #fff; }
 [data-brand="huawei"] .legend i.lg-chat { background: var(--text); border-color: var(--text); }
@@ -1802,7 +1802,7 @@ h5.content-heading { font-size: 12px; color: var(--g700); }
   border-width: 2px;
   border-color: var(--node-core);
 }
-[data-brand="huawei"] #a-nms {
+[data-brand="huawei"] #a-ems {
   border-width: 1.5px;
   border-color: var(--node-aggregation);
 }
@@ -1812,8 +1812,8 @@ h5.content-heading { font-size: 12px; color: var(--g700); }
 }
 [data-brand="huawei"] #a-oss.active,
 [data-brand="huawei"] #a-oss.wait { border-width: 2px; }
-[data-brand="huawei"] #a-nms.active,
-[data-brand="huawei"] #a-nms.wait { border-width: 1.5px; }
+[data-brand="huawei"] #a-ems.active,
+[data-brand="huawei"] #a-ems.wait { border-width: 1.5px; }
 
 [data-brand="huawei"] #lane-request,
 [data-brand="huawei"] #lane-return { stroke: var(--role-idle); }
@@ -1846,7 +1846,7 @@ h5.content-heading { font-size: 12px; color: var(--g700); }
 [data-brand="huawei"] .tag.neg-t { background: var(--role-negotiation); color: var(--text); }
 [data-brand="huawei"] .tag.human { background: var(--role-danger); color: #fff; }
 [data-brand="huawei"] .tag.llm { background: var(--role-success-strong); color: #fff; }
-[data-brand="huawei"] .tag.nms { background: var(--role-ran); color: var(--text); }
+[data-brand="huawei"] .tag.ems { background: var(--role-ran); color: var(--text); }
 [data-brand="huawei"] .tag.mie { background: var(--role-negotiation); color: var(--text); }
 [data-brand="huawei"] .tag.cells { background: var(--role-success-strong); color: #fff; }
 [data-brand="huawei"] .ch-axis { stroke: var(--text-secondary); }

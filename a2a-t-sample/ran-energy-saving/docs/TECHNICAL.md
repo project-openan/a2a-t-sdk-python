@@ -1,7 +1,7 @@
 # RAN energy saving — technical notes (delivery profile)
 
 This document describes the delivered profile: a live, agent-driven A2A-T client for a real
-vendor NMS. It replaces the earlier demo-oriented notes that described offline/scripted modes,
+vendor EMS. It replaces the earlier demo-oriented notes that described offline/scripted modes,
 the OSS proxy, MIE approval and the internal observation/review consoles.
 
 ## 1. Process topology
@@ -9,10 +9,10 @@ the OSS proxy, MIE approval and the internal observation/review consoles.
 | Process | Module | Default port | Role |
 |---|---|---:|---|
 | Web UI | `web.serve` | 8080 | presentation + `/tester` + `/status` |
-| Local RAN server | `testing.mock_nms.server_app` | 8000 | reference server for pre-lab runs |
-| Callback receiver | inside UI | 9000 | NMS push notifications |
+| Local RAN server | `testing.mock_ems.server_app` | 8000 | reference server for pre-lab runs |
+| Callback receiver | inside UI | 9000 | EMS push notifications |
 
-A real-NMS deployment is `UI → vendor NMS`. The UI process is the only long-lived client
+A real-EMS deployment is `UI → vendor EMS`. The UI process is the only long-lived client
 process; the local reference server is optional and only used for pre-lab runs.
 
 ```mermaid
@@ -24,7 +24,7 @@ flowchart LR
         tester["/tester acceptance console"]
         status["/status (read-only)"]
         receiver["Webhook receiver :9000"]
-        runtime["OSS Agent runtime<br/>RunManager · client flow · NMS transport<br/>(internals in 1.1)"]
+        runtime["OSS Agent runtime<br/>RunManager · client flow · EMS transport<br/>(internals in 1.1)"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
@@ -33,12 +33,12 @@ flowchart LR
         runtime --> store
     end
 
-    subgraph NMS["Vendor NMS"]
-        nms_a2a["A2A endpoint<br/>A2AT_SAMPLE_NMS_*"]
-        nms_token["Token endpoint"]
+    subgraph EMS["Vendor EMS"]
+        ems_a2a["A2A endpoint<br/>A2AT_SAMPLE_EMS_*"]
+        ems_token["Token endpoint"]
     end
 
-    subgraph REF["Local RAN reference server — testing.mock_nms.server_app :8000 (optional)"]
+    subgraph REF["Local RAN reference server — testing.mock_ems.server_app :8000 (optional)"]
         ref_a2a["A2A-T + standard A2A"]
         ref_store[("runs/task-status.sqlite3")]
         ref_a2a --> ref_store
@@ -47,11 +47,11 @@ flowchart LR
     langfuse["Langfuse (optional OTLP)"]
 
     operator --> presentation
-    runtime -->|"A2A-T: Task-T + Negotiation-T"| nms_a2a
-    runtime -->|"standard A2A: message + INPUT_REQUIRED"| nms_a2a
+    runtime -->|"A2A-T: Task-T + Negotiation-T"| ems_a2a
+    runtime -->|"standard A2A: message + INPUT_REQUIRED"| ems_a2a
     runtime -->|"A2A-T or standard A2A"| ref_a2a
-    runtime -.->|"obtain token"| nms_token
-    nms_a2a -.->|"webhook push by taskId / contextId"| receiver
+    runtime -.->|"obtain token"| ems_token
+    ems_a2a -.->|"webhook push by taskId / contextId"| receiver
     runtime -.->|"spans / metrics, best effort"| langfuse
 ```
 
@@ -60,12 +60,12 @@ How to read the diagram:
 - A run is created in the UI and executes the decision chain in the same process: request
   understanding, the SDK slot extraction/validation, the decision model and the deterministic
   protocol rules.
-- The client talks to the vendor NMS with **either** A2A-T (Task-T + Negotiation-T) **or**
+- The client talks to the vendor EMS with **either** A2A-T (Task-T + Negotiation-T) **or**
   standard A2A (message + `TASK_STATE_INPUT_REQUIRED` continuation). The protocol is selected per
   run; `--protocol both` exposes both forms on the same agent.
 - A real run receives updates through the UI webhook receiver. Pushes are attributed by
   task/context id and never delivered to "the only run".
-- Without `--nms` the client talks to the local reference server instead; that server serves both
+- Without `--ems` the client talks to the local reference server instead; that server serves both
   the A2A-T extension and standard A2A.
 - `runs/client-state.sqlite3` is the client source of truth (runs, negotiation events, workflow
   roots, ADK sessions); `runs/<runId>/wire.jsonl` keeps the raw exchange of each run;
@@ -95,7 +95,7 @@ flowchart TB
         manager["RunManager<br/>run lifecycle · long-task tracking"]
         flow["Client flow<br/>performatives · rounds · Task state"]
         store[("Client store<br/>client-state.sqlite3<br/>wire.jsonl")]
-        transport["NMS transport<br/>SSE / webhook"]
+        transport["EMS transport<br/>SSE / webhook"]
         manager --> flow
         flow --> transport
         manager --> store
@@ -109,14 +109,14 @@ flowchart TB
         provider --- policy
     end
 
-    nms["Vendor NMS or local reference server"]
+    ems["Vendor EMS or local reference server"]
     report(["Run report / transcript"])
 
     operator --> understanding
     operator --> extraction
     taskt --> flow
     flow <-->|"one inbound proposal → one decision"| provider
-    transport <-->|"A2A-T or standard A2A"| nms
+    transport <-->|"A2A-T or standard A2A"| ems
     store --> report
 ```
 
@@ -157,15 +157,15 @@ and the planned-outage Modify of a running task.
   recommends and the engineer confirms).
 - **standard A2A**: a plain message and `TASK_STATE_INPUT_REQUIRED` continuation. Both paths use
   the same decision model and the same run/task stores.
-- The pure hop is **direct**: `UI → NMS` or `UI → local server`. The deprecated
+- The pure hop is **direct**: `UI → EMS` or `UI → local server`. The deprecated
   `UI → OSS Agent → downstream` proxy is not part of the delivery.
 
-### 2.1 NMS negotiation capabilities
+### 2.1 EMS negotiation capabilities
 
 | Capability | Status |
 |---|---|
 | Negotiation-T metadata with `negotiationContext` (id / round / maxRounds / performative) | Required; the main path |
-| Propose `templateUri` | Supported; a missing URI is typed from the heading when `A2AT_SAMPLE_NMS_INFER_NEGOTIATION_KIND` is enabled (the default) |
+| Propose `templateUri` | Supported; a missing URI is typed from the heading when `A2AT_SAMPLE_EMS_INFER_NEGOTIATION_KIND` is enabled (the default) |
 | Separate `POST /tasks/{id}/decision` endpoint | Not implemented. The client answers through the negotiation message; vendor confirmation is required before adding a second style |
 | Standard A2A `message/send` + `INPUT_REQUIRED` continuation | Supported |
 | Transport | SSE and webhook; long tasks continue through webhook push or polling |
@@ -189,7 +189,7 @@ different negotiation style needs an adapter and contract tests, not a flag in `
    decision is sent.
 4. **Deterministic runtime** (`ossagent/runtime`): owns performatives, rounds, Task lifecycle,
    terminal states and precondition checks. The reference server's
-   `testing/mock_nms/negotiation_policy.py` is the server-side counterpart, not a client rule.
+   `testing/mock_ems/negotiation_policy.py` is the server-side counterpart, not a client rule.
    The model never owns any of those.
 
 There is no offline or scripted decision provider in the product. Unit tests use the doubles in
@@ -205,7 +205,7 @@ There is no offline or scripted decision provider in the product. Unit tests use
 
 `A2AT_SAMPLE_LONG_TASK_TRACKING=1` keeps the client observing a Task after the synchronous
 window. The OSS hop and its outer-Task bindings were removed; the client tracks the vendor Task
-directly. A real-NMS run is not scored against recorded demo sequences: only the terminal state
+directly. A real-EMS run is not scored against recorded demo sequences: only the terminal state
 and report presence are compared.
 
 ## 6. Persistence
@@ -214,7 +214,7 @@ and report presence are compared.
 |---|---|
 | `runs/client-state.sqlite3` | conversations, turns, runs, negotiation events, workflow roots, ADK sessions |
 | `runs/task-status.sqlite3` | local server Tasks |
-| `runs/<runId>/wire.jsonl` | raw NMS exchange |
+| `runs/<runId>/wire.jsonl` | raw EMS exchange |
 | `runs/<runId>/server-trace.jsonl` | local server spans |
 
 ## 7. Observability
@@ -229,7 +229,7 @@ and report presence are compared.
 ## 8. Testing
 
 - Unit tests: `pytest tests -q` with the test-only model/SDK doubles.
-- Acceptance: `/tester` against the real NMS, plus the two business use cases (UC1 different
+- Acceptance: `/tester` against the real EMS, plus the two business use cases (UC1 different
   throughput targets, UC2 service resilience).
 - Lint: `ruff check ossagent testing web protocol shared tests run_demo.py`.
 - The sample is not part of CI; the local suite is the only automated gate.

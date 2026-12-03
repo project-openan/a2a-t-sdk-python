@@ -63,7 +63,7 @@ def test_write_run_env_carries_the_pure_message_mode_override(
         source=None,
         language="en-US",
         model_mode="live",
-        discovery="nms",
+        discovery="ems",
         transport="webhook",
         webhook_port=9001,
         server_host="127.0.0.1",
@@ -76,8 +76,8 @@ def test_write_run_env_carries_the_pure_message_mode_override(
     assert dotenv_values(env_path)["A2AT_SAMPLE_PURE_MESSAGE_MODE"] == "stream"
 
 
-def test_write_run_env_keeps_nms_discovery_for_pure_nms(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """pure + NMS must keep nms discovery; the direct URL stays the local RAN fallback.
+def test_write_run_env_keeps_ems_discovery_for_pure_ems(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """pure + EMS must keep ems discovery; the direct URL stays the local RAN fallback.
 
     The UI pins ``A2AT_SAMPLE_DIRECT_SERVER_URL`` to the vendor endpoint for a direct hop, so the
     value written here must not silently point at the UI callback port.
@@ -87,7 +87,7 @@ def test_write_run_env_keeps_nms_discovery_for_pure_nms(monkeypatch: pytest.Monk
         source=None,
         language="en-US",
         model_mode="live",
-        discovery="nms",
+        discovery="ems",
         transport="webhook",
         webhook_port=9001,
         server_host="127.0.0.1",
@@ -97,7 +97,7 @@ def test_write_run_env_keeps_nms_discovery_for_pure_nms(monkeypatch: pytest.Monk
     )
 
     values = dotenv_values(env_path)
-    assert values["A2AT_SAMPLE_DISCOVERY"] == "nms"
+    assert values["A2AT_SAMPLE_DISCOVERY"] == "ems"
     assert values["A2AT_SAMPLE_TRANSPORT"] == "webhook"
     assert values["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "http://127.0.0.1:8000"
 
@@ -420,7 +420,7 @@ def test_instance_child_only_restarts_a_child_of_this_instance(
 
     # A background module carries no instance marker on its command line; the module name is the
     # only check available, and an occupied port there is a real conflict.
-    monkeypatch.setattr(run_demo, "_process_command_line", lambda pid: "python -m testing.mock_nms.server_app")
+    monkeypatch.setattr(run_demo, "_process_command_line", lambda pid: "python -m testing.mock_ems.server_app")
     assert run_demo._is_instance_child(111, run_demo.SERVER_MODULE, 8000) is True
 
 
@@ -563,7 +563,7 @@ def test_write_run_env_anchors_relative_webhook_tls_paths_to_the_sample_root(
         source=source,
         language="en-US",
         model_mode="live",
-        discovery="nms",
+        discovery="ems",
         transport="webhook",
         webhook_port=9000,
         server_host="127.0.0.1",
@@ -591,7 +591,7 @@ def test_write_run_env_carries_the_langfuse_keys(monkeypatch: pytest.MonkeyPatch
         source=source,
         language="en-US",
         model_mode="live",
-        discovery="nms",
+        discovery="ems",
         transport="webhook",
         webhook_port=9000,
         server_host="127.0.0.1",
@@ -621,7 +621,7 @@ def test_write_run_env_lets_the_shell_override_the_webhook_callback(
         source=source,
         language="en-US",
         model_mode="live",
-        discovery="nms",
+        discovery="ems",
         transport="webhook",
         webhook_port=9000,
         server_host="127.0.0.1",
@@ -653,7 +653,7 @@ def test_write_run_env_lets_the_shell_override_the_model_keys(monkeypatch: pytes
         source=source,
         language="en-US",
         model_mode="live",
-        discovery="nms",
+        discovery="ems",
         transport="webhook",
         webhook_port=9000,
         server_host="127.0.0.1",
@@ -812,25 +812,25 @@ def _resolved_config() -> SimpleNamespace:
         model_label="test-model",
         language="zh-CN",
         adk_model_provider="litellm",
-        discovery="nms",
+        discovery="ems",
         transport="webhook",
         pure_hop="oss",
         pure_message_mode="send",
         intent_mode="processed",
-        nms_region="A2ATestRegion",
-        nms_sites=["site-a"],
-        nms_a2a_base="https://nms.example/a2a/json",
+        ems_region="A2ATestRegion",
+        ems_sites=["site-a"],
+        ems_a2a_base="https://ems.example/a2a/json",
     )
 
 
-def _launch_both_nms(
+def _launch_both_ems(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     source_lines: list[str],
     configure: Callable[[pytest.MonkeyPatch], None] | None = None,
     extra_args: list[str] | None = None,
 ) -> tuple[int, list[dict[str, object]], list[int]]:
-    """Run ``main`` for ``--protocol both --nms`` with every child process stubbed out."""
+    """Run ``main`` for ``--protocol both --ems`` with every child process stubbed out."""
     env_file = tmp_path / "source.env"
     env_file.write_text("\n".join(source_lines), encoding="utf-8")
     run_dir = tmp_path / "run"
@@ -846,7 +846,7 @@ def _launch_both_nms(
         str(env_file),
         "--protocol",
         "both",
-        "--nms",
+        "--ems",
         "--transport",
         "webhook",
         "--ui",
@@ -869,29 +869,29 @@ def _launch_both_nms(
     return code, _FakeChild.started, warmups
 
 
-def _both_nms_source(*extra: str, oss_port: int = 9001) -> list[str]:
+def _both_ems_source(*extra: str, oss_port: int = 9001) -> list[str]:
     del oss_port
     return [
         "A2AT_SAMPLE_WEBHOOK_PORT=9000",
-        "A2AT_SAMPLE_WEBHOOK_PUBLIC_URL=https://nms.example:9000/webhook",
+        "A2AT_SAMPLE_WEBHOOK_PUBLIC_URL=https://ems.example:9000/webhook",
         *extra,
     ]
 
 
-def test_pure_hop_nms_points_the_ui_at_the_nms(
+def test_pure_hop_ems_points_the_ui_at_the_ems(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A direct standard-A2A hop calls the vendor itself; no forwarding process is needed."""
 
     def configure(mp: pytest.MonkeyPatch) -> None:
         direct = _resolved_config()
-        direct.pure_hop = "nms"
+        direct.pure_hop = "ems"
         mp.setattr("shared.config.load_config", lambda **_: direct)
 
-    code, started, _ = _launch_both_nms(
+    code, started, _ = _launch_both_ems(
         monkeypatch,
         tmp_path,
-        _both_nms_source(),
+        _both_ems_source(),
         configure=configure,
     )
 
@@ -899,28 +899,28 @@ def test_pure_hop_nms_points_the_ui_at_the_nms(
     modules = [str(call["command"][2]) for call in started]
     assert "protocol.oss_agent" not in modules
     ui = started[modules.index("web.serve")]["env"]
-    assert ui["A2AT_SAMPLE_DISCOVERY"] == "nms"
-    assert ui["A2AT_SAMPLE_PURE_HOP"] == "nms"
-    assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "https://nms.example/a2a/json"
+    assert ui["A2AT_SAMPLE_DISCOVERY"] == "ems"
+    assert ui["A2AT_SAMPLE_PURE_HOP"] == "ems"
+    assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "https://ems.example/a2a/json"
     assert "--discovery" not in started[modules.index("web.serve")]["command"]
 
 
-def test_both_nms_defaults_to_the_direct_hop_without_the_oss_callback(
+def test_both_ems_defaults_to_the_direct_hop_without_the_oss_callback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The deployment default is the NMS hop: no forwarding process, no extra callback requirement."""
+    """The deployment default is the EMS hop: no forwarding process, no extra callback requirement."""
 
     def configure(mp: pytest.MonkeyPatch) -> None:
         direct = _resolved_config()
-        direct.pure_hop = "nms"
+        direct.pure_hop = "ems"
         mp.setattr("shared.config.load_config", lambda **_: direct)
 
     source = [
         "A2AT_SAMPLE_WEBHOOK_PORT=9000",
-        "A2AT_SAMPLE_WEBHOOK_PUBLIC_URL=https://nms.example:9000/webhook",
+        "A2AT_SAMPLE_WEBHOOK_PUBLIC_URL=https://ems.example:9000/webhook",
     ]
 
-    code, started, _ = _launch_both_nms(
+    code, started, _ = _launch_both_ems(
         monkeypatch, tmp_path, source, configure=configure
     )
 
@@ -928,8 +928,8 @@ def test_both_nms_defaults_to_the_direct_hop_without_the_oss_callback(
     modules = [str(call["command"][2]) for call in started]
     assert "protocol.oss_agent" not in modules
     ui = started[modules.index("web.serve")]["env"]
-    assert ui["A2AT_SAMPLE_PURE_HOP"] == "nms"
-    assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "https://nms.example/a2a/json"
+    assert ui["A2AT_SAMPLE_PURE_HOP"] == "ems"
+    assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "https://ems.example/a2a/json"
 
 
 def test_local_both_defaults_to_the_direct_ran_hop(
@@ -947,9 +947,9 @@ def test_local_both_defaults_to_the_direct_ran_hop(
         local.discovery = "direct"
         local.transport = "sse"
         local.pure_hop = "direct"
-        local.nms_region = None
-        local.nms_sites = []
-        local.nms_a2a_base = ""
+        local.ems_region = None
+        local.ems_sites = []
+        local.ems_a2a_base = ""
         mp.setattr("shared.config.load_config", lambda **_: local)
 
     monkeypatch.setattr(run_demo, "RUN_DIR", run_dir)
@@ -978,22 +978,22 @@ def test_local_both_defaults_to_the_direct_ran_hop(
     assert code == 0
     modules = [str(call["command"][2]) for call in _FakeChild.started]
     assert "protocol.oss_agent" not in modules
-    assert "testing.mock_nms.server_app" in modules
+    assert "testing.mock_ems.server_app" in modules
     ui = _FakeChild.started[modules.index("web.serve")]["env"]
     assert ui["A2AT_SAMPLE_PURE_HOP"] == "direct"
     assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "http://127.0.0.1:8000"
 
 
-def test_both_nms_passes_the_pure_message_mode_override_to_the_ui(
+def test_both_ems_passes_the_pure_message_mode_override_to_the_ui(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A deployment can pin the standard-A2A method; the UI child inherits the choice."""
     monkeypatch.delenv("A2AT_SAMPLE_PURE_MESSAGE_MODE", raising=False)
 
-    code, started, _ = _launch_both_nms(
+    code, started, _ = _launch_both_ems(
         monkeypatch,
         tmp_path,
-        _both_nms_source(),
+        _both_ems_source(),
         extra_args=["--pure-message-mode", "stream"],
     )
 
@@ -1003,10 +1003,10 @@ def test_both_nms_passes_the_pure_message_mode_override_to_the_ui(
     assert ui["A2AT_SAMPLE_PURE_MESSAGE_MODE"] == "stream"
 
 
-def test_a_real_nms_run_still_requires_the_webhook_transport(
+def test_a_real_ems_run_still_requires_the_webhook_transport(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["run_demo.py", "--nms", "--transport", "sse"])
+    monkeypatch.setattr(sys, "argv", ["run_demo.py", "--ems", "--transport", "sse"])
     with pytest.raises(SystemExit) as error:
         run_demo.main()
     assert error.value.code == 2

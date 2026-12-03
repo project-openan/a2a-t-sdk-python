@@ -50,7 +50,7 @@ export function createTrace(els, getCopy, onSelect, getShowCalls = () => true) {
     const source = state.trace;
     const rows = getShowCalls()
       ? source
-      : source.filter((row) => row.tag !== "llm" && row.tag !== "nms");
+      : source.filter((row) => row.tag !== "llm" && row.tag !== "ems");
     const keys = rows.map((row, index) => rowKey(row, index));
     renderDays(els, rows, copy);
     const appendOnly =

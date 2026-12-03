@@ -49,7 +49,7 @@ export function negotiationTurn(entry) {
   const raw = typeof entry.performative === "string" ? entry.performative.toUpperCase() : "";
   const performative = NEGOTIATION_ACTIONS.has(raw) ? raw : "PROPOSE";
   return {
-    side: "nms",
+    side: "ems",
     action: performative.toLowerCase(),
     performative,
     round: intOrNull(entry.round),
@@ -66,7 +66,7 @@ export function createState() {
     runId: null,
     //: Vendor-facing trace id of this run; equal to the Langfuse trace id when export is on.
     traceId: null,
-    // Redacted NMS exchanges captured for this run; the wire inspector renders the request from
+    // Redacted EMS exchanges captured for this run; the wire inspector renders the request from
     // them instead of reconstructing one.
     wire: [],
     scenario: null,
@@ -90,7 +90,7 @@ export function createState() {
     taskState: null,
     taskCompleted: false,
     taskId: null,
-    //: Context of the hop this run talks to (the OSS Agent in a pure run, the RAN/NMS otherwise).
+    //: Context of the hop this run talks to (the OSS Agent in a pure run, the RAN/EMS otherwise).
     contextId: null,
     //: Report of the baseline phase, kept when the Modify phase starts.
     baselineReport: null,
@@ -123,17 +123,17 @@ export function createState() {
     decision: null,
     approval: null,
     approvalState: null,
-    //: Whether this run really has a server approval gate. ``--nms`` runs never do: the vendor
+    //: Whether this run really has a server approval gate. ``--ems`` runs never do: the vendor
     //: owns execution approval and has no ``/approvals`` route.
     approvalGate: false,
-    nmsTool: null,
+    emsTool: null,
     lastStatusText: "",
-    nmsStage: "strategy",
+    emsStage: "strategy",
     pure: null,
     //: Langfuse export state carried by ``run_started`` / ``finished``.
     langfuse: null,
     hop: null,
-    //: Downstream behind the OSS Agent (``nms`` in a vendor run, ``ran`` locally); empty when the
+    //: Downstream behind the OSS Agent (``ems`` in a vendor run, ``ran`` locally); empty when the
     //: run never announced one.
     downstream: "",
     pureRound: 0,
@@ -171,11 +171,11 @@ function startModifyPhase(state) {
   state.negotiationEnded = false;
   state.taskTPrompt = null;
   state.lastStatusText = "";
-  //: Current wait-state signal (slow model call, first NMS push, unchanged Task poll). It is
+  //: Current wait-state signal (slow model call, first EMS push, unchanged Task poll). It is
   //: liveness only: it never becomes a timeline row and clears as soon as the wait ends.
   state.activity = null;
-  state.nmsTool = null;
-  state.nmsStage = "strategy";
+  state.emsTool = null;
+  state.emsStage = "strategy";
   state.mieApproval = null;
   state.mieResolved = null;
   state.mieWaiting = false;
@@ -428,7 +428,7 @@ function applyEvent(state, entry) {
     }
     if (pure !== null && pure.kind === "negotiation") {
       state.negotiation.push({
-        side: "nms",
+        side: "ems",
         action: "propose",
         round: intOrNull(pure.round) ?? round,
         maxRounds: intOrNull(pure.maxRounds) ?? maxRounds,
@@ -492,7 +492,7 @@ function applyEvent(state, entry) {
   switch (entry.kind) {
     case "propose":
       state.negotiation.push({
-        side: "nms",
+        side: "ems",
         action: "propose",
         round,
         maxRounds,
@@ -503,7 +503,7 @@ function applyEvent(state, entry) {
       break;
     case "abort":
       state.negotiation.push({
-        side: "nms",
+        side: "ems",
         action: "abort",
         round,
         maxRounds,
@@ -515,7 +515,7 @@ function applyEvent(state, entry) {
       if (entry.phase === "negotiation") {
         state.negotiationEnded = true;
         state.negotiation.push({
-          side: "nms",
+          side: "ems",
           action: "end",
           round,
           maxRounds,
@@ -548,7 +548,7 @@ function applyEvent(state, entry) {
         // and never open the approval state (the playback must not hold on an MIE card).
         state.taskCreated = true;
         state.negotiation.push({
-          side: "nms",
+          side: "ems",
           action: turn.action,
           round: turn.round,
           maxRounds: turn.maxRounds,
@@ -645,8 +645,8 @@ function applyTrace(state, span) {
   // A planner turn is internal evidence for the tool that follows it. Tagging every turn as
   // "strategy" made the day badge jump back to Day 1 between collection and approval rows.
   let stage = traceStageKey(span);
-  if (kind === "llm" && span.title === "Planner turn") stage = state.nmsStage || "strategy";
-  if (kind === "tool") state.nmsStage = stage;
+  if (kind === "llm" && span.title === "Planner turn") stage = state.emsStage || "strategy";
+  if (kind === "tool") state.emsStage = stage;
 
   pushTrace(state, {
     tag: traceSpanTag(span, kind, state.protocol),
@@ -697,7 +697,7 @@ function applyTrace(state, span) {
     }
   }
   if (kind === "tool" && detail && typeof detail.toolName === "string") {
-    state.nmsTool = detail.toolName;
+    state.emsTool = detail.toolName;
   }
   if (kind === "approval") {
     const approved = detail && detail.approved === true;
@@ -786,8 +786,8 @@ export function activityView(state, copy, now = Date.now()) {
   let meta = elapsedText;
   let hint = "";
 
-  if (activity.kind === "nms_task") {
-    label = labels.waitingNmsTask || label;
+  if (activity.kind === "ems_task") {
+    label = labels.waitingEmsTask || label;
     const stateName = typeof detail.state === "string" ? detail.state : "";
     const pollSeconds = Number(detail.pollIntervalSeconds);
     const parts = [];
@@ -799,7 +799,7 @@ export function activityView(state, copy, now = Date.now()) {
     meta = parts.join(" · ");
     const idle = elapsedSeconds(detail.stateSince, now);
     if (stateName && idle >= 120) {
-      hint = format(labels.nmsTaskStale || "", {
+      hint = format(labels.emsTaskStale || "", {
         state: modifyStateLabel(copy, stateName),
         minutes: Math.max(2, Math.floor(idle / 60)),
       });
@@ -834,7 +834,7 @@ export function activityView(state, copy, now = Date.now()) {
   return { kind: activity.kind || "model", label, meta, hint, elapsedSeconds: elapsed };
 }
 
-/** The localized label of one NMS Task state shown by the Running-tasks picker. */
+/** The localized label of one EMS Task state shown by the Running-tasks picker. */
 export function modifyStateLabel(copy, stateName) {
   if (stateName === "TASK_STATE_SUBMITTED") return copy.modify.stateSubmitted;
   if (stateName === "TASK_STATE_WORKING") return copy.modify.stateWorking;
@@ -847,11 +847,11 @@ export function isModifiableTaskState(stateName) {
   return stateName === "TASK_STATE_SUBMITTED" || stateName === "TASK_STATE_WORKING";
 }
 
-/** Hop of one protocol in this deployment: "nms" (vendor direct) or "oss" (proxy). */
+/** Hop of one protocol in this deployment: "ems" (vendor direct) or "oss" (proxy). */
 export function protocolHop(meta, protocol) {
   const defaults = meta && typeof meta === "object" ? meta.protocolDefaults : null;
   const entry = defaults && typeof defaults === "object" ? defaults[protocol] : null;
-  return entry && entry.discovery === "nms" ? "nms" : "oss";
+  return entry && entry.discovery === "ems" ? "ems" : "oss";
 }
 
 /** Whether a selected Modify target may start while another run is still on stage.
@@ -863,7 +863,7 @@ export function canStartModify(targetTask, protocol = null, hop = "oss") {
   if (targetTask === null || !targetTask.taskId) return false;
   // Through the OSS Agent a pure-A2A Modify continues the peer's outer Task, so the vendor id
   // alone is not addressable; a direct pure hop addresses the vendor Task itself.
-  if (protocol === "pure" && hop !== "nms") return Boolean(targetTask.serverTaskId);
+  if (protocol === "pure" && hop !== "ems") return Boolean(targetTask.serverTaskId);
   return true;
 }
 
@@ -922,7 +922,7 @@ export function endingOf(state) {
   let detail = "";
   for (let index = state.negotiation.length - 1; index >= 0; index -= 1) {
     const message = state.negotiation[index];
-    if (message.side === "nms" && message.action === "end") {
+    if (message.side === "ems" && message.action === "end") {
       detail = String(message.summary || message.content || "").trim();
       break;
     }
@@ -952,9 +952,9 @@ export function artifactTool(entry) {
   return detail && typeof detail.toolName === "string" ? detail.toolName : "";
 }
 
-/** The NMS execution milestones and their live status. */
+/** The EMS execution milestones and their live status. */
 export function executionSteps(state) {
-  // The NMS publishes one artifact per tool call. Classify them by the tool that produced them:
+  // The EMS publishes one artifact per tool call. Classify them by the tool that produced them:
   // the live planner may read several profiles and evaluate several candidates, so the artifact
   // position says nothing about whether a plan was applied.
   const changed =
@@ -1037,7 +1037,7 @@ function traceSpanTag(span, kind, protocol) {
   if (kind === "approval" || span.actor === "human") return "human";
   if (kind === "intent_review_requested" || kind === "decision_requested") return "human";
   if (kind === "task_prompt_rendered") return "task-t";
-  if (kind === "tool" || kind === "execution") return "nms";
+  if (kind === "tool" || kind === "execution") return "ems";
   if (kind === "message_sent") return extensionTag(span) || protocolTag(protocol);
   return "oss";
 }
@@ -1280,23 +1280,23 @@ export function traceDirection(entry, context = null) {
   }
   if (hop === "oss") return "OSS internal";
   if (hop === "ran") return "RAN → OSS";
-  if (hop === "nms") return "RAN → OSS";
+  if (hop === "ems") return "RAN → OSS";
   if (hop === "mie") return "MIE ⇄ RAN";
   if (entry.kind === "approval" || entry.actor === "human") return "MIE ⇄ Engineer";
   // A polled Task state is a local observation, not a message from the peer.
   if (entry.direction === "poll" || entry.origin === "poll") return "Local poll";
   // The pure hop is two different links: the engineer client talks to the OSS Agent, and the
   // OSS Agent talks to the RAN side. A direct hop skips the OSS Agent entirely.
-  const directHop = context?.discovery === "nms";
+  const directHop = context?.discovery === "ems";
   if (entry.direction === "client->server") {
     if (detail.role === "oss") return "OSS → RAN";
     if (protocol === "pure" || detail.protocol === "pure") {
-      return directHop ? "UI → NMS" : "UI → OSS";
+      return directHop ? "UI → EMS" : "UI → OSS";
     }
     return "OSS → RAN";
   }
   if (entry.direction === "server->client") {
-    return directHop ? "NMS → UI" : "RAN → OSS";
+    return directHop ? "EMS → UI" : "RAN → OSS";
   }
   if (entry.side === "server") return "RAN internal";
   if (entry.side === "client") return "OSS internal";

@@ -530,7 +530,7 @@ def _reduced_run_spans() -> list[dict[str, object]]:
             "title": "WORKING",
             "detail": {"event": {"kind": "status", "state": "TASK_STATE_WORKING"}},
         },
-        {"kind": "tool", "phase": "execution", "title": "NMS token", "detail": {}},
+        {"kind": "tool", "phase": "execution", "title": "EMS token", "detail": {}},
         {
             "kind": "status",
             "phase": "execution",
@@ -561,7 +561,7 @@ def test_phase_span_level_keeps_only_the_corpus_carriers(offline_config: SampleC
     names = _exported_names(offline_config, "phase")
 
     assert "Pure A2A message sent" in names
-    assert "NMS token" in names
+    assert "EMS token" in names
     assert "Run finished" in names
     assert "Run started" not in names
     assert "COMPLETED" not in names
@@ -591,7 +591,7 @@ def test_phase_level_keeps_every_round_and_hides_transport(offline_config: Sampl
                 "round": round_number,
             }
         )
-    exporter({"kind": "transport", "phase": "execution", "title": "NMS task polled"})
+    exporter({"kind": "transport", "phase": "execution", "title": "EMS task polled"})
     exporter({"kind": "approval", "phase": "execution", "title": "Approval requested"})
     exporter.finish()
 
@@ -601,7 +601,7 @@ def test_phase_level_keeps_every_round_and_hides_transport(offline_config: Sampl
     assert "Decision · counter · R1" in names
     assert "Decision · counter · R2" in names
     assert "Approval requested" in names
-    assert "NMS task polled" not in names
+    assert "EMS task polled" not in names
 
 
 def test_phase_level_exports_the_decision_request_as_the_oss_notification(
@@ -644,7 +644,7 @@ def test_phase_level_backfills_the_last_status_without_a_terminal_state(
 def test_minimal_span_level_keeps_only_llm_tool_and_result(offline_config: SampleConfig) -> None:
     names = _exported_names(offline_config, "minimal")
 
-    assert "NMS token" in names
+    assert "EMS token" in names
     assert "Run finished" in names
     assert "Run started" not in names
     assert "COMPLETED" not in names
@@ -755,7 +755,7 @@ def test_a_vendor_request_span_is_exported_under_the_run_root(offline_config: Sa
     """The traceparent span-id must name a span that exists in the run's Langfuse trace."""
     exporter, runtime = _exporter(offline_config)
 
-    span = exporter.start_vendor_span("NMS message:send", {"url": "https://nms/a2a/json/message:send"})
+    span = exporter.start_vendor_span("EMS message:send", {"url": "https://ems/a2a/json/message:send"})
     context = span.get_span_context()
     span.end()
 
@@ -766,7 +766,7 @@ def test_a_vendor_request_span_is_exported_under_the_run_root(offline_config: Sa
     assert creation is not None
     assert vendor.parent is not None
     assert vendor.parent.span_id == creation.get_span_context().span_id
-    assert vendor.attributes["url"] == "https://nms/a2a/json/message:send"
+    assert vendor.attributes["url"] == "https://ems/a2a/json/message:send"
 
 
 def test_a_correction_chain_is_one_langfuse_session(offline_config: SampleConfig) -> None:

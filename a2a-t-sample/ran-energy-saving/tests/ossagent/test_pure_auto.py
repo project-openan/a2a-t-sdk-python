@@ -86,7 +86,7 @@ async def test_the_model_answer_is_rendered_as_free_text() -> None:
 
 @pytest.mark.asyncio
 async def test_a_server_owned_value_the_client_cannot_ground_is_requested_from_the_server() -> None:
-    """The NMS owns the inventory; automatic mode has no operator to hand the question to."""
+    """The EMS owns the inventory; automatic mode has no operator to hand the question to."""
     provider = _Provider(
         NegotiationDecision(
             action="reject",

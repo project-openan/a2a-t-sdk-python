@@ -27,7 +27,7 @@ _KEY = _CASE_DIR / "Orange" / "server_key_nopass.pem"
 _EVENT = {"statusUpdate": {"taskId": "t-1", "status": {"state": "TASK_STATE_CANCELED"}}}
 _TRACEPARENT = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
 
-#: The real NMS authenticates with Basic auth and sends no push token.
+#: The real EMS authenticates with Basic auth and sends no push token.
 _CREDENTIALS = "north-user:secret"
 
 _needs_cert = pytest.mark.skipif(
@@ -37,9 +37,9 @@ _needs_cert = pytest.mark.skipif(
 
 
 def _basic(credentials: str) -> dict[str, str]:
-    """What the vendor NMS sends: the registered credentials echoed verbatim.
+    """What the vendor EMS sends: the registered credentials echoed verbatim.
 
-    A2A defines ``AuthenticationInfo.credentials`` as an opaque string; the NMS observed in the
+    A2A defines ``AuthenticationInfo.credentials`` as an opaque string; the EMS observed in the
     yellow zone puts it after ``Basic `` without base64-encoding it (length 33 for a 33-character
     ``user:password``). The receiver must therefore not assume RFC 7617 encoding on its own.
     """
@@ -172,7 +172,7 @@ async def test_listener_accepts_verbatim_credentials_whose_length_is_not_a_base6
 ) -> None:
     """Regression: a raw ``user:password`` echo must not be rejected for not being base64.
 
-    The yellow-zone NMS echoed the registered 33-character credentials; 33 is not a multiple of
+    The yellow-zone EMS echoed the registered 33-character credentials; 33 is not a multiple of
     four, so treating the value as base64 was never going to match.
     """
     credentials = "snbitestDefaultNorth:0123456789abcdef"
@@ -245,7 +245,7 @@ async def test_the_receiver_forwards_the_traceparent_header_to_the_headers_callb
 async def test_auth_rejection_logs_the_header_shape_but_never_the_credential(
     events: list[dict[str, object]], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Diagnosing the NMS push needs the scheme, not the secret it carries."""
+    """Diagnosing the EMS push needs the scheme, not the secret it carries."""
     async with _receiver(events, token="ignored", auth_credentials=_CREDENTIALS) as receiver:
         with caplog.at_level(logging.WARNING):
             await _send(receiver, {"Authorization": "Bearer north-secret-token"})

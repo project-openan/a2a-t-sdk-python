@@ -593,8 +593,8 @@ class WebhookClientTransport:
         request.configuration.return_immediately = True
         # This transport serves our own server, where the Task is created when the negotiation is
         # accepted: the negotiation reply is the create send and must carry the registration. The
-        # vendor NMS creates the Task on the initial Task-T and rejects a push configuration on a
-        # negotiation reply — that rule lives in ``NmsWebhookTransport``.
+        # vendor EMS creates the Task on the initial Task-T and rejects a push configuration on a
+        # negotiation reply — that rule lives in ``EmsWebhookTransport``.
         request.configuration.task_push_notification_config.CopyFrom(
             TaskPushNotificationConfig(url=self._push_url, token=self._push_token)
         )
@@ -726,11 +726,11 @@ async def run_client_flow(
         conversation_context: Optional recent-turn block prepended to the natural-language request
             before Task-T generation, so a follow-up can refer to an earlier run. The wire prompt
             still contains only the current request plus this delimited context.
-        single_extension_per_message: When true (the real NMS), an accept carries only the
+        single_extension_per_message: When true (the real EMS), an accept carries only the
             Negotiation-T key because that server rejects a message with more than one ``-T``
             extension key. The local demo server instead requires the agreed Task-T on the accept,
             so it keeps the default ``False``.
-        infer_missing_negotiation_kind: When true (the real NMS), a propose that carries no
+        infer_missing_negotiation_kind: When true (the real EMS), a propose that carries no
             ``templateUri`` is typed from the opening heading of its body. The vendor omits the
             field on the proposal that continues a negotiation; without this the run fails hard.
             A body without a known heading still fails, because guessing the kind would pick the
@@ -1144,7 +1144,7 @@ async def run_client_flow(
         context_id=target_context_id if modify_only else None,
         task_id=target_task_id if modify_only else None,
     )
-    # Declare Negotiation-T alongside Task-T: the vendor NMS only returns a structured negotiation
+    # Declare Negotiation-T alongside Task-T: the vendor EMS only returns a structured negotiation
     # (Negotiation-T metadata plus negotiationContext) when the negotiation extension is declared.
     # Declaring Task-T alone makes it answer with a bare Message whose empty metadata the client
     # cannot distinguish from a negotiation-ended message.
@@ -1598,7 +1598,7 @@ def _negotiation_request(
     """Build one negotiation response request from generated protocol content."""
     metadata = {key: value for key, value in content.build_metadata_content().items() if value is not None}
     # The negotiation id is the server's own handle for the negotiation and differs from the
-    # context id. The vendor NMS rejects a reply that carries the context id in its place with
+    # context id. The vendor EMS rejects a reply that carries the context id in its place with
     # ``negotiation id missing or mismatched``; the context id still travels in ``contextId``.
     # A continuing negotiation may also start a new negotiation id on the same context id.
     metadata[NEGOTIATION_CONTEXT_METADATA_KEY] = negotiation_context_metadata(
@@ -1759,7 +1759,7 @@ async def _ensure_grounded_decision(
     """Return a grounded decision, or ``None`` and the values that could not be grounded.
 
     Only values that actually travel are judged. An information accept carries the values in its
-    text; a target/feasibility accept on the real NMS carries no Task-T at all and only agrees with
+    text; a target/feasibility accept on the real EMS carries no Task-T at all and only agrees with
     the server's proposal, so there is nothing to ground. The local demo server does carry the
     refilled Task-T, and then the changed values are checked.
 
@@ -1933,7 +1933,7 @@ async def _build_accept_request(
     task_content = None
     task_text = ""
     if not single_extension_per_message:
-        # Only the local demo server reads a refilled Task-T from the accept. The real NMS rejects
+        # Only the local demo server reads a refilled Task-T from the accept. The real EMS rejects
         # a second ``-T`` key, so it never receives one; generating it there was a pure LLM call
         # whose result was discarded (and whose failure could abort a valid accept).
         answer_text = (decision.rationale or "").strip()
@@ -1996,8 +1996,8 @@ async def _build_accept_request(
                 accept_context,
                 template_uri,
             )
-    # The real NMS rejects a message whose metadata holds more than one ``-T`` extension key, so
-    # the NMS path sends the accept with the negotiation key only; the local demo server reads the
+    # The real EMS rejects a message whose metadata holds more than one ``-T`` extension key, so
+    # the EMS path sends the accept with the negotiation key only; the local demo server reads the
     # refilled Task-T prompt from the accept message and keeps receiving it.
     metadata = None if task_content is None else {
         task_content.extension_uri or TASK_T_EXTENSION_URI: task_text
@@ -2258,7 +2258,7 @@ def _find_negotiation_message(
 ) -> tuple[dict[str, object], dict[str, object]] | None:
     """Return the last inbound Negotiation-T proposal of a batch and its metadata.
 
-    A conformant A2A-T server sends the proposal as a standalone ``Message``. The vendor NMS
+    A conformant A2A-T server sends the proposal as a standalone ``Message``. The vendor EMS
     instead delivers it inside ``statusUpdate.status.message``, which normalization keeps as a
     ``status`` event; only ``INPUT_REQUIRED`` hands the turn back to the client, so any other
     state that carries the same metadata is an observation, not a proposal to answer.
@@ -2591,7 +2591,7 @@ def _vendor_blocks(document: Mapping[str, object]) -> list[Mapping[str, object]]
 def _vendor_response_metadatas(documents: list[Mapping[str, object]]) -> list[Mapping[str, object]]:
     """Return every ``responseMetadata`` mapping of the decoded vendor documents.
 
-    The vendor NMS nests it under ``message[*].metadata``; a model may also put it on the document
+    The vendor EMS nests it under ``message[*].metadata``; a model may also put it on the document
     root, on a message entry, or on an A2A part, and may serialize the block itself as a JSON
     string. All matches are returned so an empty block cannot shadow a later typed one.
     """
@@ -2753,7 +2753,7 @@ def _vendor_kind_for_negotiation_type(value: object) -> NegotiationKind | None:
     return negotiation_kind_for_negotiation_type(alias) if alias is not None else None
 
 
-#: The vendor NMS sometimes stamps its generic propose template on a feasibility proposal, where
+#: The vendor EMS sometimes stamps its generic propose template on a feasibility proposal, where
 #: the sample (and the same vendor most of the time) sends ``feasibility-negotiation``. The generic
 #: template names no kind, so it must not be treated as an unknown sample template.
 _VENDOR_GENERIC_PROPOSE_URI: Final[str] = "Negotiation-T/common/propose/v1"
@@ -2903,7 +2903,7 @@ def _resolve_propose_template(
 ) -> tuple[str, NegotiationKind, bool]:
     """Return one inbound propose's template URI, negotiation kind and whether it was inferred.
 
-    A conformant propose carries a sample ``templateUri``. The vendor NMS instead names its own
+    A conformant propose carries a sample ``templateUri``. The vendor EMS instead names its own
     template (or omits it) and types the body through ``responseMetadata``, so with
     ``infer_missing_template_uri`` on, the typed fields of the body supply the kind and the
     canonical propose URI of that kind stands in for the unusable value. The resolution order is
@@ -2917,7 +2917,7 @@ def _resolve_propose_template(
         metadata: A2A metadata map of the inbound propose.
         frame: the decoded inbound Negotiation-T value.
         infer_missing_template_uri: whether an unusable ``templateUri`` may be recovered from the
-            propose body. Only the real-NMS client path turns this on.
+            propose body. Only the real-EMS client path turns this on.
 
     Returns:
         The template URI to report, the negotiation kind, and whether the URI was inferred.
@@ -3200,7 +3200,7 @@ def _accept_text(
 ) -> str:
     """Render the natural-language input of an accept for the proposal type.
 
-    The agreed values are rendered by the flow, not carried by the model's prose. A real-NMS
+    The agreed values are rendered by the flow, not carried by the model's prose. A real-EMS
     accept has no Task-T metadata: its text is the only thing the vendor reads, and a feasibility
     accept that does not name the alternative leaves the vendor executing the pre-negotiation
     rate. Only values the negotiation actually changed are included, because repeating the whole
@@ -3283,7 +3283,7 @@ def _final_state(batch: list[dict[str, object]], *, message_ends_flow: bool = Tr
     other plain message as an observation. A direct vendor hop answers a request with a standalone
     ROLE_AGENT message even while its Task keeps working, so that message must not end the run.
 
-    A downstream ``COMPLETED`` is not automatically a success: the vendor NMS reports a refused
+    A downstream ``COMPLETED`` is not automatically a success: the vendor EMS reports a refused
     request with ``TASK_STATE_COMPLETED`` plus an error sentence (W-PURE-3). Such an artifact-less
     completion is classified ``task_failed`` so the outer Task and the UI never claim success.
     """
@@ -3322,7 +3322,7 @@ def _final_state(batch: list[dict[str, object]], *, message_ends_flow: bool = Tr
 def _reports_failed_completion(event: Mapping[str, object], *, artifact_seen: bool) -> bool:
     """Whether one ``COMPLETED`` status actually reports a refused request.
 
-    The vendor NMS expresses "I cannot do this" with ``TASK_STATE_COMPLETED`` and an error sentence
+    The vendor EMS expresses "I cannot do this" with ``TASK_STATE_COMPLETED`` and an error sentence
     rather than ``FAILED``. A completed Task that published an artifact produced a result, so only
     an artifact-less completion whose status text carries a refusal phrase is downgraded. Everything
     else keeps the protocol state the downstream sent.

@@ -1,4 +1,4 @@
-"""Protocol-level constants shared by the client and the NMS.
+"""Protocol-level constants shared by the client and the EMS.
 
 These values belong to the interaction contract, not to the demonstration scenarios: the round
 budget, the terminal client outcomes and the supported process languages. Keeping them here lets the
@@ -14,7 +14,7 @@ from typing import Final, Literal
 MAX_ROUNDS: Final[int] = 3
 
 #: Round budget the client spends on a direct standard-A2A negotiation.
-#: The vendor NMS budgets five rounds on its own side and its terse "Not feasible, please confirm"
+#: The vendor EMS budgets five rounds on its own side and its terse "Not feasible, please confirm"
 #: never says what it objects to, so the client needs room to concede in steps instead of
 #: assuming the first three answers were the whole negotiation.
 PURE_CLIENT_MAX_ROUNDS: Final[int] = 8
@@ -102,7 +102,7 @@ FINAL_STATE_TASK_FAILED: Final[FinalState] = "task_failed"
 FINAL_STATE_INCOMPLETE: Final[FinalState] = "incomplete"
 
 #: Phrases with which a downstream refuses a request while still reporting
-#: ``TASK_STATE_COMPLETED``. The vendor NMS does this instead of sending ``FAILED``; treating it as
+#: ``TASK_STATE_COMPLETED``. The vendor EMS does this instead of sending ``FAILED``; treating it as
 #: success is the W-PURE-3 field bug. The match is deliberately narrow and word-bounded so benign
 #: completion copy ("task completed", "report arrived") never trips it.
 _FAILED_COMPLETION_PHRASES: Final[re.Pattern[str]] = re.compile(
@@ -128,7 +128,7 @@ def reports_failed_completion(text: object) -> bool:
     """Return whether one terminal status message reports a refused request.
 
     The A2A Task state is the machine-readable success signal (see :data:`TASK_STATE_SUBMITTED`),
-    and business copy must not normally be parsed. The vendor NMS breaks that contract: it answers a
+    and business copy must not normally be parsed. The vendor EMS breaks that contract: it answers a
     request it could not fulfil with ``TASK_STATE_COMPLETED`` and an error sentence, so this narrow
     exception exists to stop the client from reporting success. Callers must still require that no
     report artifact arrived; a completed Task that produced a report is a success regardless of its

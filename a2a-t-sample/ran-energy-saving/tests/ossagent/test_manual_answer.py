@@ -53,7 +53,7 @@ def test_an_invented_region_is_not_grounded_in_the_answer() -> None:
     # The reported run: the operator answered a region question, the model returned a value that
     # never appeared in the answer text.
     assert ungrounded_answer_fields(
-        "Please use the region the NMS already rejected.",
+        "Please use the region the EMS already rejected.",
         {"region": "Region A"},
     ) == ("region",)
 

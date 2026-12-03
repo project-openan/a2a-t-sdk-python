@@ -11,7 +11,7 @@ Langfuse as unrelated traces. This module:
 * starts one lightweight bridge span carrying ``langfuse.trace.metadata.runId`` (the fallback when
   the server has its own trace instead of joining).
 
-The vendor NMS keeps its own ``traceparent`` because it does not export to the same Langfuse
+The vendor EMS keeps its own ``traceparent`` because it does not export to the same Langfuse
 project. Its trace id defaults to the run id, but a run may carry a stable downstream trace id so a
 blocked attempt and its retry reach the vendor under the same trace; only local a2a-sdk hops use the
 OTel parts of this module.
@@ -39,7 +39,7 @@ TRACEPARENT_HEADER: Final[str] = "traceparent"
 RUN_ID_HEADER: Final[str] = "x-a2at-run-id"
 CONVERSATION_ID_HEADER: Final[str] = "x-a2at-conversation-id"
 USER_ID_HEADER: Final[str] = "x-a2at-user-id"
-#: Downstream correlation id carried across local A2A hops and used for the vendor NMS
+#: Downstream correlation id carried across local A2A hops and used for the vendor EMS
 #: ``traceparent``. Unlike the run id it can stay the same across a retry run.
 DOWNSTREAM_TRACE_ID_HEADER: Final[str] = "x-a2at-downstream-trace-id"
 #: Marks a hop whose trace is owned by a client workflow root. The server then puts run identity
@@ -251,7 +251,7 @@ def current_traceparent() -> str:
     server middleware starts a bridge span for each inbound request, so a forwarding hop forwards that
     span id; a client without a current span keeps the run root id (the server spans then hang
     directly under the run root). When the exporter is disabled, the run id (or a hash of it) is
-    the trace id, matching the vendor-NMS path.
+    the trace id, matching the vendor-EMS path.
     """
     trace_id = current_trace_id() or _fallback_trace_id()
     if not trace_id:
@@ -265,7 +265,7 @@ def current_traceparent() -> str:
 def span_traceparent(span: Any | None) -> str:
     """Return the W3C ``traceparent`` of one OTel span, ``""`` without a valid context.
 
-    The vendor NMS joins its backend trace to the *span that sent the request*. A generated id
+    The vendor EMS joins its backend trace to the *span that sent the request*. A generated id
     names nothing, so the header must carry this span's own trace/span ids.
     """
     if span is None:

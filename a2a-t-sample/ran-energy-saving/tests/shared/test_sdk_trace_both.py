@@ -221,7 +221,7 @@ async def test_without_sdk_trace_the_context_carries_no_traceparent(
 
 
 class _InnerTransport:
-    """NMS transport double that records what the observed wrapper forwarded."""
+    """EMS transport double that records what the observed wrapper forwarded."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[Any, Any]] = []
@@ -232,7 +232,7 @@ class _InnerTransport:
 
 
 @pytest.mark.asyncio
-async def test_the_nms_transport_wraps_each_send_in_one_client_span(
+async def test_the_ems_transport_wraps_each_send_in_one_client_span(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextlib import contextmanager

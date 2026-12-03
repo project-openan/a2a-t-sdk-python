@@ -9,7 +9,7 @@
 | SDK structured calls | `shared/traced_llm.py` | Task-T slot extraction |
 | Local server | `protocol/server_executor.py` | planner turns, tool calls, Task states |
 
-Every run writes `runs/<runId>/wire.jsonl` (raw A2A/NMS frames) and, for the local server,
+Every run writes `runs/<runId>/wire.jsonl` (raw A2A/EMS frames) and, for the local server,
 `runs/<runId>/server-trace.jsonl`. The Web UI can also ingest spans over HTTP when the server and
 UI run as separate processes.
 
@@ -18,7 +18,7 @@ UI run as separate processes.
 Four identities must not be mixed:
 
 - `runId`: the client run;
-- vendor `traceId` / `taskId` / `contextId`: the NMS Task;
+- vendor `traceId` / `taskId` / `contextId`: the EMS Task;
 - Langfuse trace id: the export;
 - OTel span / parent span id: the trace tree.
 
@@ -38,7 +38,7 @@ decision agent is the author; the deterministic flow owns the performative and t
 - tokens and call counts, split by prompt / completion / cache hit;
 - latency split into model, tool and the remaining orchestration time;
 - `negotiation`: rounds, messages, observed sequence, outcome;
-- `accuracy`: terminal state and report presence. For a real-NMS run the recorded demo sequence
+- `accuracy`: terminal state and report presence. For a real-EMS run the recorded demo sequence
   and target are **not** compared; only the terminal state and report presence remain ground truth.
 
 The run manager appends the document to `runs/metrics/run-metrics.jsonl` after the run finishes

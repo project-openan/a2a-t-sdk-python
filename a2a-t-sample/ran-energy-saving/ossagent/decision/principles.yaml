@@ -92,7 +92,7 @@ principles: |-
 
   Standard-A2A terse confirmation:
 
-  - The real NMS may negotiate standard A2A in prose: the question body may be the terse sentence
+  - The real EMS may negotiate standard A2A in prose: the question body may be the terse sentence
     `Not feasible, please confirm` and carry no structured fields. It names no alternative, so a
     bare accept agrees to nothing. Answer with a concrete value.
   - If the original request states the value the question is about (region, sites, RAT, mode,

@@ -111,9 +111,9 @@ assert.equal(canStartModify({ taskId: "task-1" }, "pure"), false);
 assert.equal(canStartModify({ taskId: "task-1", serverTaskId: "outer-1" }, "pure"), true);
 assert.equal(canStartModify({ taskId: "task-1" }, "a2a-t"), true);
 // A direct pure hop addresses the vendor Task itself, so no outer id is needed.
-assert.equal(canStartModify({ taskId: "task-1" }, "pure", "nms"), true);
+assert.equal(canStartModify({ taskId: "task-1" }, "pure", "ems"), true);
 assert.equal(canStartModify({ taskId: "task-1" }, "pure", "oss"), false);
-assert.equal(protocolHop({ protocolDefaults: { pure: { discovery: "nms" } } }, "pure"), "nms");
+assert.equal(protocolHop({ protocolDefaults: { pure: { discovery: "ems" } } }, "pure"), "ems");
 assert.equal(protocolHop({ protocolDefaults: { pure: { discovery: "direct" } } }, "pure"), "oss");
 assert.equal(protocolHop(null, "pure"), "oss");
 
@@ -327,7 +327,7 @@ assert.equal(endingOf(endedAfterAccept).resolution, "accepted");
 assert.match(endingOf(endedAfterAccept).detail, /Accept validation failed/);
 assert.equal(stageOf(endedAfterAccept), "ended");
 
-// --- Aborted negotiation: the NMS abort wins over the last counter ------
+// --- Aborted negotiation: the EMS abort wins over the last counter ------
 
 const aborted = createState();
 applyFrame(aborted, { type: "run_started", runId: "r3", scenario: "abort", mode: "auto" });
@@ -1344,7 +1344,7 @@ const ask = event({
 });
 assert.equal(sceneFor(ask, pureView).key, "propose");
 applyFrame(pureView, ask);
-assert.equal(pureView.negotiation.at(-1).side, "nms");
+assert.equal(pureView.negotiation.at(-1).side, "ems");
 assert.equal(pureView.negotiation.at(-1).round, 1);
 
 const answer = event({
@@ -2059,7 +2059,7 @@ assert.equal(langfuseState.langfuse.traceId, "trace-1");
 
 console.log("presentation model harness: ok");
 
-// A real-NMS region is one compact token; the free-form normalized request must still resolve it.
+// A real-EMS region is one compact token; the free-form normalized request must still resolve it.
 const compactRegion = parseIntent(
   "Create a RAN energy saving task in A2ATestRegion. Based on the task object and task context, " +
     "the time-segment-based guaranteed throughput target is {00:00~06:00,30Mbps}.",
@@ -2103,7 +2103,7 @@ const capturedState = {
     {
       dir: "out",
       method: "POST",
-      url: "https://nms.test:31127/a2a/json/message:send",
+      url: "https://ems.test:31127/a2a/json/message:send",
       headers: { Accept: "application/json", Authorization: "***" },
       body: { message: { parts: [{ text: "Task-T" }] } },
     },
@@ -2319,12 +2319,12 @@ assert.equal(restoreChain(broken), null);
 
 // OSS-owned statuses are narration to the page, not a message from the OSS to the RAN.
 assert.equal(traceDirection({ detail: { hop: "oss" }, direction: "server->client" }), "OSS internal");
-assert.equal(traceDirection({ detail: { hop: "nms" }, direction: "server->client" }), "RAN → OSS");
-// The page names the downstream with the RAN/Oss vocabulary: no third NMS concept.
+assert.equal(traceDirection({ detail: { hop: "ems" }, direction: "server->client" }), "RAN → OSS");
+// The page names the downstream with the RAN/Oss vocabulary: no third EMS concept.
 assert.equal(
   traceDirection(
     { detail: { hop: "oss", role: "oss", protocol: "pure" }, direction: "client->server" },
-    { downstream: "nms" },
+    { downstream: "ems" },
   ),
   "OSS → RAN",
 );
@@ -2355,15 +2355,15 @@ applyFrame(pureStatus, {
     kind: "status",
     state: "TASK_STATE_WORKING",
     phase: "answer",
-    summary: "OSS Agent answered the NMS: The region is Region A.",
+    summary: "OSS Agent answered the EMS: The region is Region A.",
     direction: "server->client",
-    detail: { hop: "oss", pure: { hop: "oss", phase: "answer", downstream: "nms" } },
+    detail: { hop: "oss", pure: { hop: "oss", phase: "answer", downstream: "ems" } },
   },
 });
 const pureRow = pureStatus.trace.at(-1);
-assert.equal(pureRow.title, "OSS Agent answered the NMS: The region is Region A.");
+assert.equal(pureRow.title, "OSS Agent answered the EMS: The region is Region A.");
 assert.equal(pureRow.dir, "OSS internal");
-assert.equal(pureStatus.downstream, "nms");
+assert.equal(pureStatus.downstream, "ems");
 
 // The card exposes the recommendation and its structured values; Confirm sends them verbatim.
 const suggestion = createState();

@@ -98,7 +98,7 @@ def read_traceparent(
 ) -> tuple[str, str]:
     """Return the W3C ``traceparent`` of the run's first outbound call and where it came from.
 
-    The wire log is the authority: the vendor NMS client and the a2a-sdk transport both record the
+    The wire log is the authority: the vendor EMS client and the a2a-sdk transport both record the
     headers they actually sent. Without one, a traceparent is rebuilt from the run's stable trace
     id; the second value is then ``reconstructed`` so the export can label it as such.
     """

@@ -34,7 +34,7 @@ from ossagent.decision.principles import NegotiationPrinciples, load_principles
 from ossagent.runtime.client_runtime import MODE_AUTO
 from ossagent.runtime.run_metrics import build_run_metrics
 from ossagent.runtime.service import STATUS_FAILED, RunManager, RunState
-from shared.config import DISCOVERY_NMS, MODEL_MODE_LIVE
+from shared.config import DISCOVERY_EMS, MODEL_MODE_LIVE
 from shared.run_constants import (
     FINAL_STATE_DECISION_UNGROUNDED,
     FINAL_STATE_INCOMPLETE,
@@ -150,7 +150,7 @@ DEFAULT_CONCURRENCY: Final[int] = 1
 
 #: Hard ceiling of a batch's concurrency. The process does not model an environment's real
 #: capacity; the operator raises the value when they hold an exclusive environment and lowers it
-#: again when the NMS reports a task-quota or conflict error.
+#: again when the EMS reports a task-quota or conflict error.
 MAX_CONCURRENCY: Final[int] = 32
 
 #: How many times the whole batch repeats unless the operator asks for more. One runs the batch
@@ -203,13 +203,13 @@ _PRE_SEND_TERMINAL_STATES: Final[frozenset[str]] = frozenset(
 #: that carried no question. ``ossagent.runtime.pure_client_flow`` owns the full sentence; the marker is
 #: kept narrow so no client-side reason can match it by accident. It stays Chinese on purpose:
 #: detection works on the raw protocol error, which is evidence and is never translated (D10).
-_VENDOR_DEFECT_MARKER: Final[str] = "NMS 侧 bug"
+_VENDOR_DEFECT_MARKER: Final[str] = "EMS 侧 bug"
 
 #: Scenario used to seed a Modify target task; it is a complete request that creates a task.
 BASELINE_SCENARIO: Final[str] = "night"
 
 #: Region placeholder of the baseline request; ``_baseline_request`` replaces it with the region
-#: the configured NMS actually serves.
+#: the configured EMS actually serves.
 BASELINE_REGION: Final[str] = "A2ATestRegion"
 
 #: One-day rate plan of the shared fallback baseline: the Task-T the testers use as the manual
@@ -334,7 +334,7 @@ class CaseItem:
     #: rerun. The item's outcome is the persisted ``status`` once it unwinds.
     cancel_requested: bool = False
     #: Decision-quality appendix of an agent-authored negotiation (either protocol; P2). It never
-    #: changes ``status``: the NMS acceptance verdict stays authoritative.
+    #: changes ``status``: the EMS acceptance verdict stays authoritative.
     client_quality: dict[str, object] | None = None
     #: Final-intent verdict (P3): structured exact/normalized, or the model judge's reading of a
     #: residual. Annotation only — the ``intent`` stage status stays the dimension verdict.
@@ -440,10 +440,10 @@ class _Batch:
     #: Shared negotiation principles frozen when the batch is created (P1 fills these).
     principles_version: str = ""
     principles_text: str = ""
-    #: Operator-entered NMS version label; report-only, never used for judging.
-    nms_version: str = ""
+    #: Operator-entered EMS version label; report-only, never used for judging.
+    ems_version: str = ""
     #: Keep every Task this batch created alive after its item ends. Off by default: a finished
-    #: tester item releases its remote Task so a long acceptance run does not exhaust the NMS quota.
+    #: tester item releases its remote Task so a long acceptance run does not exhaust the EMS quota.
     keep_tasks: bool = False
     #: How many items may run at once (``1`` = the historical sequential loop).
     concurrency: int = DEFAULT_CONCURRENCY
@@ -518,7 +518,7 @@ class EvalBatchManager:
         server_url: str | None,
         server_auth_token: str | None,
         runs_dir: Path | None = None,
-        nms: bool = False,
+        ems: bool = False,
         language: str = "",
         model_mode: str = "",
         model_label: str = "",
@@ -539,7 +539,7 @@ class EvalBatchManager:
         self._trace_config = trace_config
         self._trace_prefetch_tasks: set[asyncio.Task[None]] = set()
         self._trace_prefetch_slots = asyncio.Semaphore(TRACE_PREFETCH_WORKERS)
-        self._nms = nms
+        self._ems = ems
         self._language = language
         #: Messages of new batches (the process language). Existing batches render through the
         #: message set of the language they were created in.
@@ -552,7 +552,7 @@ class EvalBatchManager:
         #: file the run runtime reads, or the preflight and the run can resolve different models
         #: and disagree on the same request (2026-11-17 incident: deepseek vs qwen3.8-27b).
         self._env_path = Path(env_path) if env_path is not None else None
-        #: Deployment hop of a standard-A2A run (``direct`` or ``nms``).
+        #: Deployment hop of a standard-A2A run (``direct`` or ``ems``).
         self._pure_hop = pure_hop
         #: One SDK client per model mode; a client is reused only within its own model mode.
         self._prompt_clients: dict[str, Any] = {}
@@ -602,7 +602,7 @@ class EvalBatchManager:
         timeout_seconds: float | None = None,
         working_timeout_seconds: float | None = None,
         principles_version: str | None = None,
-        nms_version: str | None = None,
+        ems_version: str | None = None,
         keep_tasks: bool = False,
         concurrency: int = DEFAULT_CONCURRENCY,
         rounds: int = DEFAULT_ROUNDS,
@@ -667,7 +667,7 @@ class EvalBatchManager:
             working_timeout_seconds=_positive_or_none(working_timeout_seconds),
             principles_version=principles.version,
             principles_text=principles.text,
-            nms_version=(nms_version or "").strip(),
+            ems_version=(ems_version or "").strip(),
             keep_tasks=keep_tasks,
             concurrency=resolved_concurrency,
             rounds=resolved_rounds,
@@ -1532,7 +1532,7 @@ class EvalBatchManager:
         negotiation_expected = _negotiation_expected(case, item.protocol)
         # The Q/P column is only an expectation; the decision model authors every reply.
         agent_negotiation = negotiation_expected
-        # A blocked A2A-T request never reaches the NMS, so it has nothing to continue; without a
+        # A blocked A2A-T request never reaches the EMS, so it has nothing to continue; without a
         # follow-up, seeding would only create a Task that the case then refuses to modify.
         blocked_without_followup = (
             runtime_protocol == RUNTIME_A2A_T
@@ -1557,7 +1557,7 @@ class EvalBatchManager:
                         )
                 item.status = CASE_ERROR
                 return
-            if runtime_protocol == RUNTIME_A2A_T or discovery == DISCOVERY_NMS:
+            if runtime_protocol == RUNTIME_A2A_T or discovery == DISCOVERY_EMS:
                 target_task_id = str(baseline["taskId"])
                 target_context_id = str(baseline["contextId"])
             else:
@@ -1648,7 +1648,7 @@ class EvalBatchManager:
             # The evidence is collected; release the remote Task unless this batch keeps Tasks for
             # long-task verification. ``accepted``/``working`` end the observation window, and the
             # tester — unlike the presentation page — never reattaches to that run, so leaving the
-            # Task running through a 51-case acceptance batch would exhaust the NMS quota.
+            # Task running through a 51-case acceptance batch would exhaust the EMS quota.
             if not batch.keep_tasks:
                 await self._release_item_runs(
                     item,
@@ -1908,7 +1908,7 @@ class EvalBatchManager:
             await self._runs.cancel(run.run_id)
             return None
         # A Modify needs the Task accepted and still continuable. It must not wait for the
-        # baseline run to reach a terminal state: a real NMS keeps the Create Task WORKING for the
+        # baseline run to reach a terminal state: a real EMS keeps the Create Task WORKING for the
         # whole energy-saving window, which made every Modify item time out as a baseline failure.
         discovery = defaults.get("discovery", "")
         state = await self._wait_for_baseline_acceptance(
@@ -2167,7 +2167,7 @@ class EvalBatchManager:
                 status = STAGE_PASSED
                 message = ""
             elif _final_state_unpushed(run, actual_final):
-                # The NMS acknowledged the Task and pushes no terminal state. Reporting that as a
+                # The EMS acknowledged the Task and pushes no terminal state. Reporting that as a
                 # failure blames the client for a push the vendor never sends; the deviation is
                 # still shown so the row is not read as a complete Task.
                 status = STAGE_WARNING
@@ -2205,11 +2205,11 @@ class EvalBatchManager:
         identity but the negotiation is not finished, so it must not turn the row green.
 
         The vendor's contract ships its success copy (``Task creation succeeded{...}``) with the
-        status that accepts the request. A real NMS also violates that contract: it reports a bare
+        status that accepts the request. A real EMS also violates that contract: it reports a bare
         ``SUBMITTED`` and later cancels the Task. Treating the bare state as acceptance would
         report a green row for a Task the vendor never accepted, so for the vendor hop the item
         keeps observing until the success copy or the structured payload arrives (see
-        :func:`_acceptance_evidence`). The defect is the NMS's; this is only our robustness.
+        :func:`_acceptance_evidence`). The defect is the EMS's; this is only our robustness.
         """
         if messages is None:
             messages = self._messages
@@ -2428,7 +2428,7 @@ class EvalBatchManager:
 
         An accepted Task also ends the wait: once the create is accepted the vendor cannot ask
         another question, so waiting for a round it will never send only burns the transport's
-        silence budget (120 s on the live NMS) or the tester timeout.
+        silence budget (120 s on the live EMS) or the tester timeout.
 
         Returns:
             ``True`` when the wait ended because the Task was accepted before the expected
@@ -2684,7 +2684,7 @@ class EvalBatchManager:
             if has_expected
             else []
         )
-        if item.protocol == PROTOCOL_A2A and run.discovery != DISCOVERY_NMS:
+        if item.protocol == PROTOCOL_A2A and run.discovery != DISCOVERY_EMS:
             # The local hop owns a different business-intent payload; judge only a direct vendor
             # payload so a local hop never turns a case red on a key set it cannot reproduce.
             stage.status = STAGE_RECORDED
@@ -3163,7 +3163,7 @@ class EvalBatchManager:
         """Return the process-wide running status of every browser's work.
 
         This is the one view that deliberately ignores the owner filter: the status page exists so
-        an operator can see whether someone else already occupies the shared SDK pool or the NMS
+        an operator can see whether someone else already occupies the shared SDK pool or the EMS
         quota before starting another batch. It is read-only and never touches a batch.
         """
         running = [
@@ -3179,7 +3179,7 @@ class EvalBatchManager:
                 "uptimeSeconds": _elapsed_seconds(self._started_at),
                 "modelMode": self._model_mode,
                 "modelLabel": self._model_label,
-                "nms": self._nms,
+                "ems": self._ems,
                 "serverUrl": self._server_url,
                 "runsDir": str(self._history_dir.parent) if self._history_dir is not None else "",
                 "maxConcurrency": MAX_CONCURRENCY,
@@ -3292,7 +3292,7 @@ class EvalBatchManager:
             working_timeout_seconds=_optional_float(document.get("workingTimeoutSeconds")),
             principles_version=loaded_version,
             principles_text=loaded_text,
-            nms_version=_optional_text(document.get("nmsVersion")),
+            ems_version=_optional_text(document.get("emsVersion")),
             # A multi-round batch never keeps Tasks; an edited document cannot re-enable it.
             keep_tasks=bool(document.get("keepTasks"))
             and _clamp_rounds(document.get("rounds")) == DEFAULT_ROUNDS,
@@ -3373,19 +3373,19 @@ class EvalBatchManager:
             "workingTimeoutSeconds": batch.working_timeout_seconds,
             "principlesVersion": batch.principles_version,
             "principlesText": batch.principles_text,
-            "nmsVersion": batch.nms_version,
+            "emsVersion": batch.ems_version,
             # One batch must be reproducible: which models, environment, principles version and
-            # NMS the operator intended. The report exports this block as its own sheet.
+            # EMS the operator intended. The report exports this block as its own sheet.
             "plan": {
                 "protocols": list(batch.protocols),
                 "environment": {
                     "transport": batch.transport,
                     "discovery": batch.discovery,
-                    "nms": self._nms,
+                    "ems": self._ems,
                 },
                 "negotiationModel": self._model_label,
                 "principlesVersion": batch.principles_version,
-                "nmsVersion": batch.nms_version,
+                "emsVersion": batch.ems_version,
                 "stopAfter": batch.stop_after,
                 "rounds": batch.rounds,
             },
@@ -3393,7 +3393,7 @@ class EvalBatchManager:
             # process identity it ran against. Older files lack these keys.
             "modelLabel": self._model_label,
             "modelMode": self._model_mode,
-            "nms": self._nms,
+            "ems": self._ems,
             "keepTasks": batch.keep_tasks,
             "concurrency": batch.concurrency,
             "rounds": batch.rounds,
@@ -3828,19 +3828,19 @@ def _baseline_request(case: Mapping[str, Any] | None = None) -> str:
     negotiation (see testing/corpus/README.md 3.5). This function returns it. A case without one falls
     back to the shared fixture below, which keeps the previous behaviour for hand-written rows.
 
-    The demo's ``Region A`` placeholder is not a served region: the real NMS answers it with an
+    The demo's ``Region A`` placeholder is not a served region: the real EMS answers it with an
     information negotiation. A Modify baseline must therefore name the configured
-    ``A2AT_SAMPLE_NMS_REGION``.
+    ``A2AT_SAMPLE_EMS_REGION``.
     """
     override = _case_baseline_request(case)
     if override is not None:
         return override
-    region = os.environ.get("A2AT_SAMPLE_NMS_REGION", "").strip()
+    region = os.environ.get("A2AT_SAMPLE_EMS_REGION", "").strip()
     if not region:
         try:
             from shared.config import load_config
 
-            region = (load_config().nms_region or "").strip()
+            region = (load_config().ems_region or "").strip()
         except Exception:  # noqa: BLE001 - the baseline falls back to the test region
             region = ""
     region = region or BASELINE_REGION
@@ -3866,7 +3866,7 @@ def _baseline_accepted_states(protocol: str, discovery: str = "") -> frozenset[s
     Task itself, so the vendor's ``SUBMITTED`` already means "accepted and continuable"; the
     local hop sees the OSS Agent's outer Task, which is ``WORKING`` from the first acknowledgement.
     """
-    if protocol == RUNTIME_A2A_T or discovery == DISCOVERY_NMS:
+    if protocol == RUNTIME_A2A_T or discovery == DISCOVERY_EMS:
         return frozenset({TASK_STATE_SUBMITTED, TASK_STATE_WORKING})
     return frozenset({TASK_STATE_WORKING})
 
@@ -3885,12 +3885,12 @@ def _negotiation_ended_by_acceptance(run: RunState) -> bool:
 def _requires_acceptance_evidence(run: RunState) -> bool:
     """Return whether a bare Task state cannot prove that the request was accepted.
 
-    A direct vendor NMS reports :data:`TASK_STATE_SUBMITTED` without the success copy its contract
+    A direct vendor EMS reports :data:`TASK_STATE_SUBMITTED` without the success copy its contract
     requires and then cancels the Task when it refuses the request -- a vendor-side defect we
     tolerate by waiting for the copy. Our own RAN Agent answers the same state as its final
     acceptance and ships no copy, so only the vendor hop is held to it.
     """
-    return run.discovery == DISCOVERY_NMS and run.protocol == RUNTIME_A2A_T
+    return run.discovery == DISCOVERY_EMS and run.protocol == RUNTIME_A2A_T
 
 
 def _acceptance_evidence(run: RunState, state: str | None) -> str:
@@ -3934,9 +3934,9 @@ def _baseline_continuable(
         return False
     if state not in _baseline_accepted_states(protocol, discovery):
         return False
-    if protocol != RUNTIME_A2A_T and discovery != DISCOVERY_NMS:
+    if protocol != RUNTIME_A2A_T and discovery != DISCOVERY_EMS:
         return bool(run.downstream_task_id)
-    if discovery == DISCOVERY_NMS and not _acceptance_evidence(run, state):
+    if discovery == DISCOVERY_EMS and not _acceptance_evidence(run, state):
         return False
     return True
 
@@ -3968,10 +3968,10 @@ def _baseline_failure_message(
     if messages is None:
         messages = TesterMessages()
     state_text = state or messages.get("baseline_state_unknown")
-    if protocol == RUNTIME_A2A_T or discovery == DISCOVERY_NMS:
+    if protocol == RUNTIME_A2A_T or discovery == DISCOVERY_EMS:
         if state == "TASK_STATE_INPUT_REQUIRED":
             return messages.get("baseline_modify_input_required")
-        if state == TASK_STATE_SUBMITTED and discovery == DISCOVERY_NMS:
+        if state == TASK_STATE_SUBMITTED and discovery == DISCOVERY_EMS:
             return messages.get("baseline_modify_unproven")
         return messages.get("baseline_modify_not_continuable", state=state_text)
     return messages.get("baseline_pure_not_working", state=state_text)

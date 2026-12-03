@@ -101,7 +101,7 @@ function fillFacts(target, pairs) {
 }
 
 function renderProcess(process) {
-  const nms = process.nms ? t(copy, "value.realNms") : t(copy, "value.localRan");
+  const ems = process.ems ? t(copy, "value.realEms") : t(copy, "value.localRan");
   fillFacts($("process-facts"), [
     ["UI", location.host],
     [t(copy, "fact.process"), `PID ${process.pid}`],
@@ -119,7 +119,7 @@ function renderProcess(process) {
         mode: process.modelMode || "?",
       }),
     ],
-    [t(copy, "fact.nms"), nms],
+    [t(copy, "fact.ems"), ems],
     [t(copy, "fact.ran"), process.serverUrl || "—"],
     [t(copy, "fact.dataDir"), process.runsDir || "—"],
   ]);

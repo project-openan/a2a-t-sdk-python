@@ -72,8 +72,8 @@ PROTOCOL_DEFAULTS: dict[str, dict[str, str]] = {
     PROTOCOL_A2A: {"transport": "sse", "discovery": "direct"},
 }
 DIRECT_PURE_DEFAULTS: dict[str, dict[str, str]] = {
-    PROTOCOL_A2A_T: {"transport": "webhook", "discovery": "nms"},
-    PROTOCOL_PURE: {"transport": "webhook", "discovery": "nms"},
+    PROTOCOL_A2A_T: {"transport": "webhook", "discovery": "ems"},
+    PROTOCOL_PURE: {"transport": "webhook", "discovery": "ems"},
 }
 
 
@@ -543,7 +543,7 @@ async def test_vendor_accepted_waits_for_the_success_copy(tmp_path: Path) -> Non
     """A bare SUBMITTED only acknowledges the Task; the vendor may still cancel it."""
     manager = _manager(tmp_path, _FakeRuns(_finish))
     run = RunState(
-        run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook", discovery="nms"
+        run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook", discovery="ems"
     )
     run.remote_task_id = "task-1"
     run.remote_context_id = "ctx-1"
@@ -561,7 +561,7 @@ async def test_vendor_accepted_waits_for_the_success_copy(tmp_path: Path) -> Non
 async def test_vendor_accepted_passes_on_the_structured_task_payload(tmp_path: Path) -> None:
     manager = _manager(tmp_path, _FakeRuns(_finish))
     run = RunState(
-        run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook", discovery="nms"
+        run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook", discovery="ems"
     )
     run.remote_task_id = "task-1"
     run.remote_context_id = "ctx-1"
@@ -579,7 +579,7 @@ async def test_vendor_accepted_passes_on_the_structured_task_payload(tmp_path: P
 async def test_vendor_accepted_passes_on_the_success_copy(tmp_path: Path) -> None:
     manager = _manager(tmp_path, _FakeRuns(_finish))
     run = RunState(
-        run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook", discovery="nms"
+        run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook", discovery="ems"
     )
     run.remote_task_id = "task-1"
     run.remote_context_id = "ctx-1"
@@ -600,7 +600,7 @@ async def test_vendor_accepted_fails_when_the_task_is_cancelled_after_the_ack(
     """The acceptance must not be reported green before the vendor's later refusal arrives."""
     manager = _manager(tmp_path, _FakeRuns(_finish))
     run = RunState(
-        run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook", discovery="nms"
+        run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook", discovery="ems"
     )
     run.remote_task_id = "task-1"
     run.remote_context_id = "ctx-1"
@@ -631,11 +631,11 @@ def test_a_vendor_baseline_needs_the_acceptance_evidence() -> None:
     run.latest_task_state = TASK_STATE_SUBMITTED
 
     assert not service._baseline_continuable(
-        run, PROTOCOL_A2A_T, "nms", TASK_STATE_SUBMITTED
+        run, PROTOCOL_A2A_T, "ems", TASK_STATE_SUBMITTED
     )
 
     run.server_intent = {"Operation type": "Create"}
-    assert service._baseline_continuable(run, PROTOCOL_A2A_T, "nms", TASK_STATE_SUBMITTED)
+    assert service._baseline_continuable(run, PROTOCOL_A2A_T, "ems", TASK_STATE_SUBMITTED)
 
 
 async def test_negotiation_without_expected_rounds_ends_on_the_first_response(
@@ -679,7 +679,7 @@ async def test_negotiation_wait_ends_when_the_vendor_accepts_without_asking(
 
     The vendor answered ``SUBMITTED`` instead of asking the expected question. Waiting for a
     round that the vendor cannot send any more only burns the transport's silence budget (120 s
-    on the live NMS); the acceptance is the end of the dialogue, whatever the round count says.
+    on the live EMS); the acceptance is the end of the dialogue, whatever the round count says.
     """
     manager = _manager(tmp_path, _FakeRuns(_finish))
     run = RunState(run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="webhook")
@@ -1073,7 +1073,7 @@ async def test_an_agent_negotiation_item_gets_its_client_quality(tmp_path: Path)
 async def test_a_deterministic_quality_failure_never_changes_the_item_status(
     tmp_path: Path,
 ) -> None:
-    """A failing quality row is an appendix: the NMS acceptance verdict stays authoritative."""
+    """A failing quality row is an appendix: the EMS acceptance verdict stays authoritative."""
     manager = _manager(tmp_path, _FakeRuns(_rejected_negotiation), model_mode="live")
     created = manager.create(
         case_ids=[51],
@@ -1093,7 +1093,7 @@ async def test_a_deterministic_quality_failure_never_changes_the_item_status(
 
 
 def test_the_snapshot_records_the_batch_plan(tmp_path: Path) -> None:
-    """One batch must say who ran what, with which models, principles version and NMS."""
+    """One batch must say who ran what, with which models, principles version and EMS."""
     manager = _manager(
         tmp_path,
         _FakeRuns(_finish),
@@ -1104,10 +1104,10 @@ def test_the_snapshot_records_the_batch_plan(tmp_path: Path) -> None:
         case_ids=[1],
         protocols=[PROTOCOL_A2A_T],
         stop_after="accepted",
-        nms_version="NMS-1.2",
+        ems_version="EMS-1.2",
     )
 
-    assert created["nmsVersion"] == "NMS-1.2"
+    assert created["emsVersion"] == "EMS-1.2"
     plan = created["plan"]
     assert plan["protocols"] == [PROTOCOL_A2A_T]
     assert plan["negotiationModel"] == "negotiation-model"
@@ -1122,7 +1122,7 @@ def test_the_snapshot_records_the_batch_plan(tmp_path: Path) -> None:
         model_label="negotiation-model",
     ).get(str(created["batchId"]))
     assert reloaded is not None
-    assert reloaded["nmsVersion"] == "NMS-1.2"
+    assert reloaded["emsVersion"] == "EMS-1.2"
     assert "judgeModel" not in reloaded["plan"]
 
 
@@ -1604,7 +1604,7 @@ def test_the_modify_baseline_is_a_one_day_region_task(
     """The default fixture covers the day so a Modify's "keep the rest unchanged" has a rest."""
     from testing.tester.service import _baseline_request
 
-    monkeypatch.setenv("A2AT_SAMPLE_NMS_REGION", "OtherRegion")
+    monkeypatch.setenv("A2AT_SAMPLE_EMS_REGION", "OtherRegion")
 
     request = _baseline_request()
 
@@ -1760,13 +1760,13 @@ async def test_a_pure_modify_continues_the_outer_task_it_just_created(tmp_path: 
 
 
 def _seed_then_fail_downstream(run: RunState) -> None:
-    """A proxy baseline that published outer WORKING, then failed downstream (NMS HTTP 500)."""
+    """A proxy baseline that published outer WORKING, then failed downstream (EMS HTTP 500)."""
     run.remote_task_id = "task-1"
     run.remote_context_id = "ctx-1"
     run.latest_task_state = "TASK_STATE_WORKING"
     run.status = "finished"
     run.error = (
-        "NMS A2A request returned HTTP 500: Running task limit reached, please try again later."
+        "EMS A2A request returned HTTP 500: Running task limit reached, please try again later."
     )
     run.result = ClientFlowResult(final_state=FINAL_STATE_TASK_FAILED)
 
@@ -1774,7 +1774,7 @@ def _seed_then_fail_downstream(run: RunState) -> None:
 async def test_a_proxy_baseline_that_failed_downstream_never_becomes_the_modify_target(
     tmp_path: Path,
 ) -> None:
-    """The outer Task was WORKING, but the NMS Create failed; the Modify must not be launched."""
+    """The outer Task was WORKING, but the EMS Create failed; the Modify must not be launched."""
     runs = _FakeRuns(_seed_then_fail_downstream)
     manager = _manager(tmp_path, runs)
     created = manager.create(
@@ -1818,7 +1818,7 @@ async def test_a_direct_pure_modify_continues_the_vendor_task(tmp_path: Path) ->
     assert isinstance(baseline, Mapping)
     assert baseline["status"] == "accepted"
     assert baseline["taskId"] == "task-1"
-    assert runs.calls[1]["discovery"] == "nms"
+    assert runs.calls[1]["discovery"] == "ems"
     assert runs.calls[1]["target_task_id"] == "task-1"
     assert runs.calls[1]["target_server_task_id"] is None
 
@@ -1890,7 +1890,7 @@ def test_a_vendor_defect_that_stops_the_run_is_an_error(tmp_path: Path) -> None:
         name="x",
         protocol=PROTOCOL_A2A,
         status="running",
-        error="NMS 侧 bug：第 1 轮返回 INPUT_REQUIRED 但状态体中没有任何问题文本；客户端未再作答。",
+        error="EMS 侧 bug：第 1 轮返回 INPUT_REQUIRED 但状态体中没有任何问题文本；客户端未再作答。",
         stages={"send": StageResult("send", STAGE_PASSED)},
     )
 
@@ -1977,7 +1977,7 @@ async def test_a_run_that_died_while_still_in_negotiation_is_an_accepted_error(
         transport="sse",
     )
     run.status = "failed"
-    run.error = "NmsProtocolError: HTTP 500"
+    run.error = "EmsProtocolError: HTTP 500"
     run.latest_task_state = "TASK_STATE_INPUT_REQUIRED"
     run.remote_task_id = "task-1"
     run.remote_context_id = "ctx-1"
@@ -1986,7 +1986,7 @@ async def test_a_run_that_died_while_still_in_negotiation_is_an_accepted_error(
     result = await manager._judge_accepted(run, item, None, True, 0.1)
 
     assert result.status == STAGE_ERROR
-    assert result.message == "NmsProtocolError: HTTP 500"
+    assert result.message == "EmsProtocolError: HTTP 500"
 
 
 async def test_a_validate_only_batch_freezes_the_case_reference_and_intent(
@@ -2218,7 +2218,7 @@ async def test_a_run_exception_is_visible_on_the_item_and_not_hidden_as_waiting(
     tmp_path: Path,
 ) -> None:
     """The 28/a2a case: HTTP 500 after INPUT_REQUIRED must be an error with its reason."""
-    error = "NmsProtocolError: HTTP 500"
+    error = "EmsProtocolError: HTTP 500"
 
     def builder(run: RunState) -> None:
         run.status = "failed"

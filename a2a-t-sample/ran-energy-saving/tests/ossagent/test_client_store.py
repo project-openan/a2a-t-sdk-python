@@ -259,7 +259,7 @@ async def test_mark_running_interrupted_keeps_runs_with_a_remote_task(tmp_path: 
                 scenario="information",
                 mode="auto",
                 transport="sse",
-                discovery="nms",
+                discovery="ems",
                 user_request="request",
                 server_task_id=task_id,
             )
@@ -401,7 +401,7 @@ async def test_downstream_identity_round_trips_through_the_store(tmp_path: Path)
             scenario="night",
             mode="auto",
             transport="webhook",
-            discovery="nms",
+            discovery="ems",
             user_request="save energy",
             protocol="pure",
             server_task_id="outer-task",
@@ -411,9 +411,9 @@ async def test_downstream_identity_round_trips_through_the_store(tmp_path: Path)
     await store.update_run(
         "run-1",
         status="finished",
-        downstream_task_id="nms-task",
-        downstream_context_id="nms-ctx",
-        downstream_hop="nms",
+        downstream_task_id="ems-task",
+        downstream_context_id="ems-ctx",
+        downstream_hop="ems",
     )
 
     run = await store.get_run("run-1")
@@ -421,16 +421,16 @@ async def test_downstream_identity_round_trips_through_the_store(tmp_path: Path)
     # The server identity is never replaced by the downstream one.
     assert run.server_task_id == "outer-task"
     assert run.server_context_id == "outer-ctx"
-    assert run.downstream_task_id == "nms-task"
-    assert run.downstream_context_id == "nms-ctx"
-    assert run.downstream_hop == "nms"
+    assert run.downstream_task_id == "ems-task"
+    assert run.downstream_context_id == "ems-ctx"
+    assert run.downstream_hop == "ems"
 
     detail = read_client_run_detail(path, "run-1")
     assert detail is not None
     assert detail["serverContextId"] == "outer-ctx"
-    assert detail["downstreamTaskId"] == "nms-task"
-    assert detail["downstreamContextId"] == "nms-ctx"
-    assert detail["downstreamHop"] == "nms"
+    assert detail["downstreamTaskId"] == "ems-task"
+    assert detail["downstreamContextId"] == "ems-ctx"
+    assert detail["downstreamHop"] == "ems"
 
 
 async def test_chain_identity_round_trips_through_the_store(tmp_path: Path) -> None:

@@ -99,7 +99,7 @@ def test_build_decision_prompt_keeps_the_required_items_as_proposal_facts() -> N
     )
 
     assert "Required Information Items" in prompt
-    assert "Configured NMS region" not in prompt
+    assert "Configured EMS region" not in prompt
     # The rule lives once, in the decision basis, not in every turn's prompt.
     assert "answer every item in filled_params" not in prompt
     assert "supply every information item" in load_principles().text

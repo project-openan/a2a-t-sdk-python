@@ -1,6 +1,6 @@
 """Automatic answer of a direct standard-A2A (pure) negotiation.
 
-The direct hop has no forwarding agent in front of it: the client talks to the vendor NMS itself, and the
+The direct hop has no forwarding agent in front of it: the client talks to the vendor EMS itself, and the
 vendor negotiates in prose. The answer is built in two tiers:
 
 1. a deterministic plan (:mod:`ossagent.decision.pure.concession`) when the terse question has a value the
@@ -8,7 +8,7 @@ vendor negotiates in prose. The answer is built in two tiers:
 2. the ADK decision agent for everything else, sanitized by
    :func:`ossagent.decision.pure_guard.sanitize_pure_decision` and rendered as free text.
 
-A value the client does not own is never invented. The NMS owns the network inventory (regions,
+A value the client does not own is never invented. The EMS owns the network inventory (regions,
 sites, RAT capabilities, frequencies), so when a question asks for one and neither tier can ground
 it, the client asks the server to provide the value. The exchange is bounded to
 :data:`MAX_SERVER_ASKS` questions; a server that still has not provided the value after that gets an
@@ -212,7 +212,7 @@ class AutoPureAnswer:
     ) -> str:
         """Ask the server for the missing value, or refuse after the ask budget.
 
-        The NMS owns the network inventory; the client cannot invent a region, site, RAT or
+        The EMS owns the network inventory; the client cannot invent a region, site, RAT or
         frequency. In automatic mode there is no operator to transfer the question to, so the
         client asks the server and, after :data:`MAX_SERVER_ASKS` unanswered questions, refuses
         instead of looping until the run timeout.

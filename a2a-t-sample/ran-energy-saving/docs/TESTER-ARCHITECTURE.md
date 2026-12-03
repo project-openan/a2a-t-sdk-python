@@ -1,8 +1,8 @@
 # Tester architecture (delivery profile)
 
-**In one sentence**: the system under test is the vendor NMS that is about to go live; the OSS
+**In one sentence**: the system under test is the vendor EMS that is about to go live; the OSS
 Agent drives it as a real client; the tester only supplies inputs, collects evidence and judges.
-The primary verdict is NMS acceptance; client decision quality gets a separate sheet.
+The primary verdict is EMS acceptance; client decision quality gets a separate sheet.
 
 ## 1. Roles
 
@@ -10,7 +10,7 @@ The primary verdict is NMS acceptance; client decision quality gets a separate s
 |---|---|---|
 | Tester `/tester` | case catalog, batch execution, stage verdicts, xlsx report | drives and collects evidence only |
 | OSS Agent | protocol runtime, decision model, slot-extraction gate | our product; both drives the SUT and is assessed on decision quality |
-| Real NMS | vendor implementation | system under test |
+| Real EMS | vendor implementation | system under test |
 
 ## 2. Execution chain
 
@@ -27,12 +27,12 @@ select cases / protocol → create batch → start one client run per case
   replayed.
 - Every stage is judged against the case's `expect`; an interception hit records the original
   request (record-only) and does not dispatch it.
-- Acceptance must target the real NMS; the local reference server is for pre-lab rehearsal only.
+- Acceptance must target the real EMS; the local reference server is for pre-lab rehearsal only.
 
 ## 3. Report
 
 The xlsx contains: case results, stage details, intent comparison, the client decision-quality
-sheet, interception evidence, the batch plan (environment / model / principles version / NMS
+sheet, interception evidence, the batch plan (environment / model / principles version / EMS
 version) and cross-round stability. Wire evidence in the report must be verbatim, frame by frame,
 never truncated.
 

@@ -123,7 +123,7 @@ def negotiation_prompt_from_metadata(metadata: Mapping[str, object]) -> str:
 def is_negotiation_message(metadata: Mapping[str, object] | None) -> bool:
     """Report whether one message metadata map marks an A2A-T negotiation message.
 
-    The vendor NMS also writes the short key ``Negotiation-T`` instead of the extension URI, so a
+    The vendor EMS also writes the short key ``Negotiation-T`` instead of the extension URI, so a
     message carrying that spelling is a negotiation message too.
     """
     if not metadata:
@@ -247,7 +247,7 @@ def build_negotiation_metadata(content: MetadataContent, *, context_id: str) -> 
     """Build the metadata map of one generated Negotiation-T message.
 
     The negotiation id is the server's own handle. The local sample server uses the context id as
-    that handle, while the vendor NMS opens a new negotiation id on the same context id; using the
+    that handle, while the vendor EMS opens a new negotiation id on the same context id; using the
     generated session id covers both. ``None`` values (for example a generated message without a
     template URI) are omitted because the protobuf metadata struct cannot carry them.
 

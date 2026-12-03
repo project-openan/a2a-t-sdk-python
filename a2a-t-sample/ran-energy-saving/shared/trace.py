@@ -861,12 +861,12 @@ def build_activity(
     """Build one ephemeral activity envelope for a run's live wait-state channel.
 
     Activity is not a trace row: it says what the run is waiting for right now (a slow model
-    call, the first NMS push, an unchanged polling result). The client run broadcasts it to live
+    call, the first EMS push, an unchanged polling result). The client run broadcasts it to live
     subscribers only, so a long task never accumulates one message per poll in its replay buffer.
 
     Args:
         activity_id: Stable id shared by the start and end of one wait.
-        activity_kind: ``model`` / ``peer`` / ``nms_task`` / ``degraded``.
+        activity_kind: ``model`` / ``peer`` / ``ems_task`` / ``degraded``.
         status: ``running`` / ``done`` / ``error``.
         label_key: Copy key the page localizes (``waitingModel``, ...).
         stage: Capture stage of the wait, when known.
