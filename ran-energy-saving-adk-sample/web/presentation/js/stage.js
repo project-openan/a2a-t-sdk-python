@@ -80,11 +80,11 @@ export function createStage(els) {
 
   function progressBar(to, ms) {
     stopBar();
-    const from = parseFloat(els.nmsBar.style.width) || 0;
+    const from = parseFloat(els.emsBar.style.width) || 0;
     const start = performance.now();
     const frame = (now) => {
       const t = Math.min(1, (now - start) / ms);
-      els.nmsBar.style.width = `${from + (to - from) * t}%`;
+      els.emsBar.style.width = `${from + (to - from) * t}%`;
       if (t < 1) barTimer = window.requestAnimationFrame(frame);
       else barTimer = null;
     };
@@ -162,8 +162,8 @@ export function createStage(els) {
       const t = Math.min(1, (now - start) / 2600);
       dayProgress = t;
       const day = Math.max(1, Math.min(8, Math.round(1 + t * 7)));
-      els.nmsBar.style.width = `${Math.round(t * 100)}%`;
-      setActor("nms", { cls: "active", text: format(copy.states.nmsCollecting, { day }) });
+      els.emsBar.style.width = `${Math.round(t * 100)}%`;
+      setActor("ems", { cls: "active", text: format(copy.states.emsCollecting, { day }) });
       setClock(format(copy.dataCollection.dayClock, { day }), copy.dataCollection.clockSub);
       if (t < 1) {
         dayTimer = window.requestAnimationFrame(frame);
@@ -196,7 +196,7 @@ export function createStage(els) {
       node.className = "bubble";
       node.replaceChildren();
     }
-    els.nmsBar.style.width = "0";
+    els.emsBar.style.width = "0";
     els.approval.className = "approval";
     els.approvalState.textContent = "";
     for (let index = 0; index < 6; index += 1) setCell(index, 3, false, false);
@@ -216,11 +216,11 @@ export function createStage(els) {
     directed = true;
     if (state?.protocol === "pure") {
       setMie("ok", copy.states.approvalConfirmed);
-      setActor("nms", {
+      setActor("ems", {
         cls: "active",
-        text: copy.states.nmsResuming || copy.states.nmsExecuted,
+        text: copy.states.emsResuming || copy.states.emsExecuted,
       });
-      note("nms", copy.roles.nms, copy.pure?.mieApproved || copy.states.approvalConfirmed);
+      note("ems", copy.roles.ems, copy.pure?.mieApproved || copy.states.approvalConfirmed);
       fly("lane-data", copy.pure?.mieApproved || copy.states.approvalConfirmed, "data", 900);
       return;
     }
@@ -304,7 +304,7 @@ export function createStage(els) {
     const roles = copy.roles;
     const base = {
       oss: { cls: "", text: copy.states.ossWaiting },
-      nms: { cls: "", text: copy.states.nmsWaiting },
+      ems: { cls: "", text: copy.states.emsWaiting },
       cells: { cls: "", text: copy.states.cellsNormal },
     };
 
@@ -360,15 +360,15 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
         oss: { cls: "active", text: copy.states.ossBuilding },
-        nms: { cls: "active", text: copy.states.nmsReading },
+        ems: { cls: "active", text: copy.states.emsReading },
       });
       focusIntent(false);
       fly("lane-task", copy.packet.taskT, "task", 1600);
       note("oss", roles.oss, copy.states.ossSending);
-      note("nms", roles.nms, copy.states.nmsReadingBubble);
+      note("ems", roles.ems, copy.states.emsReadingBubble);
       later(900, () => {
         setActor("oss", { cls: "", text: copy.states.ossSent });
-        setActor("nms", { cls: "active", text: copy.states.nmsReading });
+        setActor("ems", { cls: "active", text: copy.states.emsReading });
       });
       return;
     }
@@ -377,15 +377,15 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
         oss: { cls: "active", text: copy.states.ossBuilding },
-        nms: { cls: "active", text: copy.states.nmsReading },
+        ems: { cls: "active", text: copy.states.emsReading },
       });
       focusIntent(false);
       fly("lane-task", copy.packet.modifyTaskT, "task", 1600);
       note("oss", roles.oss, copy.states.ossModifySending);
-      note("nms", roles.nms, copy.states.nmsModifyReadingBubble);
+      note("ems", roles.ems, copy.states.emsModifyReadingBubble);
       later(900, () => {
         setActor("oss", { cls: "", text: copy.states.ossSent });
-        setActor("nms", { cls: "active", text: copy.states.nmsReading });
+        setActor("ems", { cls: "active", text: copy.states.emsReading });
       });
       return;
     }
@@ -394,10 +394,10 @@ export function createStage(els) {
         ...base,
         eng: { cls: "wait", text: copy.states.engAnswering },
         oss: { cls: "active", text: copy.states.ossAsking },
-        nms: { cls: "wait", text: copy.states.nmsNeedsConfirm },
+        ems: { cls: "wait", text: copy.states.emsNeedsConfirm },
       });
       highlightSkill(skillIndex(scenario));
-      note("nms", roles.nms, proposalLine(copy, scenario, round) || copy.negotiation.generic, true);
+      note("ems", roles.ems, proposalLine(copy, scenario, round) || copy.negotiation.generic, true);
       fly("lane-status", copy.negotiation.inputRequired, "neg", 1400);
       later(500, () => {
         note("oss", roles.oss, copy.states.ossAskingBubble, true);
@@ -411,7 +411,7 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engAnswered },
         oss: { cls: "active", text: copy.states.ossSendingAnswer },
-        nms: { cls: "active", text: copy.states.nmsReadingAnswer },
+        ems: { cls: "active", text: copy.states.emsReadingAnswer },
       });
       highlightSkill(skillIndex(scenario));
       const selectedRegion = latestDecisionRegion(state);
@@ -425,7 +425,7 @@ export function createStage(els) {
       const clarified =
         state.protocol === "a2a-t" ? copy.negotiation.clarified : copy.negotiation.clarifiedA2a;
       later(400, () => fly("lane-task", clarified, "task", 1400));
-      later(900, () => note("nms", roles.nms, copy.states.nmsClarified));
+      later(900, () => note("ems", roles.ems, copy.states.emsClarified));
       return;
     }
     if (key === "strategy") {
@@ -433,9 +433,9 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
         oss: { cls: "", text: copy.states.ossFollowing },
-        nms: { cls: "active", text: copy.states.nmsStrategy },
+        ems: { cls: "active", text: copy.states.emsStrategy },
       });
-      note("nms", roles.nms, copy.states.nmsStrategyBubble);
+      note("ems", roles.ems, copy.states.emsStrategyBubble);
       note("oss", roles.oss, copy.states.ossTaskRunningBubble);
       fly("lane-status", "SUBMITTED", "status", 900);
       later(400, () => progressBar(100, 2400));
@@ -446,10 +446,10 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
         oss: { cls: "", text: copy.states.ossFollowing },
-        nms: { cls: "active", text: copy.states.nmsStrategyReadyShort },
+        ems: { cls: "active", text: copy.states.emsStrategyReadyShort },
       });
-      note("nms", roles.nms, copy.states.nmsStrategyReadyShort);
-      fly("lane-status", copy.states.nmsStrategyReadyShort, "status", 900);
+      note("ems", roles.ems, copy.states.emsStrategyReadyShort);
+      fly("lane-status", copy.states.emsStrategyReadyShort, "status", 900);
       return;
     }
     if (key === "task-started") {
@@ -457,11 +457,11 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
         oss: { cls: "", text: copy.states.ossFollowing },
-        nms: { cls: "ok", text: copy.states.nmsTaskStarted },
+        ems: { cls: "ok", text: copy.states.emsTaskStarted },
       });
-      note("nms", roles.nms, copy.states.nmsStrategyReadyBubble);
+      note("ems", roles.ems, copy.states.emsStrategyReadyBubble);
       note("cells", roles.cells, copy.dataCollection.noMml);
-      fly("lane-status", copy.states.nmsTaskStarted, "status", 900);
+      fly("lane-status", copy.states.emsTaskStarted, "status", 900);
       return;
     }
     if (key === "collect-start") {
@@ -469,11 +469,11 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
         oss: { cls: "", text: copy.states.ossFollowing },
-        nms: { cls: "active", text: format(copy.states.nmsCollecting, { day: 1 }) },
+        ems: { cls: "active", text: format(copy.states.emsCollecting, { day: 1 }) },
         cells: { cls: "active", text: copy.states.cellsMeasuring },
       });
       setClock(format(copy.dataCollection.dayClock, { day: 1 }), copy.dataCollection.clockSub);
-      note("nms", roles.nms, copy.dataCollection.start);
+      note("ems", roles.ems, copy.dataCollection.start);
       fly("lane-data", copy.dataCollection.measurements, "data", 900);
       later(1100, () => fly("lane-data", copy.dataCollection.measurements, "data", 900));
       return;
@@ -485,7 +485,7 @@ export function createStage(els) {
         oss: { cls: "", text: copy.states.ossFollowing },
         cells: { cls: "active", text: copy.states.cellsMeasuring },
       });
-      note("nms", roles.nms, copy.dataCollection.progress);
+      note("ems", roles.ems, copy.dataCollection.progress);
       animateDays(copy);
       fly("lane-data", copy.dataCollection.measurements, "data", 900);
       later(1400, () => fly("lane-data", copy.dataCollection.measurements, "data", 900));
@@ -494,16 +494,16 @@ export function createStage(els) {
     if (key === "collect-done") {
       stopDays();
       dayProgress = 1;
-      els.nmsBar.style.width = "100%";
+      els.emsBar.style.width = "100%";
       setActors({
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
         oss: { cls: "", text: copy.states.ossFollowing },
-        nms: { cls: "ok", text: copy.states.nmsCollectingDone },
+        ems: { cls: "ok", text: copy.states.emsCollectingDone },
         cells: { cls: "", text: copy.states.cellsBaseline },
       });
       setClock(format(copy.dataCollection.dayClock, { day: 8 }), copy.dataCollection.clockSub);
-      note("nms", roles.nms, copy.dataCollection.done);
+      note("ems", roles.ems, copy.dataCollection.done);
       note("oss", roles.oss, copy.dataCollection.ossDone);
       note("cells", roles.cells, copy.dataCollection.baselineMeasured);
       fly("lane-status", copy.dataCollection.donePacket, "status", 900);
@@ -515,11 +515,11 @@ export function createStage(els) {
           ...base,
           eng: { cls: "wait", text: copy.pure?.engWait || copy.states.engWaiting },
           oss: { cls: "active", text: copy.states.ossFollowing },
-          nms: { cls: "active", text: copy.states.nmsEvaluating },
+          ems: { cls: "active", text: copy.states.emsEvaluating },
           cells: { cls: "", text: copy.states.cellsBaseline },
         });
         setMie("active", copy.states.approvalWaiting);
-        note("nms", roles.nms, copy.pure?.planReady || copy.approval.suggestionsReady, true);
+        note("ems", roles.ems, copy.pure?.planReady || copy.approval.suggestionsReady, true);
         note("oss", roles.oss, copy.states.ossFollowing, true);
         note("eng", roles.eng, copy.pure?.engWait || copy.states.engWaiting, true);
         return;
@@ -528,11 +528,11 @@ export function createStage(els) {
         ...base,
         eng: { cls: "active", text: copy.states.engReviewing },
         oss: { cls: "active", text: copy.states.ossTelling },
-        nms: { cls: "wait", text: copy.states.nmsSuggestions },
+        ems: { cls: "wait", text: copy.states.emsSuggestions },
         cells: { cls: "", text: copy.states.cellsBaseline },
       });
       setMie("active", copy.states.approvalWaiting);
-      note("nms", roles.nms, copy.approval.suggestionsReady, true);
+      note("ems", roles.ems, copy.approval.suggestionsReady, true);
       fly("lane-status", copy.approval.confirmInMie, "neg", 1300);
       later(500, () => {
         note("oss", roles.oss, copy.approval.tellingEngineer, true);
@@ -550,18 +550,18 @@ export function createStage(els) {
         ...base,
         eng: { cls: "wait", text: copy.pure?.engWait || copy.states.engWaiting },
         oss: { cls: "wait", text: copy.states.ossWaitingResults },
-        nms: { cls: "wait", text: copy.states.nmsWaitingApproval || copy.states.nmsSuggestions },
+        ems: { cls: "wait", text: copy.states.emsWaitingApproval || copy.states.emsSuggestions },
         cells: { cls: "", text: copy.states.cellsBaseline },
       });
       setMie("waiting", copy.states.approvalWaiting);
-      note("nms", roles.nms, copy.pure?.mieRequest || copy.approval.suggestions, true);
+      note("ems", roles.ems, copy.pure?.mieRequest || copy.approval.suggestions, true);
       note("eng", roles.eng, copy.pure?.engWait || "");
       fly("lane-mie-request", copy.pure?.mieRequest || copy.approval.suggestions, "neg", 1200);
       later(700, () => {
         note("oss", roles.oss, copy.pure?.mieWait || copy.approval.waiting, true);
-        setActor("nms", {
+        setActor("ems", {
           cls: "wait",
-          text: copy.states.nmsWaitingApproval || copy.states.nmsSuggestions,
+          text: copy.states.emsWaitingApproval || copy.states.emsSuggestions,
         });
       });
       return;
@@ -571,11 +571,11 @@ export function createStage(els) {
         ...base,
         eng: { cls: "wait", text: copy.states.engChecking },
         oss: { cls: "wait", text: copy.states.ossWaitingHuman },
-        nms: { cls: "wait", text: copy.states.nmsSuggestions },
+        ems: { cls: "wait", text: copy.states.emsSuggestions },
         cells: { cls: "", text: copy.states.cellsBaseline },
       });
       setMie("waiting", copy.states.approvalWaiting);
-      note("nms", roles.nms, copy.approval.suggestions, true);
+      note("ems", roles.ems, copy.approval.suggestions, true);
       note("oss", roles.oss, copy.approval.waiting, true);
       note("eng", roles.eng, copy.approval.checkingMml, true);
       note("cells", roles.cells, copy.approval.policy, true);
@@ -587,11 +587,11 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engAcknowledged },
         oss: { cls: "", text: copy.states.ossWaitingResults },
-        nms: { cls: "active", text: copy.states.nmsWaitingResults },
+        ems: { cls: "active", text: copy.states.emsWaitingResults },
         cells: { cls: "active", text: copy.states.cellsApplying },
       });
       setMie("ok", copy.states.approvalApproved);
-      note("nms", roles.nms, copy.approval.awaitingResults);
+      note("ems", roles.ems, copy.approval.awaitingResults);
       note("oss", roles.oss, copy.states.ossWaitingResults);
       note("eng", roles.eng, copy.approval.acknowledgedInMie);
       note("cells", roles.cells, copy.approval.previewBubble);
@@ -609,14 +609,14 @@ export function createStage(els) {
             : copy.states.engAcknowledged,
         },
         oss: { cls: "", text: copy.states.ossWaitingResults },
-        nms: { cls: "active", text: copy.states.nmsExecuted },
+        ems: { cls: "active", text: copy.states.emsExecuted },
         cells: { cls: "ok", text: copy.states.cellsApplied },
       });
       note("cells", roles.cells, copy.states.cellsApplied);
       fly("lane-data", copy.approval.executionResults, "data", 1200);
       later(600, () => {
-        setActor("nms", { cls: "active", text: copy.states.nmsExecuted });
-        note("nms", roles.nms, copy.states.nmsExecutedBubble);
+        setActor("ems", { cls: "active", text: copy.states.emsExecuted });
+        note("ems", roles.ems, copy.states.emsExecutedBubble);
         fly("lane-status", copy.approval.executionResults, "status", 900);
       });
       later(800, () => {
@@ -630,10 +630,10 @@ export function createStage(els) {
         ...base,
         eng: { cls: "ok", text: copy.states.engApproved },
         oss: { cls: "active", text: copy.states.ossSummarising },
-        nms: { cls: "active", text: copy.states.nmsReporting },
+        ems: { cls: "active", text: copy.states.emsReporting },
         cells: { cls: "ok", text: copy.states.cellsApplied },
       });
-      note("nms", roles.nms, copy.states.nmsReporting);
+      note("ems", roles.ems, copy.states.emsReporting);
       note("oss", roles.oss, copy.states.ossSummarising);
       note("eng", roles.eng, copy.states.engApproved);
       fly("lane-data", copy.dataCollection.dailyKpis, "data", 900);
@@ -653,38 +653,38 @@ export function createStage(els) {
         setActors({
           eng: { cls: "ok", text: copy.states.engReportReceived },
           oss: { cls: "ok", text: copy.states.ossDone },
-          nms: { cls: "ok", text: copy.states.nmsDone },
+          ems: { cls: "ok", text: copy.states.emsDone },
           cells: { cls: "ok", text: copy.states.cellsApplied },
         });
         note("eng", roles.eng, copy.states.engReportReceived);
         note("oss", roles.oss, copy.states.ossDone);
-        note("nms", roles.nms, copy.states.nmsDone);
+        note("ems", roles.ems, copy.states.emsDone);
       } else if (ending === "notSent") {
         setActors({
           eng: { cls: "wait", text: copy.result.intentNotConfirmedTitle },
           oss: { cls: "", text: copy.states.ossWaiting },
-          nms: { cls: "", text: copy.states.nmsWaiting },
+          ems: { cls: "", text: copy.states.emsWaiting },
           cells: { cls: "", text: copy.states.cellsNormal },
         });
       } else if (ending === "notApplied") {
         setActors({
           eng: { cls: "fail", text: copy.approval.rejected },
           oss: { cls: "", text: copy.states.ossDone },
-          nms: { cls: "fail", text: copy.approval.rejected },
+          ems: { cls: "fail", text: copy.approval.rejected },
           cells: { cls: "", text: copy.states.cellsUnchanged },
         });
       } else if (ending === "failed") {
         setActors({
           eng: { cls: "", text: copy.states.engSent },
           oss: { cls: "", text: copy.states.ossDone },
-          nms: { cls: "fail", text: copy.states.nmsDone },
+          ems: { cls: "fail", text: copy.states.emsDone },
           cells: { cls: "", text: copy.states.cellsNormal },
         });
       } else if (ending === "canceled") {
         setActors({
           eng: { cls: "wait", text: copy.states.engCanceled },
           oss: { cls: "", text: copy.states.ossWaiting },
-          nms: { cls: "", text: copy.states.nmsWaiting },
+          ems: { cls: "", text: copy.states.emsWaiting },
           cells: { cls: "", text: copy.states.cellsNormal },
         });
       }
@@ -694,10 +694,10 @@ export function createStage(els) {
       setActors({
         eng: { cls: "", text: copy.states.engSent },
         oss: { cls: "", text: copy.negotiation.statusEnded },
-        nms: { cls: "", text: copy.negotiation.statusEnded },
+        ems: { cls: "", text: copy.negotiation.statusEnded },
         cells: { cls: "", text: copy.states.cellsNormal },
       });
-      note("nms", roles.nms, copy.negotiation.endLine);
+      note("ems", roles.ems, copy.negotiation.endLine);
       note("oss", roles.oss, copy.negotiation.endLine);
       return;
     }
@@ -706,12 +706,12 @@ export function createStage(els) {
         ...base,
         eng: { cls: "fail", text: copy.approval.rejected },
         oss: { cls: "", text: copy.states.ossDone },
-        nms: { cls: "fail", text: copy.approval.rejected },
+        ems: { cls: "fail", text: copy.approval.rejected },
         cells: { cls: "", text: copy.states.cellsUnchanged },
       });
       setMie("no", copy.states.approvalRejected);
       fly("lane-status", "REJECTED", "no", 900);
-      note("nms", roles.nms, copy.approval.rejected, true);
+      note("ems", roles.ems, copy.approval.rejected, true);
       note("cells", roles.cells, copy.states.cellsUnchanged);
     }
   }
@@ -735,92 +735,92 @@ export function createStage(els) {
 
     let eng = { cls: "", text: copy.states.idle };
     let oss = { cls: "", text: copy.states.ossWaiting };
-    let nms = { cls: "", text: copy.states.nmsWaiting };
+    let ems = { cls: "", text: copy.states.emsWaiting };
     let cells = { cls: "", text: copy.states.cellsNormal };
 
     if (stage === "negotiating") {
       eng = { cls: "ok", text: copy.states.engSent };
       if (negotiationExpected(state)) {
         oss = { cls: "active", text: copy.states.ossNegotiating };
-        nms = {
+        ems = {
           cls: "active",
           text: maxRounds > 0
-            ? format(copy.states.nmsNegotiating, {
+            ? format(copy.states.emsNegotiating, {
                 round: Math.max(round, 1),
                 max: maxRounds,
               })
-            : copy.states.nmsValidating,
+            : copy.states.emsValidating,
         };
       } else if (state.protocol === "pure") {
         // Standard A2A has no Task-T to check: the RAN Agent reads the forwarded message.
         oss = { cls: "active", text: copy.states.ossWaitingAccept };
-        nms = { cls: "active", text: copy.states.nmsStandardReading };
+        ems = { cls: "active", text: copy.states.emsStandardReading };
       } else {
         // The request is complete: the OSS is only waiting for the Task-T check, and the RAN
         // Agent is validating it. There is no negotiation to display.
         oss = { cls: "active", text: copy.states.ossWaitingAck };
-        nms = { cls: "active", text: copy.states.nmsValidating };
+        ems = { cls: "active", text: copy.states.emsValidating };
       }
     } else if (stage === "executing") {
       eng = { cls: "ok", text: copy.states.engApproved };
       oss = { cls: "ok", text: copy.states.ossFollowing };
       if (state.approvalState === "waiting") {
-        nms = { cls: "wait", text: copy.states.nmsApproval };
+        ems = { cls: "wait", text: copy.states.emsApproval };
         eng = { cls: "wait", text: copy.states.engReviewing };
       } else if (state.reportArtifact || state.report !== null) {
         // The sites executed the plan and the RAN Agent returned the intent report.
         eng = { cls: "ok", text: copy.states.engReportReceived };
         oss = { cls: "ok", text: copy.states.ossDone };
-        nms = { cls: "ok", text: copy.states.nmsDone };
+        ems = { cls: "ok", text: copy.states.emsDone };
         cells = { cls: "ok", text: copy.states.cellsApplied };
       } else if (applyDone || state.executed) {
         // The radio sites reported the execution results back to the RAN Agent.
         oss = { cls: "ok", text: copy.states.ossResultsReceived };
-        nms = { cls: "active", text: copy.states.nmsExecuted };
+        ems = { cls: "active", text: copy.states.emsExecuted };
         cells = { cls: "ok", text: copy.states.cellsApplied };
       } else if (state.mmlSent) {
         // MIE dispatched the MML; the RAN Agent waits for the sites to execute it.
         oss = { cls: "ok", text: copy.states.ossWaitingResults };
-        nms = { cls: "active", text: copy.states.nmsWaitingResults };
+        ems = { cls: "active", text: copy.states.emsWaitingResults };
         cells = { cls: "active", text: copy.states.cellsApplying };
       } else if (state.approvalState === "approved") {
         // The engineer approved; the server has not confirmed the MIE dispatch yet.
         oss = { cls: "ok", text: copy.states.ossWaitingResults };
-        nms = { cls: "wait", text: copy.states.nmsWaitingDispatch };
+        ems = { cls: "wait", text: copy.states.emsWaitingDispatch };
         cells = { cls: "", text: copy.states.cellsBaseline };
       } else if (state.dataCollection === "started" || state.dataCollection === "progress") {
         const day = Math.max(1, Math.min(8, Math.round(1 + dayProgress * 7)));
-        nms = {
+        ems = {
           cls: "active",
-          text: format(copy.states.nmsCollecting, { day }),
+          text: format(copy.states.emsCollecting, { day }),
         };
         cells = { cls: "active", text: copy.states.cellsMeasuring };
       } else if (state.dataCollection === "completed") {
-        nms = { cls: "active", text: copy.states.nmsCollectingDone };
+        ems = { cls: "active", text: copy.states.emsCollectingDone };
         cells = { cls: "", text: copy.states.cellsBaseline };
       } else {
-        nms = { cls: "active", text: copy.states.nmsStrategy };
+        ems = { cls: "active", text: copy.states.emsStrategy };
         cells = { cls: "", text: copy.states.cellsNormal };
       }
     } else if (stage === "done") {
       eng = { cls: "ok", text: copy.states.engReportReceived };
       oss = { cls: "ok", text: copy.states.ossDone };
-      nms = { cls: "ok", text: copy.states.nmsDone };
+      ems = { cls: "ok", text: copy.states.emsDone };
       cells = { cls: "ok", text: copy.states.cellsApplied };
     } else if (stage === "notApplied") {
       eng = { cls: "fail", text: copy.approval.rejected };
       oss = { cls: "ok", text: copy.states.ossDone };
-      nms = { cls: "fail", text: copy.approval.rejected };
+      ems = { cls: "fail", text: copy.approval.rejected };
       cells = { cls: "", text: copy.states.cellsUnchanged };
     } else if (stage === "notSent") {
       eng = { cls: "wait", text: copy.states.engIntent };
       oss = { cls: "", text: copy.states.ossWaiting };
-      nms = { cls: "", text: copy.states.nmsWaiting };
+      ems = { cls: "", text: copy.states.emsWaiting };
       cells = { cls: "", text: copy.states.cellsNormal };
     } else if (stage === "ended" || stage === "failed") {
       eng = { cls: "", text: copy.states.engSent };
       oss = { cls: "", text: copy.states.ossDone };
-      nms = { cls: stage === "failed" ? "fail" : "", text: copy.negotiation.statusEnded };
+      ems = { cls: stage === "failed" ? "fail" : "", text: copy.negotiation.statusEnded };
       cells = { cls: "", text: copy.states.cellsNormal };
     }
 
@@ -833,16 +833,16 @@ export function createStage(els) {
       eng = { cls: "wait", text: copy.states.engWaiting };
     }
     if (pending === "approval") {
-      nms = { cls: "wait", text: copy.states.nmsApproval };
+      ems = { cls: "wait", text: copy.states.emsApproval };
       eng = { cls: "wait", text: copy.states.engReviewing };
     }
     if (resolution === "rejected" || resolution === "aborted") {
-      nms = { cls: stage === "failed" ? "fail" : "", text: copy.negotiation.statusEnded };
+      ems = { cls: stage === "failed" ? "fail" : "", text: copy.negotiation.statusEnded };
     }
 
     setActor("eng", eng);
     setActor("oss", oss);
-    setActor("nms", nms);
+    setActor("ems", ems);
     setActor("cells", cells);
 
     const progress =
@@ -857,7 +857,7 @@ export function createStage(els) {
           : stage === "negotiating"
             ? 12
             : 0;
-    els.nmsBar.style.width = `${progress}%`;
+    els.emsBar.style.width = `${progress}%`;
 
     if (pending === "approval" || state.approvalState === "waiting") {
       els.approval.className = "approval waiting";
@@ -1033,9 +1033,9 @@ export function setStageCopy(copy) {
   set("eng-org", copy.roles.engOrg);
   set("oss-name", copy.roles.oss);
   set("oss-org", copy.roles.ossOrg);
-  set("nms-name", copy.roles.nms);
-  set("nms-org", copy.roles.nmsOrg);
-  set("nms-note", copy.roles.nmsNote);
+  set("ems-name", copy.roles.ems);
+  set("ems-org", copy.roles.emsOrg);
+  set("ems-note", copy.roles.emsNote);
   set("approval-name", copy.roles.approval);
   set("approval-org", copy.roles.approvalOrg);
   set("cells-clock-main", copy.roles.cellsRegion);

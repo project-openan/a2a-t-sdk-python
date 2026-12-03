@@ -1,6 +1,6 @@
 """AgentCard identity constants of the RAN energy-saving sample.
 
-The constants live in ``shared`` (instead of :mod:`testing.mock_nms.server_app`) because the client also
+The constants live in ``shared`` (instead of :mod:`testing.mock_ems.server_app`) because the client also
 needs them for discovery: importing the server assembly from the client process would pull in the
 server protocol modules and an unused server runtime at import time.
 """
@@ -10,11 +10,11 @@ from __future__ import annotations
 from typing import Final
 
 #: AgentCard name advertised by the local reference server.
-AGENT_CARD_NAME: Final[str] = "RAN NMS Agent"
+AGENT_CARD_NAME: Final[str] = "RAN EMS Agent"
 
 #: AgentCard description.
 AGENT_CARD_DESCRIPTION: Final[str] = (
-    "RAN network management agent: validates and negotiates energy-saving tasks, then "
+    "RAN EMS agent: validates and negotiates energy-saving tasks, then "
     "evaluates, applies and reports energy-saving plans."
 )
 

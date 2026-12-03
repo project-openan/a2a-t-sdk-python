@@ -72,7 +72,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "validate_no_evidence": "run 未产生校验证据。",
         # Stage messages
         "acceptance_unproven": (
-            "NMS 只上报了 TASK_STATE_SUBMITTED，未按契约附带 “Task creation succeeded” 报文或结构化意图"
+            "EMS 只上报了 TASK_STATE_SUBMITTED，未按契约附带 “Task creation succeeded” 报文或结构化意图"
             "（网管侧缺陷）；受理尚未确认，继续观察。"
         ),
         "assertion_off": "用例关闭了该断言。",
@@ -85,7 +85,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
             "网管未完成预期的协商轮次就直接受理了任务：受理之后不会再反问，协商内容无法核对，"
             "请人工确认结果。"
         ),
-        "final_state_unpushed": "NMS 已确认任务成功，但未推送终态；无法观察最终结果，请人工确认。",
+        "final_state_unpushed": "EMS 已确认任务成功，但未推送终态；无法观察最终结果，请人工确认。",
         "no_server_intent": "下游的 TASK_STATE_SUBMITTED 报文没有结构化意图，意图阶段只记录。",
         "a2a_proxy_server_intent": "A2A 非直连厂商链路返回的意图只记录，不据此判定。",
         "no_expected_intent": "用例没有期望意图，只记录。",
@@ -150,7 +150,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
             "Modify 基线任务的纯 A2A 外层 Task 未停留在 WORKING 或下游绑定未建立"
             "（当前 {state}）；外层 WORKING 只代表下游服务端已受理，"
             "下游 Create 仍可能失败（例如 Running task limit）。纯 A2A 只能续传真实存在且非终态的 "
-            "Task，请清空 NMS 任务池后重试。"
+            "Task，请清空 EMS 任务池后重试。"
         ),
         "baseline_state_unknown": "未观察到状态",
         # Verdict reason connectors
@@ -248,7 +248,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "export_plan_environment": "环境",
         "export_plan_negotiation_model": "协商模型",
         "export_plan_principles_version": "协商原则版本",
-        "export_plan_nms_version": "NMS 版本",
+        "export_plan_ems_version": "EMS 版本",
         "export_plan_stop_after": "执行到",
         "export_plan_rounds": "轮次",
         "export_round_column": "第 {round} 轮",
@@ -395,7 +395,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "validate_no_evidence": "The run produced no validation evidence.",
         # Stage messages
         "acceptance_unproven": (
-            'The NMS reported only TASK_STATE_SUBMITTED without the contractually required '
+            'The EMS reported only TASK_STATE_SUBMITTED without the contractually required '
             '"Task creation succeeded" message or structured intent (vendor-side defect); '
             "acceptance is not confirmed, so observation continues."
         ),
@@ -410,12 +410,12 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
             "is reference only and kind/messages match); confirm the result manually."
         ),
         "negotiate_accepted_early_warning": (
-            "The NMS accepted the task without completing the expected negotiation rounds. It "
+            "The EMS accepted the task without completing the expected negotiation rounds. It "
             "cannot ask again after acceptance, so the negotiation cannot be checked; confirm "
             "the result manually."
         ),
         "final_state_unpushed": (
-            "The NMS confirmed the task succeeded but pushed no terminal state; the final result "
+            "The EMS confirmed the task succeeded but pushed no terminal state; the final result "
             "cannot be observed, so confirm it manually."
         ),
         "no_server_intent": (
@@ -492,7 +492,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
             "manual acceptance."
         ),
         "baseline_modify_unproven": (
-            "The Modify baseline Create was not confirmed accepted: the NMS reported only "
+            "The Modify baseline Create was not confirmed accepted: the EMS reported only "
             'TASK_STATE_SUBMITTED without the contractually required "Task creation succeeded" '
             "message or structured intent (vendor-side defect); if the task is then cancelled, "
             "the Modify must fail."
@@ -506,7 +506,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
             "downstream binding was not created (currently {state}); an outer WORKING only means "
             "the downstream server accepted it, and the downstream Create can still fail (for example "
             "Running task limit). Pure A2A can only continue a real, non-terminal Task; clear "
-            "the NMS task pool and retry."
+            "the EMS task pool and retry."
         ),
         "baseline_state_unknown": "state not observed",
         # Verdict reason connectors
@@ -604,7 +604,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "export_plan_environment": "Environment",
         "export_plan_negotiation_model": "Negotiation model",
         "export_plan_principles_version": "Principles version",
-        "export_plan_nms_version": "NMS version",
+        "export_plan_ems_version": "EMS version",
         "export_plan_stop_after": "Stop after",
         "export_plan_rounds": "Rounds",
         "export_round_column": "Round {round}",

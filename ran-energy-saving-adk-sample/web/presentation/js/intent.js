@@ -36,7 +36,7 @@ export function taskTFromTask(task) {
  *
  * ``businessIntent`` is the server's structured intent; when present it is authoritative. The text
  * is still parsed for the fields the server does not carry (outage windows and chart gaps), but a
- * value the server resolved — notably a region replaced for a real NMS — must not be re-guessed
+ * value the server resolved — notably a region replaced for a real EMS — must not be re-guessed
  * from a free-form sentence.
  */
 export function parseIntent(text, businessIntent = null) {
@@ -649,7 +649,7 @@ function parseArea(text) {
   // word the older pattern required.
   const neutralEn = text.match(/\b(Region\s+[A-Z])\b/i);
   if (neutralEn) return neutralEn[1].trim();
-  // A real-NMS region is one compact token ("A2ATestRegion") with no space before "Region".
+  // A real-EMS region is one compact token ("A2ATestRegion") with no space before "Region".
   const compactEn = text.match(/\bin\s+([A-Za-z0-9_-]*Region[A-Za-z0-9_-]*)\b/i);
   if (compactEn) return compactEn[1].trim();
   const neutralZh = text.match(/(区域\s*[A-Z])/i);

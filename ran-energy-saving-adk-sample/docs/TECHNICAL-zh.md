@@ -8,7 +8,7 @@ OSS 代理、MIE 审批以及内部观测/审核控制台的说明已不再适�
 | 进程 | 模块 | 默认端口 | 职责 |
 |---|---|---:|---|
 | Web UI | `web.serve` | 8080 | presentation + `/tester` + `/status` |
-| 本地 RAN 服务端 | `testing.mock_nms.server_app` | 8000 | 进场前自测的参考服务端 |
+| 本地 RAN 服务端 | `testing.mock_ems.server_app` | 8000 | 进场前自测的参考服务端 |
 | 回调接收 | UI 内部 | 9000 | 网管推送 |
 
 真机部署为 `UI → 厂商网管`。UI 进程是唯一长期运行的客户端进程；本地参考服务端是可选项，
@@ -23,7 +23,7 @@ flowchart LR
         tester["/tester 验收台"]
         status["/status（只读）"]
         receiver["Webhook 接收端 :9000"]
-        runtime["OSS Agent 运行时<br/>RunManager · client flow · NMS transport<br/>（内部结构见 1.1）"]
+        runtime["OSS Agent 运行时<br/>RunManager · client flow · EMS transport<br/>（内部结构见 1.1）"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
@@ -32,12 +32,12 @@ flowchart LR
         runtime --> store
     end
 
-    subgraph NMS["厂商网管"]
-        nms_a2a["A2A 端点<br/>A2AT_SAMPLE_NMS_*"]
-        nms_token["Token 端点"]
+    subgraph EMS["厂商网管"]
+        ems_a2a["A2A 端点<br/>A2AT_SAMPLE_EMS_*"]
+        ems_token["Token 端点"]
     end
 
-    subgraph REF["本地 RAN 参考服务端 — testing.mock_nms.server_app :8000（可选）"]
+    subgraph REF["本地 RAN 参考服务端 — testing.mock_ems.server_app :8000（可选）"]
         ref_a2a["A2A-T + 标准 A2A"]
         ref_store[("runs/task-status.sqlite3")]
         ref_a2a --> ref_store
@@ -46,11 +46,11 @@ flowchart LR
     langfuse["Langfuse（可选 OTLP）"]
 
     operator --> presentation
-    runtime -->|"A2A-T：Task-T + Negotiation-T"| nms_a2a
-    runtime -->|"标准 A2A：消息 + INPUT_REQUIRED"| nms_a2a
+    runtime -->|"A2A-T：Task-T + Negotiation-T"| ems_a2a
+    runtime -->|"标准 A2A：消息 + INPUT_REQUIRED"| ems_a2a
     runtime -->|"A2A-T 或标准 A2A"| ref_a2a
-    runtime -.->|"获取 token"| nms_token
-    nms_a2a -.->|"按 taskId / contextId 推送 webhook"| receiver
+    runtime -.->|"获取 token"| ems_token
+    ems_a2a -.->|"按 taskId / contextId 推送 webhook"| receiver
     runtime -.->|"span / 指标，best effort"| langfuse
 ```
 
@@ -63,7 +63,7 @@ flowchart LR
   提供两种形式。
 - 真机 run 通过 UI 的 webhook 接收端获取更新；推送按 task/context id 归属，不会投给“唯一的
   run”。
-- 不带 `--nms` 时客户端改为访问本地参考服务端；该服务端同时提供 A2A-T 扩展与标准 A2A。
+- 不带 `--ems` 时客户端改为访问本地参考服务端；该服务端同时提供 A2A-T 扩展与标准 A2A。
 - `runs/client-state.sqlite3` 是客户端的状态来源（runs、协商事件、workflow roots、ADK
   sessions）；`runs/<runId>/wire.jsonl` 保存每个 run 的原始报文；`runs/task-status.sqlite3`
   属于本地参考服务端。
@@ -92,7 +92,7 @@ flowchart TB
         manager["RunManager<br/>run 生命周期 · 长任务跟踪"]
         flow["Client flow<br/>performative · 轮次 · Task 状态"]
         store[("客户端存储<br/>client-state.sqlite3<br/>wire.jsonl")]
-        transport["NMS transport<br/>SSE / webhook"]
+        transport["EMS transport<br/>SSE / webhook"]
         manager --> flow
         flow --> transport
         manager --> store
@@ -106,14 +106,14 @@ flowchart TB
         provider --- policy
     end
 
-    nms["厂商网管或本地参考服务端"]
+    ems["厂商网管或本地参考服务端"]
     report(["Run 报告 / 对话记录"])
 
     operator --> understanding
     operator --> extraction
     taskt --> flow
     flow <-->|"一个入站提案 → 一个决策"| provider
-    transport <-->|"A2A-T 或标准 A2A"| nms
+    transport <-->|"A2A-T 或标准 A2A"| ems
     store --> report
 ```
 
@@ -156,7 +156,7 @@ reject/abort 结果，以及运行中任务的计划停电 Modify。
 | 能力 | 状态 |
 |---|---|
 | `Negotiation-T` metadata + `negotiationContext`（id / round / maxRounds / performative） | 必需；主路径 |
-| Propose `templateUri` | 支持；缺失时在 `A2AT_SAMPLE_NMS_INFER_NEGOTIATION_KIND` 开启（默认）下按标题推断 |
+| Propose `templateUri` | 支持；缺失时在 `A2AT_SAMPLE_EMS_INFER_NEGOTIATION_KIND` 开启（默认）下按标题推断 |
 | 独立 `POST /tasks/{id}/decision` 接口 | 未实现。客户端通过协商消息作答；厂商确认后才增加第二种风格 |
 | 标准 A2A `message/send` + `INPUT_REQUIRED` 续答 | 支持 |
 | 传输 | SSE 与 webhook；长任务通过推送或轮询继续跟踪 |
@@ -177,7 +177,7 @@ reject/abort 结果，以及运行中任务的计划停电 Modify。
    事实，同一规则只出现一次。confirm 模式下同一模型只产生建议，由工程师确认或改写，只有提交后
    的决策会发送。
 4. **确定性运行时**（`ossagent/runtime`）负责 performative、轮次、Task 生命周期、终态与前置条件；
-   参考服务端对应的是 `testing/mock_nms/negotiation_policy.py`，不是客户端规则。模型不拥有这些判断。
+   参考服务端对应的是 `testing/mock_ems/negotiation_policy.py`，不是客户端规则。模型不拥有这些判断。
 
 产品中不存在 offline/scripted 决策 provider。单元测试使用 `tests/support/` 下的 test-only
 double；验收使用 live 端点。

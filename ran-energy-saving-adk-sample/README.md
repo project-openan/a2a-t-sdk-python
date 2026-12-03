@@ -1,8 +1,8 @@
-# RAN energy saving — A2A-T client for real-NMS integration
+# RAN energy saving — A2A-T client for real-EMS integration
 
 This sample is the client side of a RAN energy-saving integration: an ADK agent reads the
 operator's request, the A2A-T SDK produces the Task-T, and the client negotiates
-with the vendor NMS (or with the local reference RAN server) until the Task is accepted and
+with the vendor EMS (or with the local reference RAN server) until the Task is accepted and
 executed. Every decision is model-driven; there is no scripted/offline decision mode.
 
 The client has one inbound surface: a **Web UI** (presentation) operated by an engineer.
@@ -43,13 +43,13 @@ flowchart LR
         receiver --> agent
     end
 
-    nms["Vendor NMS<br/>A2A-T / standard A2A"]
-    ref["Local RAN reference server<br/>testing.mock_nms.server_app :8000<br/>(optional)"]
+    ems["Vendor EMS<br/>A2A-T / standard A2A"]
+    ref["Local RAN reference server<br/>testing.mock_ems.server_app :8000<br/>(optional)"]
 
     engineer --> presentation
-    agent -->|"A2A-T: Task-T + Negotiation-T<br/>or A2A: message + INPUT_REQUIRED"| nms
+    agent -->|"A2A-T: Task-T + Negotiation-T<br/>or A2A: message + INPUT_REQUIRED"| ems
     agent -->|"same protocols, pre-lab only"| ref
-    nms -.->|"webhook push by taskId / contextId"| receiver
+    ems -.->|"webhook push by taskId / contextId"| receiver
 ```
 
 
@@ -59,7 +59,7 @@ flowchart LR
 |---|---|
 | `ossagent/` | the OSS Agent: request understanding, decision model, pure-A2A strategy, runtime (`runtime/`), business assets (`business/`) and composition |
 | `web/` | presentation UI host: run control, `/tester` wiring and `/status` |
-| `testing/mock_nms/` | local reference NMS: server agent, negotiation policy and task execution |
+| `testing/mock_ems/` | local reference EMS: server agent, negotiation policy and task execution |
 | `testing/tester/`, `testing/corpus/` | acceptance console and its hand-maintained YAML case corpus |
 | `protocol/` | shared A2A/A2A-T vocabulary only: messages, negotiation kinds, target grammar |
 | `shared/` | configuration, tracing, webhook and other cross-cutting infrastructure |
@@ -74,25 +74,25 @@ decision model only authors decisions.
 | Document | Purpose |
 |---|---|
 | [`docs/TECHNICAL.md`](docs/TECHNICAL.md) | process topology, protocol paths, decision ownership, persistence |
-| [`docs/NMS-INTEGRATION.md`](docs/NMS-INTEGRATION.md) | customer NMS setup, `.env`, interface whitelist, common failures |
+| [`docs/EMS-INTEGRATION.md`](docs/EMS-INTEGRATION.md) | customer EMS setup, `.env`, interface whitelist, common failures |
 | [`docs/TESTER-ARCHITECTURE.md`](docs/TESTER-ARCHITECTURE.md) | `/tester` batches, corpus and reports |
 | [`docs/TRACE-METRICS.md`](docs/TRACE-METRICS.md) | trace, Langfuse and metrics |
 
 Every document has a `-zh` Chinese pair.
 
-## 1. Quick start (real NMS)
+## 1. Quick start (real EMS)
 
 1. Copy `env.example` to `.env` and fill in:
    - `ADK_MODEL_*` (required) and, when different, `A2AT_LLM_*` for the SDK structured calls;
-   - `A2AT_SAMPLE_NMS_*` (A2A surface, token endpoint, user/password, served region and sites);
-   - `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` when the NMS reaches this host through NAT/proxy.
+   - `A2AT_SAMPLE_EMS_*` (A2A surface, token endpoint, user/password, served region and sites);
+   - `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` when the EMS reaches this host through NAT/proxy.
 2. Start the client against the vendor:
 
 ```bash
-python run_demo.py --nms --ui --protocol both
+python run_demo.py --ems --ui --protocol both
 ```
 
-A real `--nms` run always uses the webhook transport and requires
+A real `--ems` run always uses the webhook transport and requires
 `A2AT_SAMPLE_LONG_TASK_TRACKING=1` in the delivered `.env` template.
 
 3. Open `http://127.0.0.1:8080/`, choose the protocol (A2A-T or standard A2A), enter the
@@ -115,7 +115,7 @@ python run_demo.py --stop --reclaim-port  # also reclaim this instance's orphane
    rewrites the request or guesses slots.
 3. Runs the SDK slot extraction; a `slot.*` failure blocks before a Task-T exists, and a
    generated Task-T is recorded as local passing evidence (no second validation call).
-4. Negotiates with the NMS: information / target / feasibility rounds. In automatic mode the OSS
+4. Negotiates with the EMS: information / target / feasibility rounds. In automatic mode the OSS
    Agent decision model produces the reply and the decision. In confirm mode it produces a
    recommendation (action, rationale and concrete values); the engineer confirms or overrides it,
    and only that decision is sent.
@@ -124,7 +124,7 @@ python run_demo.py --stop --reclaim-port  # also reclaim this instance's orphane
 
 Business approval 1 (`--mode confirm`) is available in the Web UI; confirm mode also shows the
 agent's negotiation recommendation before the engineer confirms. Manual mode stays human-only.
-Execution approval belongs to the vendor NMS; the sample has no local approval/MML mock.
+Execution approval belongs to the vendor EMS; the sample has no local approval/MML mock.
 
 ## 3. Tester console
 
@@ -136,10 +136,10 @@ never replayed.
 
 ```bash
 # Start the UI first, then open /tester.
-python run_demo.py --nms --ui
+python run_demo.py --ems --ui
 ```
 
-The acceptance run must target the real NMS; the local reference server is for pre-lab rehearsal
+The acceptance run must target the real EMS; the local reference server is for pre-lab rehearsal
 only.
 
 ### Language
@@ -168,7 +168,7 @@ Delivery-critical keys:
 | Key | Meaning |
 |---|---|
 | `ADK_MODEL_*` / `A2AT_LLM_*` | model endpoint of the ADK agents and the SDK structured calls |
-| `A2AT_SAMPLE_NMS_*` | vendor A2A surface, token endpoint and served inventory |
+| `A2AT_SAMPLE_EMS_*` | vendor A2A surface, token endpoint and served inventory |
 | `A2AT_SAMPLE_WEBHOOK_*` | UI callback receiver and its public URL |
 | `A2AT_SAMPLE_LONG_TASK_TRACKING` | keep tracking a Task after the observation window |
 | `A2AT_SAMPLE_AUTH_TOKEN` / `SERVER_AUTH_TOKEN` | bearer tokens of the UI and the local server |
@@ -182,4 +182,4 @@ PYTHONPATH=. ../../.venv/Scripts/python.exe -m pytest tests -q
 
 Unit tests replace the model and the SDK structured calls with test-only doubles under
 `tests/support/`; integration and acceptance runs use the configured live endpoint and the real
-NMS. The suite is the only automated gate — CI does not run this sample.
+EMS. The suite is the only automated gate — CI does not run this sample.

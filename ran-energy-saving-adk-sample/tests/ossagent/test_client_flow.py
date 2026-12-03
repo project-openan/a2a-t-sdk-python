@@ -363,7 +363,7 @@ def status_propose_event(
     state: str = "TASK_STATE_INPUT_REQUIRED",
     content: str | None = None,
 ) -> dict[str, object]:
-    """A vendor NMS delivers the Negotiation-T propose inside a status update."""
+    """A vendor EMS delivers the Negotiation-T propose inside a status update."""
     text = content or f"Server proposal for round {round_number}"
     return {
         "kind": "status",
@@ -565,7 +565,7 @@ async def test_message_sent_span_carries_the_wire_fields() -> None:
 
 
 async def test_waiting_for_the_server_publishes_a_peer_activity() -> None:
-    """The NMS can stay silent for a long time; the page must still show that it is waiting."""
+    """The EMS can stay silent for a long time; the page must still show that it is waiting."""
     activities: list[dict[str, object]] = []
     set_global_activity_sink(activities.append)
     try:
@@ -855,7 +855,7 @@ async def test_accept_continues_when_the_response_stream_carries_a_new_negotiati
     assert second_accept[NEGOTIATION_CONTEXT_METADATA_KEY]["id"] == "negotiation-2"
 
 
-async def test_nms_accept_carries_only_the_negotiation_extension_key() -> None:
+async def test_ems_accept_carries_only_the_negotiation_extension_key() -> None:
     """The vendor rejects an accept whose metadata has more than one ``-T`` key."""
     result, transport, prompt_client = await _run(
         INFORMATION_NEGOTIATION_SPEC,
@@ -869,7 +869,7 @@ async def test_nms_accept_carries_only_the_negotiation_extension_key() -> None:
     assert TASK_T_EXTENSION_URI not in accept_metadata
     assert NEGOTIATION_T_EXTENSION_URI in accept_metadata
     assert NEGOTIATION_CONTEXT_METADATA_KEY in accept_metadata
-    # The refilled Task-T was discarded by the NMS path, so generating it was a pure LLM call.
+    # The refilled Task-T was discarded by the EMS path, so generating it was a pure LLM call.
     assert prompt_client.refill_data == []
 
 
@@ -1648,7 +1648,7 @@ async def test_an_accept_continues_the_task_the_negotiation_belongs_to() -> None
 
 
 async def test_a_propose_embedded_in_a_status_update_is_answered() -> None:
-    """The vendor NMS delivers the Negotiation-T propose as ``statusUpdate.status.message``."""
+    """The vendor EMS delivers the Negotiation-T propose as ``statusUpdate.status.message``."""
     result, transport, _ = await _run(
         SCENARIO_FEASIBILITY_SPEC,
         [[status_propose_event("feasibility", 1)], _task_completed_batch()],
@@ -1818,7 +1818,7 @@ async def test_call_timeout_defaults_to_the_documented_budget() -> None:
 
 
 def test_webhook_payload_tolerates_the_vendor_context_wrapper() -> None:
-    """The real NMS appends a top-level contextId, which is not a StreamResponse field."""
+    """The real EMS appends a top-level contextId, which is not a StreamResponse field."""
     message = Message(message_id="msg-1", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
     message.parts.add(text="Task modification succeeded")
     payload = MessageToDict(
@@ -1929,8 +1929,8 @@ async def test_webhook_transport_registers_push_on_the_send_that_creates_the_loc
 async def test_webhook_transport_keeps_asking_for_an_immediate_reply_on_a_continuation() -> None:
     """The local server answers each send, so the local transport keeps the non-blocking reply.
 
-    Only the vendor NMS rejects ``returnImmediately`` on a Modify or a negotiation reply
-    (``NmsWebhookTransport``). Our own server leaves a long Task WORKING after its report, so the
+    Only the vendor EMS rejects ``returnImmediately`` on a Modify or a negotiation reply
+    (``EmsWebhookTransport``). Our own server leaves a long Task WORKING after its report, so the
     local transport must not adopt the vendor rule: a blocking send would hold the caller.
     """
     message = Message(message_id="msg-1", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
@@ -2147,7 +2147,7 @@ async def test_real_sdk_client_runs_the_information_flow_offline(
 ) -> None:
     """The flow works with the real A2ATClient and the scripted LLM (no network)."""
     from a2a_t.client.a2at_client import A2ATClient
-    from testing.mock_nms.server_app import prepare_sdk_env_path
+    from testing.mock_ems.server_app import prepare_sdk_env_path
 
     from tests.support.scripted_llm import register_scripted_provider
     from tests.support.traced_scripted import register_traced_scripted_provider
@@ -2804,7 +2804,7 @@ def _vendor_propose_content(
 ) -> str:
     """Build the vendor's Negotiation-T body: one JSON string with a nested ``responseMetadata``.
 
-    ``as_array`` reproduces the envelope the real NMS sends on the proposal that continues a
+    ``as_array`` reproduces the envelope the real EMS sends on the proposal that continues a
     negotiation: the document root is a one-element list of message bundles.
     """
     response_metadata: dict[str, object] = {
@@ -2948,7 +2948,7 @@ def _propose_with_common_template_uri(kind: str, *, content: str) -> dict[str, o
 
 
 async def test_the_field_feasibility_frame_is_typed_from_its_nested_negotiation_type() -> None:
-    """The real NMS wraps the body in a top-level array; the nested type still names the kind."""
+    """The real EMS wraps the body in a top-level array; the nested type still names the kind."""
     requested = await _requested_propose(_field_feasibility_frame())
 
     assert requested == [("feasibility", FEASIBILITY_NEGOTIATION_PROPOSE_URI)]
@@ -3176,7 +3176,7 @@ async def test_an_unknown_vendor_template_uri_is_inferred_from_the_body() -> Non
 
 
 async def test_the_vendor_generic_propose_template_is_typed_from_its_body() -> None:
-    """The NMS sometimes stamps ``common/propose``; the nested typed metadata still names feasibility."""
+    """The EMS sometimes stamps ``common/propose``; the nested typed metadata still names feasibility."""
     seen: list[NegotiationProposeView] = []
     await run_client_flow(
         prompt_client=FakePromptClient(),
@@ -3358,7 +3358,7 @@ async def test_an_untyped_propose_names_what_the_frame_carried() -> None:
 
 # --- Vendor metadata tolerance -------------------------------------------------------------
 #
-# The real NMS generates its Negotiation-T value with a model, so the JSON may arrive with an
+# The real EMS generates its Negotiation-T value with a model, so the JSON may arrive with an
 # extra encoding layer, a code fence, leading prose, A2A-shaped parts, or near-miss typed fields.
 # Every repair below is deterministic and lossless; none of them guesses a negotiation kind.
 
@@ -3596,7 +3596,7 @@ async def test_a_spelled_out_negotiation_type_is_typed(
     ("template_uri", "expected_kind"),
     [
         ("Negotiation-T/Information-Negotiation/propose/v1", "information"),
-        ("https://nms.example/Negotiation-T/feasibility-negotiation/propose/v1", "feasibility"),
+        ("https://ems.example/Negotiation-T/feasibility-negotiation/propose/v1", "feasibility"),
         ("/Negotiation-T/target_negotiation/propose/v1", "target"),
     ],
 )

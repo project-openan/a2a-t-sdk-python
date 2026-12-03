@@ -64,11 +64,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="advertised interaction protocol (both by default; A2A-T / A2A for a single form)",
     )
     parser.add_argument(
-        "--nms",
+        "--ems",
         action="store_true",
         help=(
-            "the deployment uses the vendor NMS; the standard-A2A hop is owned by "
-            "A2AT_SAMPLE_PURE_HOP (direct local RAN Agent by default, nms for the vendor)"
+            "the deployment uses the vendor EMS; the standard-A2A hop is owned by "
+            "A2AT_SAMPLE_PURE_HOP (direct local RAN Agent by default, ems for the vendor)"
         ),
     )
     return parser
@@ -87,7 +87,7 @@ def run_ui(
     server_url: str = "",
     allow_insecure_bind: bool = False,
     protocol: str = PROTOCOL_MODE_BOTH,
-    nms: bool = False,
+    ems: bool = False,
 ) -> int:
     """Serve the Web UI until interrupted, returning a process exit code."""
     protocol = normalize_protocol_name(protocol)
@@ -124,7 +124,7 @@ def run_ui(
             allow_insecure_bind=allow_insecure_bind,
             protocol=default_protocol,
             protocols=protocols,
-            nms_enabled=nms,
+            ems_enabled=ems,
             # The server trace emitter flushes in batches; aggregate the persisted metrics after
             # the same short window the SSE stream uses to forward its last spans.
             metrics_grace_seconds=2.0,
@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         server_url=args.server_url,
         allow_insecure_bind=args.allow_insecure_bind,
         protocol=args.protocol,
-        nms=args.nms,
+        ems=args.ems,
     )
 
 

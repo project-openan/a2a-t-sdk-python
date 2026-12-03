@@ -16,8 +16,8 @@ from ossagent.runtime.client_runtime import (
     prepare_client_sdk_env,
 )
 from ossagent.runtime.discovery import DiscoveredAgent
-from shared.config import DISCOVERY_NMS, MODEL_MODE_LIVE, SampleConfig
-from testing.mock_nms.server_app import build_agent_card
+from shared.config import DISCOVERY_EMS, MODEL_MODE_LIVE, SampleConfig
+from testing.mock_ems.server_app import build_agent_card
 
 
 class _FakeA2AClient:
@@ -375,7 +375,7 @@ async def test_a_pure_runtime_sends_message_send_when_the_mode_is_send(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """A real NMS deployment unifies pure A2A with A2A-T on the non-streaming method."""
+    """A real EMS deployment unifies pure A2A with A2A-T on the non-streaming method."""
     import ossagent.runtime.client_runtime as client_runtime
     from shared.run_constants import PROTOCOL_PURE
 
@@ -432,16 +432,16 @@ async def test_a_direct_pure_auto_run_negotiates_with_the_decision_agent(
     runtime = await build_ossagent_runtime(
         replace(
             offline_config,
-            pure_hop="nms",
-            nms_a2a_base="http://127.0.0.1:31127/a2a/json",
-            nms_token_url="http://127.0.0.1:31127/rest/plat/smapp/v1/sessions",
-            nms_token_user="user",
-            nms_token_value="secret",
+            pure_hop="ems",
+            ems_a2a_base="http://127.0.0.1:31127/a2a/json",
+            ems_token_url="http://127.0.0.1:31127/rest/plat/smapp/v1/sessions",
+            ems_token_user="user",
+            ems_token_value="secret",
         ),
         "information",
         "auto",
         "sse",
-        DISCOVERY_NMS,
+        DISCOVERY_EMS,
         protocol=PROTOCOL_PURE,
         env_path=tmp_path / "missing.env",
     )
@@ -677,19 +677,19 @@ async def test_a_direct_pure_modify_sends_the_vendor_task_ids(
     monkeypatch.setattr(client_runtime, "run_pure_client_flow", fake_pure)
     direct_config = replace(
         offline_config,
-        discovery=DISCOVERY_NMS,
-        pure_hop="nms",
-        nms_a2a_base="https://nms.example:31127/a2a/json",
-        nms_token_url="https://nms.example:27417/rest/plat/smapp/v1/sessions",
-        nms_token_user="northbound",
-        nms_token_value="secret",
+        discovery=DISCOVERY_EMS,
+        pure_hop="ems",
+        ems_a2a_base="https://ems.example:31127/a2a/json",
+        ems_token_url="https://ems.example:27417/rest/plat/smapp/v1/sessions",
+        ems_token_user="northbound",
+        ems_token_value="secret",
     )
     runtime = await build_ossagent_runtime(
         direct_config,
         "outage",
         "auto",
         "webhook",
-        DISCOVERY_NMS,
+        DISCOVERY_EMS,
         protocol=PROTOCOL_PURE,
         env_path=tmp_path / "missing.env",
     )
@@ -755,7 +755,7 @@ def test_importing_the_server_does_not_import_adk() -> None:
     sample_root = Path(__file__).resolve().parents[2]
     script = (
         "import sys\n"
-        "import testing.mock_nms.server_app\n"
+        "import testing.mock_ems.server_app\n"
         "assert 'google.adk' not in sys.modules, 'google.adk imported'\n"
         "assert 'google.genai' not in sys.modules, 'google.genai imported'\n"
         "print('server-import-ok')\n"
@@ -779,13 +779,13 @@ def test_importing_the_client_runtime_does_not_build_a_server_model() -> None:
     """The client process must not import the server assembly (which used to build LiteLlm).
 
     A fresh interpreter is required: every other test module of this process already imported
-    ``testing.mock_nms.server_app`` for its AgentCard tests.
+    ``testing.mock_ems.server_app`` for its AgentCard tests.
     """
     sample_root = Path(__file__).resolve().parents[2]
     script = (
         "import sys\n"
         "import ossagent.runtime.client_runtime\n"
-        "assert 'testing.mock_nms.server_app' not in sys.modules, 'server assembly imported'\n"
+        "assert 'testing.mock_ems.server_app' not in sys.modules, 'server assembly imported'\n"
         "assert 'agents.server_agent.agent' not in sys.modules, 'server agent imported'\n"
         "assert 'ossagent.decision.decision_model' not in sys.modules, 'decision model imported'\n"
         "print('client-import-ok')\n"
@@ -806,7 +806,7 @@ def test_importing_the_client_runtime_does_not_build_a_server_model() -> None:
     assert "client-import-ok" in result.stdout
 
 
-async def test_nms_runtime_uses_the_raw_transport_and_skips_the_a2a_sdk_client(
+async def test_ems_runtime_uses_the_raw_transport_and_skips_the_a2a_sdk_client(
     offline_config: SampleConfig,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -814,37 +814,37 @@ async def test_nms_runtime_uses_the_raw_transport_and_skips_the_a2a_sdk_client(
     from dataclasses import replace
 
     import ossagent.runtime.client_runtime as client_runtime
-    from ossagent.runtime.nms_client import NmsSseTransport
+    from ossagent.runtime.ems_client import EmsSseTransport
 
     async def fake_discover(**kwargs: object) -> DiscoveredAgent:
         return _card()
 
     async def fail_create(*args: object, **kwargs: object) -> object:
-        raise AssertionError("the NMS runtime must not build an a2a-sdk client")
+        raise AssertionError("the EMS runtime must not build an a2a-sdk client")
 
     monkeypatch.setattr(client_runtime, "discover_agent", fake_discover)
     monkeypatch.setattr(client_runtime, "create_client", fail_create)
     monkeypatch.setenv("A2AT_LANGUAGE", offline_config.language)
 
-    nms_config = replace(
+    ems_config = replace(
         offline_config,
-        discovery="nms",
-        nms_a2a_base="https://nms.example:31127/a2a/json",
-        nms_token_url="https://nms.example:27417/rest/plat/smapp/v1/sessions",
-        nms_token_user="northbound",
-        nms_token_value="secret",
+        discovery="ems",
+        ems_a2a_base="https://ems.example:31127/a2a/json",
+        ems_token_url="https://ems.example:27417/rest/plat/smapp/v1/sessions",
+        ems_token_user="northbound",
+        ems_token_value="secret",
     )
     runtime = await build_ossagent_runtime(
-        nms_config,
+        ems_config,
         "information",
         "manual",
         "sse",
-        "nms",
+        "ems",
         env_path=tmp_path / "missing.env",
     )
 
-    assert isinstance(runtime.transport, NmsSseTransport)
-    assert runtime.nms_client is not None
+    assert isinstance(runtime.transport, EmsSseTransport)
+    assert runtime.ems_client is not None
     assert runtime.a2a_client is None
     assert runtime._httpx_client is None
     await runtime.aclose()

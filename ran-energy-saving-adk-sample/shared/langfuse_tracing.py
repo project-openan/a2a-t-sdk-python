@@ -1138,7 +1138,7 @@ class LangfuseSpanExporter:
     def start_vendor_span(self, name: str, attributes: Mapping[str, object]) -> Any:
         """Start one exported child of the run root for an outbound vendor request.
 
-        The vendor NMS joins its backend trace to the ``span-id`` we send, so that id must name a
+        The vendor EMS joins its backend trace to the ``span-id`` we send, so that id must name a
         span that exists in our trace. Started through this exporter's tracer, the span lands in
         the run's Langfuse trace under the run root and ends with the request.
         """
@@ -1205,7 +1205,7 @@ class LangfuseSpanExporter:
         representative was arbitrary (an artifact row could win over the decision it belongs to)
         and it hid rounds 2+ proposals and counter decisions.
 
-        * ``full`` exports everything, including the NMS ``transport`` evidence rows;
+        * ``full`` exports everything, including the EMS ``transport`` evidence rows;
         * ``phase`` (default) keeps the model/tool work, the run end and the acceptance-report time-point
           carriers: every hop/round ``message_sent``, ``propose`` and decision, plus
           ``task_created`` / ``intent_processed`` / ``task_validation`` / ``approval``;

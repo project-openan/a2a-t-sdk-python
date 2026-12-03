@@ -1,6 +1,6 @@
 """Deterministic energy-saving business rules shared by the sample's RAN adapters.
 
-The vendor NMS decides feasibility in code, not in the model: a power-outage scenario is
+The vendor EMS decides feasibility in code, not in the model: a power-outage scenario is
 infeasible only when the outage lasts **strictly longer** than four hours **and** a guaranteed
 rate is **strictly above** 2 Mbps. Its time convention is also code: an interval that ends on the
 whole hour excludes that hour, while an interval ending at ``:59`` includes its hour.

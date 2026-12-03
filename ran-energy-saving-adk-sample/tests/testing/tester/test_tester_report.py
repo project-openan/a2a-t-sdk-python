@@ -212,18 +212,18 @@ def test_an_error_row_carries_the_run_error_next_to_the_summary() -> None:
     batch = _snapshot()
     item = batch["items"][0]
     item["status"] = "error"
-    item["error"] = "NmsProtocolError: HTTP 500"
+    item["error"] = "EmsProtocolError: HTTP 500"
     item["stages"]["accepted"] = {
         "stage": "accepted",
         "status": "error",
-        "message": "NmsProtocolError: HTTP 500",
+        "message": "EmsProtocolError: HTTP 500",
     }
 
     rows = _reference_sheet(batch)
     headers = list(rows[0])
 
     assert rows[1][headers.index("汇总结果")] == "错误"
-    assert rows[1][headers.index("判定原因")] == "NmsProtocolError: HTTP 500"
+    assert rows[1][headers.index("判定原因")] == "EmsProtocolError: HTTP 500"
 
 
 def test_a_pure_a2a_row_leaves_the_intent_columns_blank_and_says_so() -> None:
@@ -313,7 +313,7 @@ def test_the_interaction_column_prints_every_raw_frame(tmp_path: Path) -> None:
                 "ts": "2026-11-26T01:00:00.000Z",
                 "dir": "out",
                 "method": "POST",
-                "url": "http://nms.test/a2a/json/message:stream",
+                "url": "http://ems.test/a2a/json/message:stream",
                 "headers": {"Content-Type": "application/json", "Authorization": "***"},
                 "body": {"message": {"messageId": "m-1", "parts": [{"text": "create task"}]}},
             },
@@ -321,7 +321,7 @@ def test_the_interaction_column_prints_every_raw_frame(tmp_path: Path) -> None:
                 "ts": "2026-11-26T01:00:00.100Z",
                 "dir": "in",
                 "method": "POST",
-                "url": "http://nms.test/a2a/json/message:stream",
+                "url": "http://ems.test/a2a/json/message:stream",
                 "status": 200,
                 "headers": {"content-type": "text/event-stream"},
                 "elapsedMs": 12,
@@ -349,7 +349,7 @@ def test_the_interaction_column_prints_every_raw_frame(tmp_path: Path) -> None:
     assert document["frameCount"] == 4
     frames = document["frames"]
     assert frames[0]["dir"] == "out"
-    assert frames[0]["url"] == "http://nms.test/a2a/json/message:stream"
+    assert frames[0]["url"] == "http://ems.test/a2a/json/message:stream"
     assert frames[0]["body"]["message"]["messageId"] == "m-1"
     assert frames[1]["status"] == 200 and frames[1]["stream"] is True
     assert frames[2]["line"] == 'data: {"kind": "status", "state": "TASK_STATE_SUBMITTED"}'
@@ -369,7 +369,7 @@ def test_the_trajectory_column_summarises_the_wire_frames(tmp_path: Path) -> Non
                 "ts": "2026-11-26T01:00:00.000Z",
                 "dir": "out",
                 "method": "POST",
-                "url": "http://nms.test/a2a/json/message:stream",
+                "url": "http://ems.test/a2a/json/message:stream",
                 "body": {
                     "message": {
                         "parts": [{"text": "create task"}],
@@ -414,7 +414,7 @@ def test_a_rejected_frame_is_included_from_the_error_log(tmp_path: Path) -> None
         tmp_path / run_id,
         "wire.jsonl",
         [{"ts": "2026-11-26T01:00:00.000Z", "dir": "out", "method": "POST",
-          "url": "http://nms.test/a2a/json/message:send", "body": {"message": {}}}],
+          "url": "http://ems.test/a2a/json/message:send", "body": {"message": {}}}],
     )
     _write_wire(
         tmp_path / run_id,
@@ -452,7 +452,7 @@ def test_an_oversized_transcript_keeps_every_frame_on_the_fallback_sheet(tmp_pat
         "wire.jsonl",
         [
             {"ts": "2026-11-26T01:00:00.000Z", "dir": "out", "method": "POST",
-             "url": "http://nms.test/a2a/json/message:send",
+             "url": "http://ems.test/a2a/json/message:send",
              "body": {"message": {"parts": [{"text": body}]}}},
             {"ts": "2026-11-26T01:00:01.000Z", "dir": "in", "source": "webhook",
              "body": {"ok": True}},
@@ -772,10 +772,10 @@ def test_the_batch_plan_is_exported_as_its_own_sheet() -> None:
     batch = _snapshot()
     batch["plan"] = {
         "protocols": ["a2a-t"],
-        "environment": {"transport": "sse", "discovery": "nms", "nms": True, "nmsSim": False},
+        "environment": {"transport": "sse", "discovery": "ems", "ems": True, "emsSim": False},
         "negotiationModel": "negotiation-model",
         "principlesVersion": "2026-11-23.1",
-        "nmsVersion": "NMS-1.2",
+        "emsVersion": "EMS-1.2",
         "stopAfter": "accepted",
         "rounds": 1,
     }
@@ -788,7 +788,7 @@ def test_the_batch_plan_is_exported_as_its_own_sheet() -> None:
     assert plan["协商模型"] == "negotiation-model"
     assert "判定模型" not in plan
     assert plan["协商原则版本"] == "2026-11-23.1"
-    assert plan["NMS 版本"] == "NMS-1.2"
+    assert plan["EMS 版本"] == "EMS-1.2"
 
 
 def test_a_batch_without_client_quality_keeps_the_four_existing_sheets() -> None:

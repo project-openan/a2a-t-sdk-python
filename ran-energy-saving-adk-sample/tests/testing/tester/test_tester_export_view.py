@@ -178,7 +178,7 @@ def test_the_wire_trajectory_prints_one_summary_line_per_business_frame() -> Non
         {
             "dir": "out",
             "method": "POST",
-            "url": "http://nms.test/a2a/json/message:stream",
+            "url": "http://ems.test/a2a/json/message:stream",
             "headers": {"content-type": "application/json"},
             "body": {
                 "message": {
@@ -507,7 +507,7 @@ def test_the_interaction_column_is_one_json_document_with_every_frame() -> None:
             "ts": "2026-11-26T01:00:00.000Z",
             "dir": "out",
             "method": "POST",
-            "url": "http://nms.test/a2a/json/message:send",
+            "url": "http://ems.test/a2a/json/message:send",
             "headers": {"Content-Type": "application/json", "Authorization": "***"},
             "body": {"message": {"messageId": "m-1"}},
         },
@@ -525,7 +525,7 @@ def test_the_interaction_column_is_one_json_document_with_every_frame() -> None:
             "ts": "2026-11-26T01:00:00.000Z",
             "dir": "out",
             "method": "POST",
-            "url": "http://nms.test/a2a/json/message:send",
+            "url": "http://ems.test/a2a/json/message:send",
             "headers": {"Content-Type": "application/json", "Authorization": "***"},
             "body": {"message": {"messageId": "m-1"}},
         },

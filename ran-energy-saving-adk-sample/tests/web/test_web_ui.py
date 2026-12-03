@@ -35,7 +35,7 @@ from ossagent.runtime.store import (
     ClientRunRecord,
     SqliteClientStore,
 )
-from shared.config import DISCOVERY_NMS, PURE_HOP_NMS, TRANSPORT_WEBHOOK, SampleConfig
+from shared.config import DISCOVERY_EMS, PURE_HOP_EMS, TRANSPORT_WEBHOOK, SampleConfig
 from shared.models import NegotiationDecision, NegotiationProposeView
 from shared.run_constants import FINAL_STATE_INTENT_NOT_CONFIRMED, PROTOCOL_A2A_T, PROTOCOL_PURE
 from shared.webhook_receiver import WebhookPortInUseError, WebhookReceiver
@@ -381,7 +381,7 @@ async def test_meta_exposes_the_read_only_process_language(client: httpx.AsyncCl
     assert meta["modelLabel"] == "live (openai/mass/volcengine/deepseek-v4.1-flash)"
     assert "information" in meta["scenarios"]
     assert meta["modes"] == ["auto", "manual", "confirm"]
-    assert meta["discoveries"] == ["direct", "nms"]
+    assert meta["discoveries"] == ["direct", "ems"]
     assert meta["defaultScenario"] == "night"
     assert meta["defaultMode"] == "auto"
     assert meta["defaultTransport"] == "sse"
@@ -391,15 +391,15 @@ async def test_meta_exposes_the_read_only_process_language(client: httpx.AsyncCl
     assert meta["finishedGraceMs"] == 0
 
 
-def _nms_config(base: SampleConfig) -> SampleConfig:
-    """Return a configuration whose client talks to the vendor NMS."""
+def _ems_config(base: SampleConfig) -> SampleConfig:
+    """Return a configuration whose client talks to the vendor EMS."""
     return replace(
         base,
-        discovery=DISCOVERY_NMS,
-        nms_a2a_base="http://nms.example/a2a/json",
-        nms_token_url="http://nms.example/sessions",
-        nms_token_user="user",
-        nms_token_value="secret",
+        discovery=DISCOVERY_EMS,
+        ems_a2a_base="http://ems.example/a2a/json",
+        ems_token_url="http://ems.example/sessions",
+        ems_token_user="user",
+        ems_token_value="secret",
     )
 
 
@@ -415,14 +415,14 @@ def _working_task_row(task_id: str = "task-9", context_id: str = "ctx-9") -> dic
     }
 
 
-async def test_nms_webhook_lifespan_binds_the_callback_receiver_before_any_run(
+async def test_ems_webhook_lifespan_binds_the_callback_receiver_before_any_run(
     offline_config: SampleConfig,
     tmp_path: Path,
 ) -> None:
     """A callback port pinned by a public URL must be claimed at startup, not after approval."""
     port = free_tcp_port()
     config = replace(
-        _nms_config(offline_config),
+        _ems_config(offline_config),
         transport=TRANSPORT_WEBHOOK,
         webhook_host="127.0.0.1",
         webhook_port=port,
@@ -437,7 +437,7 @@ async def test_nms_webhook_lifespan_binds_the_callback_receiver_before_any_run(
             pass
 
 
-async def test_nms_webhook_lifespan_reports_a_busy_callback_port(
+async def test_ems_webhook_lifespan_reports_a_busy_callback_port(
     offline_config: SampleConfig,
     tmp_path: Path,
 ) -> None:
@@ -447,7 +447,7 @@ async def test_nms_webhook_lifespan_reports_a_busy_callback_port(
     await holder.start()
     try:
         config = replace(
-            _nms_config(offline_config),
+            _ems_config(offline_config),
             transport=TRANSPORT_WEBHOOK,
             webhook_host="127.0.0.1",
             webhook_port=holder.port,
@@ -463,15 +463,15 @@ async def test_nms_webhook_lifespan_reports_a_busy_callback_port(
         await holder.stop()
 
 
-async def test_nms_task_list_is_disabled_outside_nms(client: httpx.AsyncClient) -> None:
-    response = await client.get("/api/nms/tasks")
+async def test_ems_task_list_is_disabled_outside_ems(client: httpx.AsyncClient) -> None:
+    response = await client.get("/api/ems/tasks")
 
     assert response.status_code == 200
     assert response.json()["enabled"] is False
     assert response.json()["tasks"] == []
 
 
-async def test_nms_task_list_returns_modifiable_tasks(
+async def test_ems_task_list_returns_modifiable_tasks(
     offline_config: SampleConfig,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -480,10 +480,10 @@ async def test_nms_task_list_returns_modifiable_tasks(
         return [_working_task_row()]
 
     monkeypatch.setattr("web.app.list_modifiable_tasks", fake_list)
-    app = create_app(_nms_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
+    app = create_app(_ems_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
-        response = await http_client.get("/api/nms/tasks?state=modifiable")
+        response = await http_client.get("/api/ems/tasks?state=modifiable")
 
     assert response.status_code == 200
     payload = response.json()
@@ -492,7 +492,7 @@ async def test_nms_task_list_returns_modifiable_tasks(
     assert payload["tasks"][0]["taskId"] == "task-9"
 
 
-async def test_nms_task_list_keeps_the_working_filter_for_older_callers(
+async def test_ems_task_list_keeps_the_working_filter_for_older_callers(
     offline_config: SampleConfig,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -504,33 +504,33 @@ async def test_nms_task_list_keeps_the_working_filter_for_older_callers(
         ]
 
     monkeypatch.setattr("web.app.list_modifiable_tasks", fake_list)
-    app = create_app(_nms_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
+    app = create_app(_ems_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
-        response = await http_client.get("/api/nms/tasks?state=working")
+        response = await http_client.get("/api/ems/tasks?state=working")
 
     assert response.status_code == 200
     assert [row["taskId"] for row in response.json()["tasks"]] == ["task-9"]
 
 
-async def test_nms_task_list_reports_an_nms_failure(
+async def test_ems_task_list_reports_an_ems_failure(
     offline_config: SampleConfig,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    from ossagent.runtime.nms_client import NmsProtocolError
+    from ossagent.runtime.ems_client import EmsProtocolError
 
     async def failing_list(_config: SampleConfig) -> list[dict[str, object]]:
-        raise NmsProtocolError("NMS task list returned HTTP 500")
+        raise EmsProtocolError("EMS task list returned HTTP 500")
 
     monkeypatch.setattr("web.app.list_modifiable_tasks", failing_list)
-    app = create_app(_nms_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
+    app = create_app(_ems_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
-        response = await http_client.get("/api/nms/tasks")
+        response = await http_client.get("/api/ems/tasks")
 
     assert response.status_code == 502
-    assert response.json()["code"] == "nms_unavailable"
+    assert response.json()["code"] == "ems_unavailable"
 
 
 async def test_start_run_requires_both_target_ids(client: httpx.AsyncClient) -> None:
@@ -555,7 +555,7 @@ async def test_start_run_rejects_a_target_that_is_not_modifiable(
 
     monkeypatch.setattr("web.app.read_task", completed_task)
     app = create_app(
-        _nms_config(offline_config),
+        _ems_config(offline_config),
         runs_dir=tmp_path,
         runtime_factory=factory,
         finished_grace_seconds=0.0,
@@ -568,7 +568,7 @@ async def test_start_run_rejects_a_target_that_is_not_modifiable(
             json={
                 "scenario": "outage",
                 "mode": "auto",
-                "discovery": "nms",
+                "discovery": "ems",
                 "targetTaskId": "task-9",
                 "targetContextId": "ctx-9",
             },
@@ -590,7 +590,7 @@ async def test_start_run_accepts_a_submitted_target(
 
     monkeypatch.setattr("web.app.read_task", submitted_task)
     app = create_app(
-        _nms_config(offline_config),
+        _ems_config(offline_config),
         runs_dir=tmp_path,
         runtime_factory=factory,
         finished_grace_seconds=0.0,
@@ -603,7 +603,7 @@ async def test_start_run_accepts_a_submitted_target(
             json={
                 "scenario": "outage",
                 "mode": "auto",
-                "discovery": "nms",
+                "discovery": "ems",
                 "targetTaskId": "task-9",
                 "targetContextId": "ctx-9",
             },
@@ -627,7 +627,7 @@ async def test_start_run_accepts_a_modify_on_a_selected_task_for_any_scenario(
 
     monkeypatch.setattr("web.app.read_task", working_task)
     app = create_app(
-        _nms_config(offline_config),
+        _ems_config(offline_config),
         runs_dir=tmp_path,
         runtime_factory=factory,
         finished_grace_seconds=0.0,
@@ -640,7 +640,7 @@ async def test_start_run_accepts_a_modify_on_a_selected_task_for_any_scenario(
             json={
                 "scenario": "night",
                 "mode": "auto",
-                "discovery": "nms",
+                "discovery": "ems",
                 "targetTaskId": "task-9",
                 "targetContextId": "ctx-9",
             },
@@ -663,7 +663,7 @@ async def test_start_run_passes_the_target_to_the_runtime(
 
     monkeypatch.setattr("web.app.read_task", working_task)
     app = create_app(
-        _nms_config(offline_config),
+        _ems_config(offline_config),
         runs_dir=tmp_path,
         runtime_factory=factory,
         finished_grace_seconds=0.0,
@@ -676,7 +676,7 @@ async def test_start_run_passes_the_target_to_the_runtime(
             json={
                 "scenario": "outage",
                 "mode": "auto",
-                "discovery": "nms",
+                "discovery": "ems",
                 "targetTaskId": "task-9",
                 "targetContextId": "ctx-9",
             },
@@ -732,7 +732,7 @@ async def test_a_pure_modify_forwards_the_outer_task_ids_to_the_runtime(
     await store.ensure_conversation(conversation_id="conv-run-pure", user_id="user-1")
     await store.create_run(_pure_run_record())
     app = create_app(
-        replace(_nms_config(offline_config), client_db_path=str(store.path)),
+        replace(_ems_config(offline_config), client_db_path=str(store.path)),
         runs_dir=tmp_path,
         runtime_factory=factory,
         client_store=store,
@@ -779,7 +779,7 @@ async def test_a_pure_modify_without_an_outer_task_mapping_is_rejected(
 
     monkeypatch.setattr("web.app.read_task", working_task)
     app = create_app(
-        _nms_config(offline_config),
+        _ems_config(offline_config),
         runs_dir=tmp_path,
         runtime_factory=factory,
         finished_grace_seconds=0.0,
@@ -820,7 +820,7 @@ async def test_a_direct_pure_modify_accepts_the_vendor_pair(
 
     monkeypatch.setattr("web.app.read_task", working_task)
     app = create_app(
-        replace(_nms_config(offline_config), pure_hop=PURE_HOP_NMS),
+        replace(_ems_config(offline_config), pure_hop=PURE_HOP_EMS),
         runs_dir=tmp_path,
         runtime_factory=factory,
         finished_grace_seconds=0.0,
@@ -871,7 +871,7 @@ async def test_a_direct_pure_modify_rejects_an_outer_pair(
 
     monkeypatch.setattr("web.app.read_task", working_task)
     app = create_app(
-        replace(_nms_config(offline_config), pure_hop=PURE_HOP_NMS),
+        replace(_ems_config(offline_config), pure_hop=PURE_HOP_EMS),
         runs_dir=tmp_path,
         runtime_factory=factory,
         finished_grace_seconds=0.0,
@@ -917,7 +917,7 @@ async def test_the_task_picker_reports_the_pure_outer_task_ids(
     await store.ensure_conversation(conversation_id="conv-run-pure", user_id="user-1")
     await store.create_run(_pure_run_record())
     app = create_app(
-        replace(_nms_config(offline_config), client_db_path=str(store.path)),
+        replace(_ems_config(offline_config), client_db_path=str(store.path)),
         runs_dir=tmp_path,
         client_store=store,
         finished_grace_seconds=0.0,
@@ -926,7 +926,7 @@ async def test_the_task_picker_reports_the_pure_outer_task_ids(
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
-        response = await http_client.get("/api/nms/tasks?state=active")
+        response = await http_client.get("/api/ems/tasks?state=active")
 
     assert response.status_code == 200
     row = response.json()["tasks"][0]
@@ -1434,7 +1434,7 @@ async def test_meta_exposes_the_default_request_per_scenario(client: httpx.Async
 
 
 def test_the_profiled_catalog_pre_fills_the_vendor_region() -> None:
-    """A real-NMS page must not show the neutral demo region it will never send."""
+    """A real-EMS page must not show the neutral demo region it will never send."""
     from ossagent.business.catalog import DemoRunCatalog
     from web.app import _scenario_request
 
@@ -1857,7 +1857,7 @@ async def test_one_ui_derives_each_request_forms_hop_from_the_protocol(
         runtime_factory=build,
         protocol=PROTOCOL_A2A_T,
         protocols=(PROTOCOL_A2A_T, "pure"),
-        nms_enabled=False,
+        ems_enabled=False,
         finished_grace_seconds=0.0,
     )
     transport = httpx.ASGITransport(app=app)
@@ -1907,15 +1907,15 @@ async def test_a_direct_pure_hop_is_published_in_the_meta_defaults(
     """The page reads the deployment's standard-A2A hop from the meta defaults."""
     app = create_app(
         replace(
-            _nms_config(offline_config),
-            pure_hop=PURE_HOP_NMS,
+            _ems_config(offline_config),
+            pure_hop=PURE_HOP_EMS,
             transport="sse",
         ),
         runs_dir=tmp_path,
         runtime_factory=lambda *args, **kwargs: FakeRuntime(),  # type: ignore[arg-type,return-value]
         protocol=PROTOCOL_A2A_T,
         protocols=(PROTOCOL_A2A_T, PROTOCOL_PURE),
-        nms_enabled=True,
+        ems_enabled=True,
         default_transport="sse",
         finished_grace_seconds=0.0,
     )
@@ -1924,7 +1924,7 @@ async def test_a_direct_pure_hop_is_published_in_the_meta_defaults(
         meta = (await http_client.get("/api/meta")).json()
 
     assert meta["protocolDefaults"]["pure"] == {
-        "discovery": "nms",
+        "discovery": "ems",
         "transport": "sse",
     }
 
@@ -1936,7 +1936,7 @@ async def test_wire_endpoint_returns_the_captured_exchange(client: httpx.AsyncCl
     record = {
         "dir": "out",
         "method": "POST",
-        "url": "https://nms.test:31127/a2a/json/message:send",
+        "url": "https://ems.test:31127/a2a/json/message:send",
         "headers": {"Accept": "application/json", "Authorization": "***"},
         "body": {"message": {"parts": [{"text": "create ran energy saving task"}]}},
     }
@@ -1999,8 +1999,8 @@ async def test_trace_ingestion_warns_for_an_unknown_run(
     assert "unknown run missing" in caplog.text
 
 
-class _FakeCancelNmsClient:
-    """NMS double for the Running-tasks picker; no network."""
+class _FakeCancelEmsClient:
+    """EMS double for the Running-tasks picker; no network."""
 
     tasks: list[dict[str, object]] = []
     cancel_result: bool = True
@@ -2023,24 +2023,24 @@ class _FakeCancelNmsClient:
         return None
 
 
-def _nms_config(config: SampleConfig) -> SampleConfig:
+def _ems_config(config: SampleConfig) -> SampleConfig:
     return replace(
         config,
-        discovery=DISCOVERY_NMS,
-        nms_a2a_base="http://nms.example/a2a/json",
-        nms_token_url="http://nms.example/sessions",
-        nms_token_user="user",
-        nms_token_value="secret",
+        discovery=DISCOVERY_EMS,
+        ems_a2a_base="http://ems.example/a2a/json",
+        ems_token_url="http://ems.example/sessions",
+        ems_token_user="user",
+        ems_token_value="secret",
     )
 
 
-def _nms_app(
+def _ems_app(
     config: SampleConfig,
     tmp_path: Path,
     factory: Callable[..., Any],
 ) -> tuple[Any, Any]:
     app = create_app(
-        _nms_config(config),
+        _ems_config(config),
         runs_dir=tmp_path,
         runtime_factory=factory,
         finished_grace_seconds=0.0,
@@ -2050,45 +2050,45 @@ def _nms_app(
 
 
 @pytest.fixture(autouse=True)
-def _fake_cancel_client(monkeypatch: pytest.MonkeyPatch) -> type[_FakeCancelNmsClient]:
-    from web import nms_tasks as nms_tasks_module
+def _fake_cancel_client(monkeypatch: pytest.MonkeyPatch) -> type[_FakeCancelEmsClient]:
+    from web import ems_tasks as ems_tasks_module
 
-    monkeypatch.setattr(nms_tasks_module, "NmsClient", _FakeCancelNmsClient)
-    _FakeCancelNmsClient.tasks = []
-    _FakeCancelNmsClient.cancel_result = True
-    _FakeCancelNmsClient.cancel_error = None
-    _FakeCancelNmsClient.cancelled = []
-    return _FakeCancelNmsClient
+    monkeypatch.setattr(ems_tasks_module, "EmsClient", _FakeCancelEmsClient)
+    _FakeCancelEmsClient.tasks = []
+    _FakeCancelEmsClient.cancel_result = True
+    _FakeCancelEmsClient.cancel_error = None
+    _FakeCancelEmsClient.cancelled = []
+    return _FakeCancelEmsClient
 
 
-async def test_nms_task_list_active_state_includes_input_required(
+async def test_ems_task_list_active_state_includes_input_required(
     offline_config: SampleConfig,
     factory: Callable[..., Any],
     tmp_path: Path,
-    _fake_cancel_client: type[_FakeCancelNmsClient],
+    _fake_cancel_client: type[_FakeCancelEmsClient],
 ) -> None:
     _fake_cancel_client.tasks = [
         {"id": "task-working", "contextId": "c1", "status": {"state": "TASK_STATE_WORKING"}},
         {"id": "task-waiting", "contextId": "c2", "status": {"state": "TASK_STATE_INPUT_REQUIRED"}},
         {"id": "task-done", "contextId": "c3", "status": {"state": "TASK_STATE_COMPLETED"}},
     ]
-    app, _ = _nms_app(offline_config, tmp_path, factory)
+    app, _ = _ems_app(offline_config, tmp_path, factory)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        active = await client.get("/api/nms/tasks?state=active")
-        modifiable = await client.get("/api/nms/tasks?state=modifiable")
+        active = await client.get("/api/ems/tasks?state=active")
+        modifiable = await client.get("/api/ems/tasks?state=modifiable")
 
     assert [row["taskId"] for row in active.json()["tasks"]] == ["task-working", "task-waiting"]
     assert [row["taskId"] for row in modifiable.json()["tasks"]] == ["task-working"]
 
 
-async def test_cancel_nms_task_endpoint_stops_the_matching_local_run(
+async def test_cancel_ems_task_endpoint_stops_the_matching_local_run(
     offline_config: SampleConfig,
     factory: Callable[..., Any],
     tmp_path: Path,
-    _fake_cancel_client: type[_FakeCancelNmsClient],
+    _fake_cancel_client: type[_FakeCancelEmsClient],
 ) -> None:
-    app, manager = _nms_app(offline_config, tmp_path, factory)
+    app, manager = _ems_app(offline_config, tmp_path, factory)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         start = await client.post(
@@ -2101,7 +2101,7 @@ async def test_cancel_nms_task_endpoint_stops_the_matching_local_run(
         assert run is not None
         run.remote_task_id = "task-9"
 
-        response = await client.post("/api/nms/tasks/task-9/cancel")
+        response = await client.post("/api/ems/tasks/task-9/cancel")
         finished = await _wait_status(client, run_id, lambda data: data["status"] != "running")
 
     assert response.status_code == 200
@@ -2115,50 +2115,50 @@ async def test_cancel_nms_task_endpoint_stops_the_matching_local_run(
     assert finished["status"] == "interrupted"
 
 
-async def test_cancel_nms_task_endpoint_reports_the_known_503(
+async def test_cancel_ems_task_endpoint_reports_the_known_503(
     offline_config: SampleConfig,
     factory: Callable[..., Any],
     tmp_path: Path,
-    _fake_cancel_client: type[_FakeCancelNmsClient],
+    _fake_cancel_client: type[_FakeCancelEmsClient],
 ) -> None:
     _fake_cancel_client.cancel_result = False
-    app, _ = _nms_app(offline_config, tmp_path, factory)
+    app, _ = _ems_app(offline_config, tmp_path, factory)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/api/nms/tasks/task-9/cancel")
+        response = await client.post("/api/ems/tasks/task-9/cancel")
 
     assert response.status_code == 200
     assert response.json() == {
         "taskId": "task-9",
         "cancelled": False,
         "supported": False,
-        "reason": "nms_cancel_unsupported",
+        "reason": "ems_cancel_unsupported",
         "stoppedRuns": [],
     }
 
 
-async def test_cancel_nms_task_endpoint_reports_a_missing_task(
+async def test_cancel_ems_task_endpoint_reports_a_missing_task(
     offline_config: SampleConfig,
     factory: Callable[..., Any],
     tmp_path: Path,
-    _fake_cancel_client: type[_FakeCancelNmsClient],
+    _fake_cancel_client: type[_FakeCancelEmsClient],
 ) -> None:
-    from ossagent.runtime.nms_client import NmsProtocolError
+    from ossagent.runtime.ems_client import EmsProtocolError
 
-    _fake_cancel_client.cancel_error = NmsProtocolError("NMS cancel returned HTTP 404: gone")
-    app, _ = _nms_app(offline_config, tmp_path, factory)
+    _fake_cancel_client.cancel_error = EmsProtocolError("EMS cancel returned HTTP 404: gone")
+    app, _ = _ems_app(offline_config, tmp_path, factory)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.post("/api/nms/tasks/task-9/cancel")
+        response = await client.post("/api/ems/tasks/task-9/cancel")
 
     assert response.status_code == 404
     assert response.json()["code"] == "task_missing"
 
 
-async def test_cancel_nms_task_endpoint_requires_nms_discovery(
+async def test_cancel_ems_task_endpoint_requires_ems_discovery(
     client: httpx.AsyncClient,
 ) -> None:
-    response = await client.post("/api/nms/tasks/task-9/cancel")
+    response = await client.post("/api/ems/tasks/task-9/cancel")
 
     assert response.status_code == 400
-    assert response.json()["code"] == "nms_discovery_required"
+    assert response.json()["code"] == "ems_discovery_required"

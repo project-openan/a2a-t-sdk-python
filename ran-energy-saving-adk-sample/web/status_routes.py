@@ -1,7 +1,7 @@
 """HTTP routes of the process-wide running-status page.
 
 The tester console hides other browsers' work: a batch belongs to the anonymous cookie that
-created it. A tester process, however, has one shared SDK pool and one NMS
+created it. A tester process, however, has one shared SDK pool and one EMS
 quota, so an operator about to start a batch needs to see whether someone else is already running
 one. ``GET /status`` is that read-only view; it never mutates a batch or a run.
 """

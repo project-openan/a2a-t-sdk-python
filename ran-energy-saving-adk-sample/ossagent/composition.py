@@ -92,7 +92,7 @@ async def build_ossagent_runtime(
                 policy=policy,
                 run_id=run_id,
             )
-            # A value the client cannot ground is asked of the NMS (which owns the inventory) and
+            # A value the client cannot ground is asked of the EMS (which owns the inventory) and
             # refused after three unanswered questions; the pure answer object owns that budget.
             pure_answer = build_auto_pure_answer(
                 provider,
@@ -115,7 +115,7 @@ async def build_ossagent_runtime(
         mode,
         transport,
         protocol=protocol,
-        # The scenario profile follows the deployment (the .env that selects the vendor NMS), not
+        # The scenario profile follows the deployment (the .env that selects the vendor EMS), not
         # the engineer client's own discovery.
         catalog=DemoRunCatalog.from_config(config),
         run_id=run_id,

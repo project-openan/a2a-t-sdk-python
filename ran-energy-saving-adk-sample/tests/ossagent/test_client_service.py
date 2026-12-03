@@ -653,7 +653,7 @@ async def test_cancel_carries_the_run_trace_context(
 ) -> None:
     """The remote cancel runs in the caller's task, so it must re-bind the run's correlation.
 
-    Without the binding the local a2a-sdk hop and the vendor NMS receive no ``traceparent`` (and
+    Without the binding the local a2a-sdk hop and the vendor EMS receive no ``traceparent`` (and
     no sample correlation headers), which is what the test team saw on the tester cancel frame.
     """
     wait = asyncio.Event()
@@ -797,7 +797,7 @@ async def test_a_direct_pure_modify_continues_the_vendor_task(
         "information",
         "auto",
         "sse",
-        "nms",
+        "ems",
         user_request="create",
         protocol="pure",
     )
@@ -810,7 +810,7 @@ async def test_a_direct_pure_modify_continues_the_vendor_task(
         "information",
         "auto",
         "webhook",
-        "nms",
+        "ems",
         user_request="modify",
         protocol="pure",
         target_task_id="task-1",
@@ -840,7 +840,7 @@ async def test_a_direct_pure_modify_rejects_a_missing_vendor_pair(
             "information",
             "auto",
             "webhook",
-            "nms",
+            "ems",
             user_request="modify",
             protocol="pure",
             target_server_task_id="outer-1",
@@ -875,7 +875,7 @@ async def test_a_modify_waits_until_the_target_task_has_reached_submitted(
     """A Task that no run has observed yet has no server-side identity to continue.
 
     Handing over at that moment would race the create that is still in flight; the operator has to
-    wait until the NMS accepts the Task (SUBMITTED) before modifying it.
+    wait until the EMS accepts the Task (SUBMITTED) before modifying it.
     """
     hold = asyncio.Event()
     manager, _, runtimes = _manager(tmp_path, offline_config, hold_decision=hold)
@@ -1337,7 +1337,7 @@ class _LongRunningRuntime(FakeRuntime):
     def __init__(self) -> None:
         super().__init__()
         self.a2a_client = _PollingA2AClient()
-        self.nms_client = None
+        self.ems_client = None
 
     async def run(self, **kwargs: object) -> ClientFlowResult:
         del kwargs
@@ -1413,7 +1413,7 @@ async def test_long_task_does_not_publish_polled_states(
             offline_config,
             long_task_tracking=True,
             task_poll_interval_seconds=0.01,
-            nms_state_poll_interval=0.01,
+            ems_state_poll_interval=0.01,
         ),
         runtime_factory=factory,
         catalog=DemoRunCatalog(),
@@ -1523,7 +1523,7 @@ async def test_a_presentation_run_keeps_tracking_without_a_viewer(
             offline_config,
             long_task_tracking=True,
             task_poll_interval_seconds=0.01,
-            nms_state_poll_interval=0.01,
+            ems_state_poll_interval=0.01,
         ),
         runtime_factory=factory,
         catalog=DemoRunCatalog(),
@@ -1566,7 +1566,7 @@ class _PollRuntime:
 
     def __init__(self, client: _SwitchableA2AClient) -> None:
         self.a2a_client = client
-        self.nms_client = None
+        self.ems_client = None
         self.manual_provider = None
         self.closed = False
 
@@ -1635,7 +1635,7 @@ async def test_a_restart_recovers_a_run_that_still_has_a_remote_task(
             offline_config,
             long_task_tracking=True,
             task_poll_interval_seconds=0.01,
-            nms_state_poll_interval=0.01,
+            ems_state_poll_interval=0.01,
         ),
         runtime_factory=lambda *args, **kwargs: None,  # type: ignore[arg-type,return-value]
         catalog=DemoRunCatalog(),
@@ -1720,7 +1720,7 @@ async def test_a_long_task_stops_after_repeated_poll_failures(
     config = replace(
         offline_config,
         long_task_tracking=True,
-        nms_state_poll_interval=0.01,
+        ems_state_poll_interval=0.01,
         task_poll_interval_seconds=0.01,
     )
     manager, _store, _runtimes = _manager(tmp_path, config)
@@ -1808,7 +1808,7 @@ async def test_cancel_without_remote_skips_the_transport(
     tmp_path: Path,
     offline_config: SampleConfig,
 ) -> None:
-    """The Running-tasks picker already cancelled the NMS Task; do not cancel it twice."""
+    """The Running-tasks picker already cancelled the EMS Task; do not cancel it twice."""
     wait = asyncio.Event()
     manager, _, runtimes = _manager(tmp_path, offline_config, wait=wait)
     run = await manager.start("information", "auto", "sse", user_request="slow")
@@ -1831,7 +1831,7 @@ async def test_cancel_without_remote_skips_the_transport(
     assert run.status == "interrupted"
 
 
-async def test_active_runs_for_task_matches_the_nms_task(
+async def test_active_runs_for_task_matches_the_ems_task(
     tmp_path: Path,
     offline_config: SampleConfig,
 ) -> None:
@@ -1840,13 +1840,13 @@ async def test_active_runs_for_task_matches_the_nms_task(
     run = await manager.start("information", "auto", "sse", user_request="slow")
     while not runtimes or not runtimes[0].entered.is_set():
         await asyncio.sleep(0.01)
-    run.remote_task_id = "nms-1"
+    run.remote_task_id = "ems-1"
 
-    assert manager.active_runs_for_task("nms-1") == [run]
+    assert manager.active_runs_for_task("ems-1") == [run]
     assert manager.active_runs_for_task("other") == []
 
-    run.target_task_id = "nms-2"
-    assert manager.active_runs_for_task("nms-2") == [run]
+    run.target_task_id = "ems-2"
+    assert manager.active_runs_for_task("ems-2") == [run]
 
 
 def test_a_polled_task_extracts_its_report_without_synthesizing_events() -> None:
@@ -2085,7 +2085,7 @@ async def test_the_long_task_watcher_answers_a_polled_question(
     config = replace(
         offline_config,
         long_task_tracking=True,
-        nms_state_poll_interval=0.01,
+        ems_state_poll_interval=0.01,
         task_poll_interval_seconds=0.01,
     )
     manager, _store, _runtimes = _manager(tmp_path, config)
@@ -2130,7 +2130,7 @@ async def test_a_direct_pure_run_polls_the_vendor_task(
     tmp_path: Path,
     offline_config: SampleConfig,
 ) -> None:
-    """The direct standard-A2A hop owns a vendor Task, so the watcher polls the NMS client."""
+    """The direct standard-A2A hop owns a vendor Task, so the watcher polls the EMS client."""
     from ossagent.runtime.service.run_state import RunState
 
     manager, _store, _runtimes = _manager(tmp_path, offline_config)
@@ -2141,14 +2141,14 @@ async def test_a_direct_pure_run_polls_the_vendor_task(
         transport="webhook",
         protocol=PROTOCOL_PURE,
     )
-    run.discovery = "nms"
+    run.discovery = "ems"
     calls: list[str] = []
 
     async def get_task(task_id: str) -> dict[str, object]:
         calls.append(task_id)
         return {"contextId": "ctx-1", "status": {"state": "TASK_STATE_WORKING"}}
 
-    run.runtime = SimpleNamespace(nms_client=SimpleNamespace(get_task=get_task))
+    run.runtime = SimpleNamespace(ems_client=SimpleNamespace(get_task=get_task))
 
     polled = await manager._poll_remote_task(run, "vendor-1")
 
@@ -2239,8 +2239,8 @@ def test_a_failed_pure_run_says_why_the_downstream_refused(tmp_path: Path) -> No
     run.record_event(
         {
             "kind": "status",
-            "task_id": "nms-task-1",
-            "context_id": "nms-ctx-1",
+            "task_id": "ems-task-1",
+            "context_id": "ems-ctx-1",
             "state": "TASK_STATE_COMPLETED",
             "text": 'The region names "Region A" and "Lianqiu Lake" are not recognized.',
         }
@@ -2253,11 +2253,11 @@ def test_the_question_turn_names_the_downstream() -> None:
     """The relayed vendor question is part of the conversation, not Explorer-only detail."""
     from ossagent.runtime.service.run_manager import _question_turn
     from ossagent.runtime.service.run_state import RunState
-    from shared.config import DISCOVERY_NMS
+    from shared.config import DISCOVERY_EMS
 
     run = RunState(run_id="run-1", scenario="night", mode="confirm", transport="sse")
     run.protocol = PROTOCOL_PURE
-    run.discovery = DISCOVERY_NMS
+    run.discovery = DISCOVERY_EMS
     run.proposals = [
         NegotiationProposeView(
             negotiation_id="neg-1",

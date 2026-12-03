@@ -3,7 +3,7 @@
 
 The local RAN server binds a port; started in the foreground it would
 block the terminal. This launcher starts the server and the Web UI as **background subprocesses**
-(``testing.mock_nms.server_app`` and ``web.serve``), waits for their ports, and finally stops them
+(``testing.mock_ems.server_app`` and ``web.serve``), waits for their ports, and finally stops them
 unless ``--keep-alive`` is given. The client itself is driven from the Web UI
 (presentation / tester); there is no separate in-process CLI client run.
 
@@ -55,8 +55,8 @@ from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 from shared.config import (
+    PURE_HOP_EMS,
     PURE_HOP_ENV_KEY,
-    PURE_HOP_NMS,
     PURE_MESSAGE_MODE_ENV_KEY,
     SUPPORTED_PURE_HOPS,
     SUPPORTED_PURE_MESSAGE_MODES,
@@ -79,7 +79,7 @@ SAMPLE_DIR = CASE_DIR.parent
 #: ``--stop`` only touches its own processes.
 RUN_DIR = Path(os.environ.get("A2AT_SAMPLE_RUN_DIR") or Path(tempfile.gettempdir()) / "a2at-ran-energy-saving-adk")
 PID_FILE = RUN_DIR / "pids.json"
-#: Data directory (transcripts, sqlite stores, NMS wire logs, Web UI history). It defaults to the
+#: Data directory (transcripts, sqlite stores, EMS wire logs, Web UI history). It defaults to the
 #: sample's ``runs/`` and is also written into the per-run .env as ``A2AT_SAMPLE_RUNS_DIR``.
 RUNS_DIR = Path(os.environ.get("A2AT_SAMPLE_RUNS_DIR") or CASE_DIR / "runs")
 TASK_DB_PATH = RUNS_DIR / "task-status.sqlite3"
@@ -92,7 +92,7 @@ ENV_CANDIDATES = (CASE_DIR / ".env", SAMPLE_DIR / ".env", SAMPLE_DIR / "env.exam
 #: (the child processes run from ``RUN_DIR``, where relative paths do not resolve).
 _TLS_PATH_KEYS = ("A2AT_SAMPLE_WEBHOOK_TLS_CERT", "A2AT_SAMPLE_WEBHOOK_TLS_KEY")
 
-SERVER_MODULE = "testing.mock_nms.server_app"
+SERVER_MODULE = "testing.mock_ems.server_app"
 UI_MODULE = "web.serve"
 
 DEFAULT_SERVER_PORT = 8000
@@ -410,7 +410,7 @@ def _write_run_env(
     values = merge_sample_process_env(values)
     pure_stack = protocol in (PROTOCOL_PURE, PROTOCOL_MODE_BOTH)
     direct_port = server_port
-    client_discovery = "direct" if pure_stack and discovery != "nms" else discovery
+    client_discovery = "direct" if pure_stack and discovery != "ems" else discovery
     values.update(
         {
             "A2AT_LANGUAGE": language,
@@ -1004,7 +1004,7 @@ def _build_parser(
         default=None,
         choices=list(SUPPORTED_TRANSPORTS),
         help=(
-            "event transport (default: sse for the local demo; webhook for a real --nms run, "
+            "event transport (default: sse for the local demo; webhook for a real --ems run, "
             "which uses message:send + push notifications)"
         ),
     )
@@ -1023,16 +1023,16 @@ def _build_parser(
         default=_env_str(env, PURE_HOP_ENV_KEY, "") or None,
         choices=list(SUPPORTED_PURE_HOPS),
         help=(
-            "Hop of the standard A2A request form: direct (engineer UI -> RAN Agent) or nms "
-            "(call the vendor NMS directly, so a plain Create/Modify/answer sequence addresses "
-            "the vendor's own Task; requires --nms); deployment-level"
+            "Hop of the standard A2A request form: direct (engineer UI -> RAN Agent) or ems "
+            "(call the vendor EMS directly, so a plain Create/Modify/answer sequence addresses "
+            "the vendor's own Task; requires --ems); deployment-level"
         ),
     )
     parser.add_argument(
         "--webhook-host",
         default=None,
         help=(
-            "host the real NMS uses to reach the webhook receiver; use a reachable LAN address "
+            "host the real EMS uses to reach the webhook receiver; use a reachable LAN address "
             "(default: the source .env A2AT_SAMPLE_WEBHOOK_HOST or 127.0.0.1)"
         ),
     )
@@ -1040,14 +1040,14 @@ def _build_parser(
         "--discovery",
         default=_env_str(env, "A2AT_SAMPLE_DISCOVERY", "direct"),
         choices=list(SUPPORTED_DISCOVERY_MODES),
-        help="server discovery: direct AgentCard (default) or nms",
+        help="server discovery: direct AgentCard (default) or ems",
     )
     parser.add_argument(
-        "--nms",
+        "--ems",
         action="store_true",
         help=(
-            "connect the client to a real vendor NMS: skip the local RAN server "
-            "and use A2AT_SAMPLE_NMS_* from the source .env"
+            "connect the client to a real vendor EMS: skip the local RAN server "
+            "and use A2AT_SAMPLE_EMS_* from the source .env"
         ),
     )
     parser.add_argument(
@@ -1156,7 +1156,7 @@ def main() -> int:
             print(f"[run_demo] {env_error}")
             return 2
     if args.transport is None:
-        args.transport = "sse" if not args.nms else "webhook"
+        args.transport = "sse" if not args.ems else "webhook"
     if args.pure_message_mode:
         # A CLI choice beats a sourced .env in every child: the launcher environment is inherited
         # and ``shared.config`` reads it before the per-run file.
@@ -1201,10 +1201,10 @@ def main() -> int:
 
         if args.scenario not in PURE_PROTOCOL_SCENARIOS:
             parser.error(f"--protocol a2a supports only {', '.join(PURE_PROTOCOL_SCENARIOS)}")
-    if args.nms:
+    if args.ems:
         if args.transport != "webhook":
             parser.error(
-                "a real --nms run requires --transport webhook (message:send + push notifications)"
+                "a real --ems run requires --transport webhook (message:send + push notifications)"
             )
 
     python = sys.executable
@@ -1219,7 +1219,7 @@ def main() -> int:
     server_port = _env_int(source_values, "A2AT_SAMPLE_PORT", DEFAULT_SERVER_PORT)
     webhook_port = _env_int(source_values, "A2AT_SAMPLE_WEBHOOK_PORT", 9000)
     # A registered callback must name the port this process actually binds. Process env, the
-    # source .env and a launch script's exports can disagree, and the NMS would push to the wrong
+    # source .env and a launch script's exports can disagree, and the EMS would push to the wrong
     # place while the receiver still looks healthy, so fail before warming the model.
     allow_callback_port_mismatch = _env_truthy(
         source_values, "A2AT_SAMPLE_ALLOW_CALLBACK_PORT_MISMATCH"
@@ -1249,7 +1249,7 @@ def main() -> int:
         source=source_env,
         language=args.language,
         model_mode="live",
-        discovery="nms" if args.nms else args.discovery,
+        discovery="ems" if args.ems else args.discovery,
         transport=args.transport,
         webhook_port=webhook_port,
         webhook_host=args.webhook_host,
@@ -1276,7 +1276,7 @@ def main() -> int:
         print(f"[run_demo] {exc}")
         return 1
     _warm_live_model(resolved_config)
-    pure_direct = args.nms and resolved_config.pure_hop == PURE_HOP_NMS
+    pure_direct = args.ems and resolved_config.pure_hop == PURE_HOP_EMS
     print(
         f"[run_demo] resolved: model_mode={resolved_config.model_mode}, "
         f"model={resolved_config.model_label}, language={resolved_config.language}, "
@@ -1285,12 +1285,12 @@ def main() -> int:
         f"pure_hop={resolved_config.pure_hop}, "
         f"pure_message_mode={resolved_config.pure_message_mode}, "
         f"intent_mode={resolved_config.intent_mode}, "
-        f"nms_region={resolved_config.nms_region or '-'}, "
-        f"nms_sites={','.join(resolved_config.nms_sites) or '-'}"
+        f"ems_region={resolved_config.ems_region or '-'}, "
+        f"ems_sites={','.join(resolved_config.ems_sites) or '-'}"
     )
 
-    if args.nms:
-        # A real NMS run starts no local server, so the server reuse decision does not apply.
+    if args.ems:
+        # A real EMS run starts no local server, so the server reuse decision does not apply.
         # A previous local demo's PID record is left untouched.
         reuse = REUSE_START
     else:
@@ -1453,7 +1453,7 @@ def main() -> int:
     persisted = False
     try:
         server_trace_env: dict[str, str] = {}
-        if not args.nms:
+        if not args.ems:
             # Reusing a compatible keep-alive server must also reuse its trace token: the UI
             # validates that token, so a fresh one would silently drop every server span.
             recorded_token = str(state.get("trace_token") or "") if reuse == REUSE_REUSE else ""
@@ -1484,10 +1484,10 @@ def main() -> int:
             # launcher selected. Pin the deployment discovery and the direct endpoint so a stale
             # export cannot point a standard-A2A run at a local RAN Agent.
             ui_topology_env = {
-                "A2AT_SAMPLE_DISCOVERY": "nms" if args.nms else args.discovery,
+                "A2AT_SAMPLE_DISCOVERY": "ems" if args.ems else args.discovery,
                 "A2AT_SAMPLE_PURE_HOP": resolved_config.pure_hop,
                 "A2AT_SAMPLE_DIRECT_SERVER_URL": (
-                    resolved_config.nms_a2a_base
+                    resolved_config.ems_a2a_base
                     if pure_direct
                     else f"http://{server_host}:{server_port}"
                 ),
@@ -1507,10 +1507,10 @@ def main() -> int:
                 **ui_sdk_env,
             }
             if pure_direct:
-                # The direct standard-A2A hop addresses the vendor NMS itself.
-                ui_server_url = args.server_url or resolved_config.nms_a2a_base
-            elif args.nms:
-                ui_server_url = args.server_url or resolved_config.nms_a2a_base
+                # The direct standard-A2A hop addresses the vendor EMS itself.
+                ui_server_url = args.server_url or resolved_config.ems_a2a_base
+            elif args.ems:
+                ui_server_url = args.server_url or resolved_config.ems_a2a_base
             else:
                 ui_server_url = args.server_url or f"http://{server_host}:{server_port}"
             ui_transport = args.transport
@@ -1534,10 +1534,10 @@ def main() -> int:
                 "--protocol",
                 args.protocol,
             ]
-            if args.nms:
+            if args.ems:
                 # The UI derives each protocol's discovery/transport default: both request
-                # forms address the vendor NMS.
-                ui_args.append("--nms")
+                # forms address the vendor EMS.
+                ui_args.append("--ems")
             if args.allow_insecure_bind:
                 ui_args.append("--allow-insecure-bind")
             if (

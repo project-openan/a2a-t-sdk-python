@@ -16,7 +16,7 @@ code, not by the model, so it is auditable and unit-testable; the model only han
 whose value cannot be derived deterministically.
 
 Only client-owned values are derived here: the rate the client is willing to guarantee. The
-network inventory (region, sites, RAT capabilities, carrier frequencies) belongs to the NMS, so this
+network inventory (region, sites, RAT capabilities, carrier frequencies) belongs to the EMS, so this
 module never invents one; the automatic answer asks the server for it instead.
 """
 

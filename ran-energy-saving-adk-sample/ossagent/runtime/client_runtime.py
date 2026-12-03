@@ -38,7 +38,7 @@ from a2a_t.core.metadata import NegotiationContext
 from dotenv import dotenv_values
 from shared.agent_card import AGENT_CARD_NAME, AGENT_CARD_ORGANIZATION
 from shared.config import (
-    DISCOVERY_NMS,
+    DISCOVERY_EMS,
     INTENT_MODE_PROCESSED,
     PURE_MESSAGE_AUTO,
     PURE_MESSAGE_SEND,
@@ -99,11 +99,11 @@ from ossagent.runtime.client_flow import (
     run_client_flow,
 )
 from ossagent.runtime.discovery import DiscoveredAgent, discover_agent
-from ossagent.runtime.nms_client import (
-    NmsClient,
-    NmsConfig,
-    NmsSseTransport,
-    NmsWebhookTransport,
+from ossagent.runtime.ems_client import (
+    EmsClient,
+    EmsConfig,
+    EmsSseTransport,
+    EmsWebhookTransport,
 )
 from ossagent.runtime.pure_client_flow import pure_proposal_view, run_pure_client_flow
 from ossagent.runtime.wire_log import HttpWireLog
@@ -467,7 +467,7 @@ class ClientRuntime:
         protocol: interaction protocol (``a2a-t`` / ``pure``).
         transport_name: event transport (``sse`` / ``webhook``).
         prompt_client: A2A-T SDK prompt facade; ``None`` in pure mode.
-        a2a_client: a2a-sdk client used by the transports; ``None`` in NMS mode.
+        a2a_client: a2a-sdk client used by the transports; ``None`` in EMS mode.
         transport: normalized-event transport.
         provider: negotiation decision provider; ``None`` in pure mode.
         discovered: discovered server endpoint.
@@ -475,7 +475,7 @@ class ClientRuntime:
         manual_provider: manual provider when ``mode == "manual"``, else ``None``.
         manual_structurer: ADK provider that structures a manual answer into a decision; ``None``
             when the mode has no live decision model.
-        nms_client: raw vendor NMS client; ``None`` outside NMS mode.
+        ems_client: raw vendor EMS client; ``None`` outside EMS mode.
         pure_answer: callback answering one pure ``INPUT_REQUIRED`` event.
         intent_processor: business intent understanding step; ``None`` falls back to raw text.
     """
@@ -494,7 +494,7 @@ class ClientRuntime:
     manual_provider: Any | None
     _httpx_client: httpx.AsyncClient | None
     manual_structurer: Any | None = None
-    nms_client: NmsClient | None = None
+    ems_client: EmsClient | None = None
     _closed: bool = False
     trace_sink: Callable[[dict[str, object]], None] | None = None
     #: Liveness sink of this runtime (``None`` when the caller does not show wait states).
@@ -666,8 +666,8 @@ class ClientRuntime:
         """
         if self._closed:
             raise ClientRuntimeError("The client runtime is already closed.")
-        if self.nms_client is not None:
-            self.nms_client.set_wire_path(Path(self.config.runs_dir) / run_id / "wire.jsonl" if run_id else None)
+        if self.ems_client is not None:
+            self.ems_client.set_wire_path(Path(self.config.runs_dir) / run_id / "wire.jsonl" if run_id else None)
         if self.wire_log is not None:
             # The a2a-sdk HTTP transport records the real SendMessageRequest body for this run, so
             # the wire inspector never has to rebuild the envelope from a normalized event.
@@ -689,7 +689,7 @@ class ClientRuntime:
                 modify_mode = run_mode == RUN_MODE_MODIFY
                 if modify_mode:
                     if self.protocol == PROTOCOL_PURE:
-                        if self.config.discovery == DISCOVERY_NMS:
+                        if self.config.discovery == DISCOVERY_EMS:
                             # The direct hop owns the Task the operator picks, so the vendor pair
                             # is the wire identity.
                             if not target_task_id or not target_context_id:
@@ -731,7 +731,7 @@ class ClientRuntime:
                     # business intent layer, so the engineer client sends the raw request to it.
                     # A confirmation answer owns the human moment; hand it the same hooks the
                     # A2A-T decision provider receives.
-                    direct_hop = self.config.discovery == DISCOVERY_NMS
+                    direct_hop = self.config.discovery == DISCOVERY_EMS
                     if modify_mode:
                         await self._ensure_outer_task_active(
                             (target_task_id or "") if direct_hop else (target_server_task_id or "")
@@ -876,10 +876,10 @@ class ClientRuntime:
                     trace_sink=sink,
                     call_timeout_seconds=self.config.http_timeout_seconds,
                     conversation_context=conversation_context,
-                    single_extension_per_message=(self.config.discovery == DISCOVERY_NMS),
+                    single_extension_per_message=(self.config.discovery == DISCOVERY_EMS),
                     infer_missing_negotiation_kind=(
-                        self.config.discovery == DISCOVERY_NMS
-                        and self.config.nms_infer_negotiation_kind
+                        self.config.discovery == DISCOVERY_EMS
+                        and self.config.ems_infer_negotiation_kind
                     ),
                     correction=correction_provider or self.correction_provider,
                     client_policy=ClientPolicy.from_config(self.config),
@@ -934,8 +934,8 @@ class ClientRuntime:
         close_client = getattr(self.a2a_client, "close", None)
         if callable(close_client):
             await close_client()
-        if self.nms_client is not None:
-            await self.nms_client.aclose()
+        if self.ems_client is not None:
+            await self.ems_client.aclose()
         if self._httpx_client is not None:
             await self._httpx_client.aclose()
         if self.sdk_env is not None:
@@ -963,9 +963,9 @@ async def _make_a2a_client(
 
 
 class _SdkObservedTransport:
-    """Wrap one NMS transport: a SDK CLIENT span per ``send`` in ``both`` mode.
+    """Wrap one EMS transport: a SDK CLIENT span per ``send`` in ``both`` mode.
 
-    The vendor NMS path never builds an a2a-sdk client, so the transport decorator cannot reach
+    The vendor EMS path never builds an a2a-sdk client, so the transport decorator cannot reach
     it. ``a2at_client_call`` gives every send the same protocol span as the a2a-sdk decorator and
     joins the sample run trace through the traceparent seeded in ``headers``.
     """
@@ -1069,30 +1069,30 @@ async def build_client_runtime(
         organization=AGENT_CARD_ORGANIZATION,
         name=AGENT_CARD_NAME,
         direct_base_url=_direct_base_url(config, env_path),
-        nms_a2a_base=config.nms_a2a_base,
+        ems_a2a_base=config.ems_a2a_base,
         env_path=env_path,
     )
     _LOGGER.info("agent discovered: url=%s discovery=%s", discovered.url, config.discovery)
 
-    nms_client: NmsClient | None = None
+    ems_client: EmsClient | None = None
     a2a_client: Any | None = None
     httpx_client: httpx.AsyncClient | None = None
     shared: SharedWebhook | None = None
     webhook_subscription: WebhookSubscription | None = None
     wire_log = HttpWireLog()
-    if config.discovery == DISCOVERY_NMS:
-        # The vendor NMS has no AgentCard and no a2a-sdk-compatible transport. The real machine
+    if config.discovery == DISCOVERY_EMS:
+        # The vendor EMS has no AgentCard and no a2a-sdk-compatible transport. The real machine
         # uses the non-streaming ``message:send`` + webhook; the SSE/stream path remains available
-        # for contract tests and NMS-compatible local deployments.
-        nms_client = NmsClient(NmsConfig.from_config(config))
+        # for contract tests and EMS-compatible local deployments.
+        ems_client = EmsClient(EmsConfig.from_config(config))
         if transport == TRANSPORT_WEBHOOK:
             # Process-level receiver: the callback port is fixed by the launch script and reused
-            # by every run, so a slow NMS push never blocks the next start.
+            # by every run, so a slow EMS push never blocks the next start.
             shared = await get_shared_webhook(config)
             webhook_subscription = shared.subscribe(run_id)
-            _LOGGER.info("NMS webhook mode: push_url=%s run=%s", shared.url, webhook_subscription.scope)
-            flow_transport: ClientTransport = NmsWebhookTransport(
-                nms_client,
+            _LOGGER.info("EMS webhook mode: push_url=%s run=%s", shared.url, webhook_subscription.scope)
+            flow_transport: ClientTransport = EmsWebhookTransport(
+                ems_client,
                 queue=webhook_subscription.queue,
                 push_url=shared.url,
                 push_token=config.webhook_token,
@@ -1103,11 +1103,11 @@ async def build_client_runtime(
                 context_id=webhook_subscription.key,
             )
         else:
-            flow_transport = NmsSseTransport(
-                nms_client,
+            flow_transport = EmsSseTransport(
+                ems_client,
                 protocol=protocol,
-                request_timeout=config.nms_request_timeout,
-                read_after_send=config.nms_read_after_send,
+                request_timeout=config.ems_request_timeout,
+                read_after_send=config.ems_read_after_send,
             )
         if sdk_trace_enabled(config) and protocol == PROTOCOL_A2A_T:
             # One SDK CLIENT span per send: the vendor path has no a2a-sdk transport to wrap.
@@ -1249,7 +1249,7 @@ async def build_client_runtime(
         ),
         manual_structurer=manual_structurer,
         _httpx_client=httpx_client,
-        nms_client=nms_client,
+        ems_client=ems_client,
         wire_log=wire_log if httpx_client is not None else None,
         shared_webhook=shared,
         webhook_subscription=webhook_subscription,
@@ -1267,12 +1267,12 @@ class PollRuntime:
     """Minimal runtime that only polls an already-created remote Task.
 
     A UI restart rehydrates a run from SQLite; replaying the client flow would send a second
-    request. This runtime exposes the same ``a2a_client`` / ``nms_client`` surface that
+    request. This runtime exposes the same ``a2a_client`` / ``ems_client`` surface that
     :meth:`RunManager._poll_remote_task` reads, and nothing else.
     """
 
     a2a_client: Any | None = None
-    nms_client: NmsClient | None = None
+    ems_client: EmsClient | None = None
     httpx_client: httpx.AsyncClient | None = None
     manual_provider: Any | None = None
 
@@ -1294,14 +1294,14 @@ async def build_poll_runtime(
     env_path: Path | None = None,
 ) -> PollRuntime:
     """Build the client used to poll a remote Task after a UI restart."""
-    if discovery == DISCOVERY_NMS:
-        return PollRuntime(nms_client=NmsClient(NmsConfig.from_config(config)))
+    if discovery == DISCOVERY_EMS:
+        return PollRuntime(ems_client=EmsClient(EmsConfig.from_config(config)))
     discovered = await discover_agent(
         discovery=discovery,
         organization=AGENT_CARD_ORGANIZATION,
         name=AGENT_CARD_NAME,
         direct_base_url=_direct_base_url(config, env_path),
-        nms_a2a_base=config.nms_a2a_base,
+        ems_a2a_base=config.ems_a2a_base,
         env_path=env_path,
     )
     httpx_client = httpx.AsyncClient(

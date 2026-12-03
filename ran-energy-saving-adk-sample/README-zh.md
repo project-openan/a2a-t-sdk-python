@@ -39,13 +39,13 @@ flowchart LR
         receiver --> agent
     end
 
-    nms["厂商网管<br/>A2A-T / 标准 A2A"]
-    ref["本地 RAN 参考服务端<br/>testing.mock_nms.server_app :8000<br/>（可选）"]
+    ems["厂商网管<br/>A2A-T / 标准 A2A"]
+    ref["本地 RAN 参考服务端<br/>testing.mock_ems.server_app :8000<br/>（可选）"]
 
     engineer --> presentation
-    agent -->|"A2A-T：Task-T + Negotiation-T<br/>或 A2A：消息 + INPUT_REQUIRED"| nms
+    agent -->|"A2A-T：Task-T + Negotiation-T<br/>或 A2A：消息 + INPUT_REQUIRED"| ems
     agent -->|"相同协议，仅进场前自测"| ref
-    nms -.->|"按 taskId / contextId 推送 webhook"| receiver
+    ems -.->|"按 taskId / contextId 推送 webhook"| receiver
 ```
 
 
@@ -55,7 +55,7 @@ flowchart LR
 |---|---|
 | `ossagent/` | OSS Agent 本体：请求理解、决策模型、pure A2A 策略、运行时（`runtime/`）、业务资产（`business/`）与组合根 |
 | `web/` | Web UI 宿主：运行控制、`/tester` 挂载与 `/status` |
-| `testing/mock_nms/` | 本地参考 NMS：服务端 agent、协商策略与任务执行 |
+| `testing/mock_ems/` | 本地参考 EMS：服务端 agent、协商策略与任务执行 |
 | `testing/tester/`、`testing/corpus/` | 验收控制台与手工维护的 YAML 用例集 |
 | `protocol/` | 仅共享 A2A/A2A-T 词汇：消息、协商类型、目标语法 |
 | `shared/` | 配置、trace、webhook 等横切基础设施 |
@@ -69,7 +69,7 @@ Task 生命周期由确定性运行时控制，决策模型只负责给出决策
 | 文档 | 内容 |
 |---|---|
 | [`docs/TECHNICAL-zh.md`](docs/TECHNICAL-zh.md) | 进程拓扑、协议链路、决策职责、持久化 |
-| [`docs/NMS-INTEGRATION-zh.md`](docs/NMS-INTEGRATION-zh.md) | 客户网管对接、`.env`、接口白名单、常见故障 |
+| [`docs/EMS-INTEGRATION-zh.md`](docs/EMS-INTEGRATION-zh.md) | 客户网管对接、`.env`、接口白名单、常见故障 |
 | [`docs/TESTER-ARCHITECTURE-zh.md`](docs/TESTER-ARCHITECTURE-zh.md) | `/tester` 批次、语料与报告 |
 | [`docs/TRACE-METRICS-zh.md`](docs/TRACE-METRICS-zh.md) | trace、Langfuse 与 metrics |
 
@@ -79,15 +79,15 @@ Task 生命周期由确定性运行时控制，决策模型只负责给出决策
 
 1. 复制 `env.example` 为 `.env`，填写：
    - `ADK_MODEL_*`（必填），以及需要单独配置的 `A2AT_LLM_*`（SDK 结构化调用）；
-   - `A2AT_SAMPLE_NMS_*`（A2A 地址、token 接口、用户名/密码、服务区域与站点）；
+   - `A2AT_SAMPLE_EMS_*`（A2A 地址、token 接口、用户名/密码、服务区域与站点）；
    - 网管经 NAT/代理访问本机时，填写 `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL`。
 2. 启动客户端对接厂商：
 
 ```bash
-python run_demo.py --nms --ui --protocol both
+python run_demo.py --ems --ui --protocol both
 ```
 
-真机 `--nms` 固定使用 webhook transport，交付 `.env` 模板中应显式设置
+真机 `--ems` 固定使用 webhook transport，交付 `.env` 模板中应显式设置
 `A2AT_SAMPLE_LONG_TASK_TRACKING=1`。
 
 3. 打开 `http://127.0.0.1:8080/`，选择协议（A2A-T 或标准 A2A），输入运维请求，并在页面时间线
@@ -124,7 +124,7 @@ agent；用例中记录的协商答复（`expect.protocols.<protocol>.negotiatio
 
 ```bash
 # 先启动 UI，再打开 /tester。
-python run_demo.py --nms --ui
+python run_demo.py --ems --ui
 ```
 
 正式验收必须对准真机网管；本地参考服务端只用于进场前演练。
@@ -151,7 +151,7 @@ python run_demo.py --nms --ui
 | 键 | 含义 |
 |---|---|
 | `ADK_MODEL_*` / `A2AT_LLM_*` | ADK agent 与 SDK 结构化调用使用的模型端点 |
-| `A2AT_SAMPLE_NMS_*` | 厂商 A2A 地址、token 接口与服务清单 |
+| `A2AT_SAMPLE_EMS_*` | 厂商 A2A 地址、token 接口与服务清单 |
 | `A2AT_SAMPLE_WEBHOOK_*` | UI 回调接收端口及其公网 URL |
 | `A2AT_SAMPLE_LONG_TASK_TRACKING` | 观察窗口结束后继续跟踪 Task |
 | `A2AT_SAMPLE_AUTH_TOKEN` / `SERVER_AUTH_TOKEN` | UI 与本地服务端的 bearer token |

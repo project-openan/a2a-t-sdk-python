@@ -137,7 +137,7 @@ EXAMPLE_REQUESTS: dict[str, dict[str, str]] = {
 }
 
 #: Request the presentation puts in the editor after the operator selects a running Task. It is a
-#: Modify-only request: the baseline Task already exists on the NMS.
+#: Modify-only request: the baseline Task already exists on the EMS.
 MODIFY_REQUEST: dict[str, str] = {
     LANGUAGE_EN: (
         "Modify the running energy saving task for NRES_XCS_6102937 and LTE_26441_LNR_OCL in "

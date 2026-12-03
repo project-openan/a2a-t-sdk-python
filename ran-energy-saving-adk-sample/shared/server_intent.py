@@ -2,11 +2,11 @@
 
 The A2A Task state is the machine-readable submission signal (:data:`shared.run_constants.
 TASK_STATE_SUBMITTED`): the localized copy of that status must never decide whether the Task was
-created. The copy *does* carry data, though: the vendor NMS appends its own structured
+created. The copy *does* carry data, though: the vendor EMS appends its own structured
 understanding of the Task-T right after it, e.g. ``Task creation succeeded{"Operation
 type":"Create",...}``. This module reads that payload as evidence only.
 
-The payload is not tied to one state: a real NMS accepts a Create as ``SUBMITTED`` but reports an
+The payload is not tied to one state: a real EMS accepts a Create as ``SUBMITTED`` but reports an
 accepted Modify as ``WORKING`` (A2A-T), and its pure-A2A hop stops at ``INPUT_REQUIRED`` carrying
 the same copy. Callers therefore read it from any status frame; the ``Operation type`` key keeps an
 unrelated JSON object from being mistaken for the downstream's reading.
@@ -22,8 +22,8 @@ from typing import Final
 #: status copy (an error body, a diagnostic) is not the downstream's Task understanding.
 OPERATION_KEY: Final[str] = "Operation type"
 
-#: Copy the vendor NMS is contracted to ship with the status that accepts a request, immediately
-#: before the structured payload (``Task creation succeeded{...}``). A real NMS sometimes reports a
+#: Copy the vendor EMS is contracted to ship with the status that accepts a request, immediately
+#: before the structured payload (``Task creation succeeded{...}``). A real EMS sometimes reports a
 #: bare ``TASK_STATE_SUBMITTED`` without it and cancels the Task afterwards -- a vendor-side defect.
 #: The copy must be latched when it arrives: the vendor's fixed final reply ("Task submitted.")
 #: carries no success meaning and overwrites the latest status text. Matching the two "succeeded"

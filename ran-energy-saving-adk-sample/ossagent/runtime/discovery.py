@@ -3,7 +3,7 @@
 Two modes:
 
 * ``direct`` (default): read ``/.well-known/agent-card.json`` from the server base URL;
-* ``nms``: use the static vendor AgentCard of the real NMS A2A surface.
+* ``ems``: use the static vendor AgentCard of the real EMS A2A surface.
 
 Both modes return a :class:`DiscoveredAgent` carrying the parsed ``AgentCard`` and the endpoint URL
 the plain a2a-sdk client must call.
@@ -21,7 +21,7 @@ from a2a.types import AgentCard
 from a2a.utils.constants import TransportProtocol
 from a2a_t.core.metadata import NEGOTIATION_T_EXTENSION_URI, TASK_T_EXTENSION_URI
 from google.protobuf.json_format import ParseDict, ParseError
-from shared.config import DISCOVERY_DIRECT, DISCOVERY_NMS
+from shared.config import DISCOVERY_DIRECT, DISCOVERY_EMS
 
 #: Well-known path of the direct AgentCard endpoint.
 AGENT_CARD_WELL_KNOWN_PATH: Final[str] = "/.well-known/agent-card.json"
@@ -112,14 +112,14 @@ async def fetch_agent_card(
     return parse_agent_card(payload)
 
 
-def nms_agent_card(base_url: str, *, name: str = "RAN Energy Saving Agent") -> AgentCard:
-    """Build the static AgentCard of a vendor NMS that publishes no ``/.well-known`` card.
+def ems_agent_card(base_url: str, *, name: str = "RAN Energy Saving Agent") -> AgentCard:
+    """Build the static AgentCard of a vendor EMS that publishes no ``/.well-known`` card.
 
     The URL must be the full A2A surface (``.../a2a/json``), not the host root: the a2a-sdk
     client appends ``/message:stream`` to this value.
 
     Args:
-        base_url: Full A2A JSON surface of the vendor NMS.
+        base_url: Full A2A JSON surface of the vendor EMS.
         name: Card name shown in the discovery trace.
 
     Returns:
@@ -127,7 +127,7 @@ def nms_agent_card(base_url: str, *, name: str = "RAN Energy Saving Agent") -> A
     """
     payload: dict[str, object] = {
         "name": name,
-        "description": ("Vendor NMS energy-saving agent reached through its A2A HTTP JSON surface."),
+        "description": ("Vendor EMS energy-saving agent reached through its A2A HTTP JSON surface."),
         "version": "1.0.0",
         "capabilities": {
             "streaming": True,
@@ -172,7 +172,7 @@ async def discover_agent(
     organization: str,
     name: str,
     direct_base_url: str | None = None,
-    nms_a2a_base: str | None = None,
+    ems_a2a_base: str | None = None,
     env_path: Path | None = None,
     timeout_seconds: float = 30.0,
     http_client: Any | None = None,
@@ -180,11 +180,11 @@ async def discover_agent(
     """Discover the server endpoint in the configured mode.
 
     Args:
-        discovery: ``direct`` (default) or ``nms``.
+        discovery: ``direct`` (default) or ``ems``.
         organization: Provider organization of the sample AgentCard.
         name: Agent card name of the sample AgentCard.
         direct_base_url: Server base URL used by the direct mode.
-        nms_a2a_base: Full A2A surface of a vendor NMS used by the ``nms`` mode.
+        ems_a2a_base: Full A2A surface of a vendor EMS used by the ``ems`` mode.
         env_path: Optional ``.env`` path (kept for callers that share the config loader).
         timeout_seconds: HTTP timeout.
         http_client: Optional injected HTTP client (tests).
@@ -193,10 +193,10 @@ async def discover_agent(
         ValueError: when ``discovery`` is not a supported mode or its required URL is missing.
         DiscoveryError: when no usable endpoint is found.
     """
-    if discovery == DISCOVERY_NMS:
-        if not nms_a2a_base:
-            raise ValueError("NMS discovery requires nms_a2a_base")
-        return discovered_from_card(nms_agent_card(nms_a2a_base))
+    if discovery == DISCOVERY_EMS:
+        if not ems_a2a_base:
+            raise ValueError("EMS discovery requires ems_a2a_base")
+        return discovered_from_card(ems_agent_card(ems_a2a_base))
     if discovery == DISCOVERY_DIRECT:
         if not direct_base_url:
             raise ValueError("Direct discovery requires direct_base_url")

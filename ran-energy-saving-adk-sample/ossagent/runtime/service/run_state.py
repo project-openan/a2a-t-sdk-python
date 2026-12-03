@@ -229,16 +229,16 @@ class RunState:
     #: The vendor's submission success copy, latched the first time it is pushed. The contract
     #: appends ``Task creation succeeded{...}`` / ``Task modification succeeded{...}`` to the status
     #: that accepts a request, and a bare ``TASK_STATE_SUBMITTED`` without it is only an
-    #: acknowledgement (the real NMS sometimes omits it -- a vendor defect). Latching matters: a
+    #: acknowledgement (the real EMS sometimes omits it -- a vendor defect). Latching matters: a
     #: later status message (the vendor's fixed "Task submitted." reply) overwrites the latest text
     #: and carries no success meaning of its own.
     acceptance_copy: str | None = None
     #: Structured Task payload the downstream returned on a status frame. Any state may carry it:
-    #: a real NMS reports an accepted Modify as ``TASK_STATE_WORKING`` or, on its pure-A2A hop, as
+    #: a real EMS reports an accepted Modify as ``TASK_STATE_WORKING`` or, on its pure-A2A hop, as
     #: ``TASK_STATE_INPUT_REQUIRED``. The payload is the downstream's own reading of the Task-T
-    #: (the vendor NMS appends it to the localized copy), kept verbatim.
+    #: (the vendor EMS appends it to the localized copy), kept verbatim.
     server_intent: dict[str, object] | None = None
-    #: Downstream Task the server continued on its own far side (NMS / RAN Agent), when it reports
+    #: Downstream Task the server continued on its own far side (EMS / RAN Agent), when it reports
     #: one. These never replace ``result.task_id``/``context_id``: those belong to this run's hop.
     downstream_task_id: str | None = None
     downstream_context_id: str | None = None
@@ -438,7 +438,7 @@ class RunState:
         """Publish one wait-state update without touching the trace timeline or replay buffer.
 
         A producer emits an ``activity`` envelope when a step starts waiting (a slow model call,
-        the first NMS push) and another when the wait ends. ``running`` keeps the state visible to
+        the first EMS push) and another when the wait ends. ``running`` keeps the state visible to
         late subscribers; any other status clears it. Either way the frame reaches live
         subscribers so the page can start or stop its elapsed counter.
         """
@@ -747,7 +747,7 @@ class RunState:
             self._promote_intent_span(intent_payload)
         state = _string_value(event.get("state"))
         # The A2A state is the submission signal; the payload the downstream appends to its
-        # localized copy is data. Read it from *any* status frame: a real NMS accepts a Create as
+        # localized copy is data. Read it from *any* status frame: a real EMS accepts a Create as
         # SUBMITTED but reports an accepted Modify as WORKING (A2A-T) or INPUT_REQUIRED (pure),
         # and ``parse_server_intent`` already refuses text without the Task-payload key.
         server_intent: dict[str, object] | None = None

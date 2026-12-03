@@ -20,7 +20,7 @@ class PlannerError(RuntimeError):
     """Raised when a scripted turn is invalid."""
 
 class ScriptedChatModel(BaseChatModel):
-    """Deterministic chat model that emits the sample's four RAN NMS tool calls in order.
+    """Deterministic chat model that emits the sample's four RAN EMS tool calls in order.
 
     The model is stateless with respect to the graph messages except for its turn counter; the
     ``generate_energy_saving_report`` call reads the ``plan_id`` from the preceding
