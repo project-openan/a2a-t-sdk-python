@@ -8,37 +8,35 @@ the OSS proxy, MIE approval and the internal observation/review consoles.
 
 | Process | Module | Default port | Role |
 |---|---|---:|---|
-| Web UI | `web.serve` | 8080 | presentation + `/tester` + `/status` |
-| Local RAN server | `testing.mock_ems.server_app` | 8000 | reference server for pre-lab runs |
-| Callback receiver | inside UI | 9000 | EMS push notifications |
+| OSS Agent | `web.serve` | 8080 | OSS Agent core (workflow + negotiation decider) + presentation + `/tester` + `/status` |
+| Mocked RAN Agent | `testing.mock_ems.server_app` | 8000 | reference RAN server for pre-lab runs |
+| Webhook receiver | inside the OSS Agent | 9000 | EMS push notifications (by taskId / contextId) |
 
-A real-EMS deployment is `UI → vendor EMS`. The UI process is the only long-lived client
-process; the local reference server is optional and only used for pre-lab runs.
+A real deployment is `OSS Agent → RAN Agent`. The OSS Agent process is the only long-lived
+client process; the local reference server is optional and only used for pre-lab runs.
 
 ```mermaid
 flowchart LR
     operator(["Engineer"])
 
-    subgraph UI["Web UI process — web.serve :8080"]
+    subgraph UI["OSS Agent — :8080 (web.serve)"]
         presentation["Presentation"]
         tester["/tester acceptance console"]
         status["/status (read-only)"]
-        receiver["Webhook receiver :9000"]
-        runtime["OSS Agent runtime<br/>RunManager · client flow · EMS transport<br/>(internals in 1.1)"]
+        runtime["OSS Agent core<br/>workflow + negotiation decider<br/>RunManager · client flow · EMS transport<br/>(internals in 1.1)"]
         store[("runs/client-state.sqlite3<br/>runs/runId/wire.jsonl")]
         presentation --> runtime
         tester --> runtime
         status -.->|"reads"| store
-        receiver --> runtime
         runtime --> store
     end
 
-    subgraph EMS["Vendor EMS"]
+    subgraph EMS["RAN Agent (vendor EMS)"]
         ems_a2a["A2A endpoint<br/>A2AT_SAMPLE_EMS_*"]
         ems_token["Token endpoint"]
     end
 
-    subgraph REF["Local RAN reference server — testing.mock_ems.server_app :8000 (optional)"]
+    subgraph REF["Mocked RAN Agent — testing.mock_ems.server_app :8000 (optional)"]
         ref_a2a["A2A-T + standard A2A"]
         ref_store[("runs/task-status.sqlite3")]
         ref_a2a --> ref_store
@@ -51,22 +49,22 @@ flowchart LR
     runtime -->|"standard A2A: message + INPUT_REQUIRED"| ems_a2a
     runtime -->|"A2A-T or standard A2A"| ref_a2a
     runtime -.->|"obtain token"| ems_token
-    ems_a2a -.->|"webhook push by taskId / contextId"| receiver
+    ems_a2a -.->|"webhook push by taskId / contextId"| runtime
     runtime -.->|"spans / metrics, best effort"| langfuse
 ```
 
 How to read the diagram:
 
-- A run is created in the UI and executes the decision chain in the same process: request
+- A run is created in the OSS Agent process and executes the decision chain there: request
   understanding, the SDK slot extraction/validation, the decision model and the deterministic
   protocol rules.
 - The client talks to the vendor EMS with **either** A2A-T (Task-T + Negotiation-T) **or**
   standard A2A (message + `TASK_STATE_INPUT_REQUIRED` continuation). The protocol is selected per
   run; `--protocol both` exposes both forms on the same agent.
-- A real run receives updates through the UI webhook receiver. Pushes are attributed by
-  task/context id and never delivered to "the only run".
-- Without `--ems` the client talks to the local reference server instead; that server serves both
-  the A2A-T extension and standard A2A.
+- A real run receives updates through the webhook receiver built into the OSS Agent. Pushes are
+  attributed by task/context id and never delivered to "the only run".
+- Without `--ems` the client talks to the Mocked RAN Agent instead; it serves both the A2A-T
+  extension and standard A2A.
 - `runs/client-state.sqlite3` is the client source of truth (runs, negotiation events, workflow
   roots, ADK sessions); `runs/<runId>/wire.jsonl` keeps the raw exchange of each run;
   `runs/task-status.sqlite3` belongs to the local reference server.
@@ -74,8 +72,10 @@ How to read the diagram:
 
 ### 1.1 OSS Agent run internals
 
-The topology above deliberately stops at the process boundary. Inside the UI process the OSS
-Agent runs one deterministic pipeline; only the decision step is model-backed.
+The topology above deliberately stops at the process boundary. Inside the OSS Agent process
+(`ossagent/` with its `understanding/`, `runtime/`, `decision/` and `business/` subpackages;
+`composition.py` is the entry module) it runs one deterministic pipeline; only the decision step
+is model-backed.
 
 ```mermaid
 flowchart TB
@@ -109,7 +109,7 @@ flowchart TB
         provider --- policy
     end
 
-    ems["Vendor EMS or local reference server"]
+    ems["RAN Agent or Mocked RAN Agent"]
     report(["Run report / transcript"])
 
     operator --> understanding
@@ -157,8 +157,8 @@ and the planned-outage Modify of a running task.
   recommends and the engineer confirms).
 - **standard A2A**: a plain message and `TASK_STATE_INPUT_REQUIRED` continuation. Both paths use
   the same decision model and the same run/task stores.
-- The pure hop is **direct**: `UI → EMS` or `UI → local server`. The deprecated
-  `UI → OSS Agent → downstream` proxy is not part of the delivery.
+- The pure hop is **direct**: `OSS Agent → RAN Agent` or `OSS Agent → Mocked RAN Agent`. The
+  deprecated `UI → OSS Agent → downstream` proxy is not part of the delivery.
 
 ### 2.1 EMS negotiation capabilities
 
@@ -178,8 +178,9 @@ different negotiation style needs an adapter and contract tests, not a flag in `
 
 1. **Request understanding** (`ossagent/understanding`): display and approval 1 only. It never
    rewrites the request and never produces Task-T values.
-2. **SDK slot extraction and validation**: the only source of the Task-T and of the structured
-   validation verdict.
+2. **SDK slot extraction**: the only source of the Task-T. A failed extraction blocks before a
+   Task-T exists; a successful one is recorded as local passing evidence with no second content
+   validation.
 3. **Decision model** (`ossagent/decision/decision_model.py`): authors negotiation replies and
    the accept/reject/abort decision from the server proposal, the original request, the shared
    negotiation principles in `ossagent/decision/principles.yaml` and, in tester batches, the
