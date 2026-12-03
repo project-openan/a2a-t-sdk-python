@@ -306,6 +306,7 @@ def _decision_provider(
     run_spec: RunSpec,
     mode: str,
     *,
+    run_id: str = "",
     model: Any | None = None,
     decision_model_factory: Callable[[Any], Any] | None = None,
 ) -> NegotiationDecisionProvider:
@@ -326,6 +327,7 @@ def _decision_provider(
         provider = _build_adk_decision_provider(
             config,
             run_spec,
+            run_id=run_id,
             model=model,
             decision_model_factory=decision_model_factory,
         )
@@ -344,6 +346,7 @@ def _build_adk_decision_provider(
     config: SampleConfig,
     run_spec: RunSpec,
     *,
+    run_id: str = "",
     model: Any | None,
     decision_model_factory: Callable[[Any], Any] | None,
 ) -> AdkDecisionProvider:
@@ -357,6 +360,7 @@ def _build_adk_decision_provider(
         session_db_path=config.client_db_path,
         agent_factory=decision_model_factory,
         policy=ClientPolicy.from_config(config),
+        run_id=run_id,
     )
 
 
@@ -1184,6 +1188,7 @@ async def build_client_runtime(
                     manual_structurer = _build_adk_decision_provider(
                         config,
                         run_spec,
+                        run_id=run_id,
                         model=None,
                         decision_model_factory=decision_model_factory,
                     )
@@ -1194,6 +1199,7 @@ async def build_client_runtime(
                 config,
                 run_spec,
                 mode,
+                run_id=run_id,
                 decision_model_factory=decision_model_factory,
             )
             if isinstance(provider, ConfirmingDecisionProvider):
@@ -1209,6 +1215,7 @@ async def build_client_runtime(
                     manual_structurer = _build_adk_decision_provider(
                         config,
                         run_spec,
+                        run_id=run_id,
                         model=None,
                         decision_model_factory=decision_model_factory,
                     )

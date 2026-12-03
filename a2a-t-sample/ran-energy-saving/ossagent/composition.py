@@ -68,6 +68,7 @@ async def build_ossagent_runtime(
                     session_db_path=config.client_db_path,
                     agent_factory=decision_model_factory,
                     policy=policy,
+                    run_id=run_id,
                 )
             pure_answer = PureConfirmationAnswer(
                 mode=mode,
@@ -89,6 +90,7 @@ async def build_ossagent_runtime(
                 session_db_path=config.client_db_path,
                 agent_factory=decision_model_factory,
                 policy=policy,
+                run_id=run_id,
             )
             # A value the client cannot ground is asked of the NMS (which owns the inventory) and
             # refused after three unanswered questions; the pure answer object owns that budget.
