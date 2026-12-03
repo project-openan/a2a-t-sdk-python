@@ -1,0 +1,57 @@
+"""SDK-observed transport wrapper."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from a2a.client.client import ClientCallContext
+from shared.config import (
+    SampleConfig,
+)
+from shared.sdk_observability import (
+    sdk_observability_config,
+)
+
+from ossagent.runtime.client_flow import (
+    ClientTransport,
+)
+
+_LOGGER = logging.getLogger("ran_energy_saving.client_runtime")
+
+class _SdkObservedTransport:
+    """Wrap one EMS transport: a SDK CLIENT span per ``send`` in ``both`` mode.
+
+    The vendor EMS path never builds an a2a-sdk client, so the transport decorator cannot reach
+    it. ``a2at_client_call`` gives every send the same protocol span as the a2a-sdk decorator and
+    joins the sample run trace through the traceparent seeded in ``headers``.
+    """
+
+    def __init__(self, transport: ClientTransport, *, config: SampleConfig, operation: str) -> None:
+        self._transport = transport
+        self._config = config
+        self._operation = operation
+
+    async def send(self, request: Any, call_context: ClientCallContext) -> list[dict[str, object]]:
+        """Send one message inside one SDK CLIENT span."""
+        from a2a_t.observability import a2at_client_call
+        from protocol.messages import metadata_to_dict
+        from shared.sdk_observability import sample_attributes
+        from shared.trace_propagation import current_traceparent
+
+        message = request.message
+        traceparent = current_traceparent()
+        headers: dict[str, str] = {"traceparent": traceparent} if traceparent else {}
+        with a2at_client_call(
+            self._operation,
+            headers=headers,
+            task_id=str(message.task_id or "") or None,
+            context_id=str(message.context_id or "") or None,
+            message_id=str(getattr(message, "message_id", "") or "") or None,
+            message_metadata=metadata_to_dict(message.metadata),
+            attributes=sample_attributes(),
+            config=sdk_observability_config(self._config),
+        ):
+            return await self._transport.send(request, call_context)
+
+
