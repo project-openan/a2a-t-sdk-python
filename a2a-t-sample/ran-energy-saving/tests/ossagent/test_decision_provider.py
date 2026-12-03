@@ -7,6 +7,7 @@ import json
 import sqlite3
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
@@ -22,12 +23,14 @@ from ossagent.decision.provider import (
     AdkDecisionProvider,
     ConfirmingDecisionProvider,
     DecisionProviderError,
+    DecisionSessions,
     DecisionTimeoutError,
     ManualDecisionProvider,
     NegotiationDecisionProvider,
     _decision_retry_prompt,
     build_decision_prompt,
     build_manual_answer_prompt,
+    decision_session_prefix,
     sweep_stale_sessions,
 )
 from ossagent.runtime.pure_client_flow import pure_proposal_view
@@ -50,6 +53,18 @@ from tests.support.decision_provider import ScriptedDecisionProvider
 from tests.support.scenario_scripts import SCRIPTED_DECISIONS
 
 _FALLBACK = NegotiationDecision(action="accept", rationale="fallback")
+
+
+class _RecordingRunner:
+    """Runner double recording the ``RunConfig`` of every invocation; delegates the call."""
+
+    def __init__(self, runner: Any) -> None:
+        self._runner = runner
+        self.run_configs: list[Any] = []
+
+    def run_async(self, **kwargs: Any) -> Any:
+        self.run_configs.append(kwargs.get("run_config"))
+        return self._runner.run_async(**kwargs)
 
 
 def _session(
@@ -518,11 +533,14 @@ async def test_a_turn_stops_after_the_tool_call_budget() -> None:
         output_schema=NegotiationDecision,
     )
     provider = AdkDecisionProvider(agent=agent, max_tool_calls=2)
+    recorder = _RecordingRunner(provider._runner)
+    provider._runner = cast(Any, recorder)
 
     decision = await provider.respond(_view(), _session())
 
     assert provider.tool_calls_this_turn == 2
     assert decision.action == "accept"
+    assert {config.max_llm_calls for config in recorder.run_configs} == {4}
 
 
 async def test_an_inconsistent_decision_is_retried_once() -> None:
@@ -922,6 +940,76 @@ async def test_sweep_deletes_only_sessions_past_the_retention_window(tmp_path: P
     assert deleted == 1
     remaining = await service.list_sessions(app_name=CLIENT_APP_NAME)
     assert [session.id for session in remaining.sessions] == ["ran-client-new"]
+
+
+async def test_sweep_keeps_the_sessions_of_active_runs(tmp_path: Path) -> None:
+    """A silent long task is not an abandoned run: its audit session must survive the sweep."""
+    db_path = tmp_path / "client.sqlite3"
+    service = SqliteSessionService(str(db_path))
+    active = f"{decision_session_prefix('run-active')}neg-1"
+    idle = f"{decision_session_prefix('run-idle')}neg-1"
+    for session_id in (active, idle):
+        await service.create_session(app_name=CLIENT_APP_NAME, user_id=CLIENT_USER_ID, session_id=session_id)
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("UPDATE sessions SET update_time = ?", (time.time() - 2 * 24 * 60 * 60,))
+        connection.commit()
+
+    deleted = await sweep_stale_sessions(str(db_path), retention_days=1, active_run_ids={"run-active"})
+
+    assert deleted == 1
+    remaining = await service.list_sessions(app_name=CLIENT_APP_NAME)
+    assert [session.id for session in remaining.sessions] == [active]
+
+
+def test_decision_sessions_build_the_service_once(tmp_path: Path) -> None:
+    """One UI process builds the durable decision store once, not once per run."""
+    sessions = DecisionSessions(str(tmp_path / "client.sqlite3"))
+
+    first = sessions.get()
+    second = sessions.get()
+
+    assert first is second
+    assert first.durable is True
+
+
+async def test_runs_sharing_a_store_keep_isolated_session_history(tmp_path: Path) -> None:
+    """Sharing the service must not merge the model history of two runs."""
+    sessions = DecisionSessions(str(tmp_path / "client.sqlite3"))
+    first = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        run_id="run-a",
+        sessions=sessions,
+    )
+    second = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        run_id="run-b",
+        sessions=sessions,
+    )
+
+    await first.respond(_view(), _session())
+    await second.respond(_view(), _session())
+
+    assert first._runner.session_service is sessions.get().service
+    assert second._runner.session_service is sessions.get().service
+    listed = await sessions.get().service.list_sessions(app_name=CLIENT_APP_NAME)
+    assert {session.id for session in listed.sessions} == {
+        "ran-client-run-a-neg-1",
+        "ran-client-run-b-neg-1",
+    }
+
+
+async def test_a_decision_turn_bounds_the_model_calls_of_one_invocation() -> None:
+    """A no-tool agent has one answer and one correction: three calls is already generous."""
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
+    recorder = _RecordingRunner(provider._runner)
+    provider._runner = cast(Any, recorder)
+
+    await provider.respond(_view(), _session())
+
+    assert recorder.run_configs
+    assert {config.max_llm_calls for config in recorder.run_configs} == {3}
 
 
 async def test_user_request_is_task_local_on_a_shared_provider() -> None:

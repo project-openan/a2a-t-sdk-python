@@ -1476,9 +1476,14 @@ class RunManager:
         if not force and now - self._last_session_sweep < SESSION_SWEEP_INTERVAL_SECONDS:
             return
         self._last_session_sweep = now
+        active_run_ids: set[str] = set()
+        if self._store is not None:
+            # A long task may stay silent past the retention window; age alone is not abandonment.
+            active_run_ids = {record.run_id for record in await self._store.list_running_runs()}
         await sweep_stale_sessions(
             self._config.client_db_path,
             retention_days=self._config.adk_session_retention_days,
+            active_run_ids=active_run_ids,
         )
 
     async def _execute(self, run: RunState) -> None:
