@@ -74,9 +74,13 @@ async def test_sse_and_webhook_share_the_performative_sequence(
 
     sse_states = _status_states(sse_result)
     webhook_states = _status_states(webhook_result)
-    assert _COMPLETED in sse_states
-    # Documented difference: the report artifact closes the webhook phase, so no terminal status
-    # is pushed; the non-blocking reply plus the push report SUBMITTED twice instead.
+    # The mock EMS mirrors the live system: the Task stays WORKING for its multi-day window, so
+    # neither transport observes a terminal status. The report artifact is the client-side end of
+    # the observation window.
+    _working = TaskState.Name(TaskState.TASK_STATE_WORKING)
+    assert _working in sse_states
+    assert _working in webhook_states
+    assert _COMPLETED not in sse_states
     assert _COMPLETED not in webhook_states
     assert webhook_states.count(TaskState.Name(TaskState.TASK_STATE_SUBMITTED)) == 2
     assert _report_artifact_seen(sse_result) is True
