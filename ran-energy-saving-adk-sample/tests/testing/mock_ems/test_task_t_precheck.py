@@ -213,6 +213,15 @@ def test_the_vendor_target_notation_drives_the_conflict_check() -> None:
     assert kind is NegotiationKind.TARGET
 
 
+def test_an_mbit_s_target_is_still_read_by_the_precheck() -> None:
+    """The operator corpus writes Mbit/s; the precheck must not treat that target as absent."""
+    kind = _deterministic_negotiation_kind(
+        {"guaranteedThroughputTarget": "{08:00~12:00,10Mbit/s}, {11:00~18:00,5Mbit/s}"}
+    )
+
+    assert kind is NegotiationKind.TARGET
+
+
 #: The case 29 shape: two site lists name different rates for the same outage window.
 _CROSS_SITE_PROMPT = (
     "## Task Context\n"
