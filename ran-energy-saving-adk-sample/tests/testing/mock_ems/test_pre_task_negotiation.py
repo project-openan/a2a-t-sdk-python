@@ -47,6 +47,7 @@ from protocol.messages import (
 from shared.config import SampleConfig
 from shared.trace import set_global_sink
 from testing.mock_ems.pre_task_negotiation import NegotiationOutcome, PreTaskNegotiationHandler
+from testing.mock_ems.request_trace import begin_request, reset_request_trace
 from testing.mock_ems.server_app import prepare_sdk_env_path
 from testing.mock_ems.task_t_precheck import RanDataTaskTPrecheck
 
@@ -273,6 +274,29 @@ async def test_initial_task_success_hands_the_request_to_the_executor() -> None:
     assert outcome.short_circuit is False
     assert outcome.task_request is context
     assert len(server.task_calls) == 1
+
+
+async def test_task_t_validation_is_recorded_under_its_stage() -> None:
+    """The server-side validation result belongs to the request's Validation subtree."""
+    spans: list[dict[str, object]] = []
+    gate, server = _gate()
+    context = _make_context(_initial_message())
+    set_global_sink(spans.append)
+    trace, token = begin_request(context, run_id="run-validation", detail={"protocol": "a2a-t"})
+    try:
+        await gate.handle(context)
+    finally:
+        set_global_sink(None)
+        reset_request_trace(token)
+
+    assert trace is not None
+    validation = [span for span in spans if span.get("title") == "Task-T validation"]
+    stage = [span for span in spans if span.get("title") == "Validation"]
+    assert len(validation) == 1
+    assert len(stage) == 1
+    assert stage[0]["parentSpanId"] == trace.root_span_id
+    assert validation[0]["parentSpanId"] == stage[0]["spanId"]
+    assert validation[0]["status"] == "ok"
     assert server.task_calls[0][0] == TASK_PROMPT
     assert context.message is not None
     assert context.message.parts[0].text == TASK_PROMPT

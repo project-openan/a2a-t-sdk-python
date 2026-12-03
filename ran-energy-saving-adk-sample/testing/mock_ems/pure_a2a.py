@@ -33,6 +33,7 @@ from testing.mock_ems.pure_target_policy import (
     PureNegotiationState,
     PureTargetPolicy,
 )
+from testing.mock_ems.request_trace import emit_answer_span
 
 #: Text of a pure A2A request that carries no text at all.
 EMPTY_REQUEST_TEXT: Final[str] = "The pure A2A request carries no task description."
@@ -216,6 +217,12 @@ class PureTaskHandler:
             )
 
         answer = _message_text(context.message)
+        emit_answer_span(
+            text=answer,
+            round_number=state.round,
+            max_rounds=state.max_rounds,
+            phase=state.kind,
+        )
         resolution = self._policy.resolve(state, answer, self._language)
         if resolution.kind == "resolved" and resolution.target:
             self._states.pop(task.id, None)
