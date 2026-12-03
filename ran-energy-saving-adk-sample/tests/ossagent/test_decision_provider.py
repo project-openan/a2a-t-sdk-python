@@ -28,6 +28,7 @@ from ossagent.decision.provider import (
     build_manual_answer_prompt,
     sweep_stale_sessions,
 )
+from ossagent.runtime.pure_client_flow import pure_proposal_view
 from shared.models import NegotiationDecision, NegotiationProposeView
 
 from tests.support.adk_fake_model import (
@@ -745,6 +746,7 @@ async def test_adk_provider_persists_a_decision_session(tmp_path: Path) -> None:
         agent_factory=build_decision_model,
         model=build_fake_model(),
         session_db_path=str(db_path),
+        run_id="run-1",
     )
     assert provider.durable_sessions is True
 
@@ -754,7 +756,7 @@ async def test_adk_provider_persists_a_decision_session(tmp_path: Path) -> None:
     # A fresh service over the same file is what a later process (or the sweep) sees.
     reopened = SqliteSessionService(str(db_path))
     listed = await reopened.list_sessions(app_name=CLIENT_APP_NAME)
-    assert [session.id for session in listed.sessions] == ["ran-client-neg-1"]
+    assert [session.id for session in listed.sessions] == ["ran-client-run-1-neg-1"]
 
 
 async def test_adk_provider_reuses_one_persisted_session_across_rounds(tmp_path: Path) -> None:
@@ -764,13 +766,99 @@ async def test_adk_provider_reuses_one_persisted_session_across_rounds(tmp_path:
         agent_factory=build_decision_model,
         model=_scripted_model(payload, payload),
         session_db_path=str(tmp_path / "client.sqlite3"),
+        run_id="run-1",
     )
 
     await provider.respond(_view(), _session(1))
     await provider.respond(_view(), _session(2))
 
     listed = await provider.runner.session_service.list_sessions(app_name=CLIENT_APP_NAME)
-    assert [session.id for session in listed.sessions] == ["ran-client-neg-1"]
+    assert [session.id for session in listed.sessions] == ["ran-client-run-1-neg-1"]
+
+
+async def test_two_runs_with_the_same_negotiation_id_get_distinct_decision_sessions(
+    tmp_path: Path,
+) -> None:
+    """A vendor negotiation id may repeat across runs; each run must keep its own history."""
+    db_path = str(tmp_path / "client.sqlite3")
+    first = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        session_db_path=db_path,
+        run_id="run-a",
+    )
+    second = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        session_db_path=db_path,
+        run_id="run-b",
+    )
+
+    await first.respond(_view(), _session())
+    await second.respond(_view(), _session())
+
+    reopened = SqliteSessionService(db_path)
+    listed = await reopened.list_sessions(app_name=CLIENT_APP_NAME)
+    assert sorted(session.id for session in listed.sessions) == [
+        "ran-client-run-a-neg-1",
+        "ran-client-run-b-neg-1",
+    ]
+
+
+async def test_id_less_pure_questions_of_two_runs_get_distinct_decision_sessions(
+    tmp_path: Path,
+) -> None:
+    """The vendor's standalone question has no ids; the run, not a constant, must key the session."""
+    propose, _ = pure_proposal_view({"kind": "message", "text": "What rate?", "metadata": {}})
+    assert propose.negotiation_id == "pure-question"
+    db_path = str(tmp_path / "client.sqlite3")
+    first = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        session_db_path=db_path,
+        run_id="run-a",
+    )
+    second = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        session_db_path=db_path,
+        run_id="run-b",
+    )
+
+    await first.respond(propose, _session())
+    await second.respond(propose, _session())
+
+    reopened = SqliteSessionService(db_path)
+    listed = await reopened.list_sessions(app_name=CLIENT_APP_NAME)
+    assert sorted(session.id for session in listed.sessions) == [
+        "ran-client-run-a-pure-question",
+        "ran-client-run-b-pure-question",
+    ]
+
+
+async def test_a_provider_without_a_run_id_does_not_share_a_process_constant_session(
+    tmp_path: Path,
+) -> None:
+    """Two providers built without a run id are still two runs and must not share one session."""
+    db_path = str(tmp_path / "client.sqlite3")
+    first = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        session_db_path=db_path,
+    )
+    second = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        session_db_path=db_path,
+    )
+
+    await first.respond(_view(), _session())
+    await second.respond(_view(), _session())
+
+    reopened = SqliteSessionService(db_path)
+    listed = await reopened.list_sessions(app_name=CLIENT_APP_NAME)
+    assert len(listed.sessions) == 2
+    assert len({session.id for session in listed.sessions}) == 2
 
 
 async def test_adk_provider_falls_back_to_memory_when_the_database_cannot_be_opened(
