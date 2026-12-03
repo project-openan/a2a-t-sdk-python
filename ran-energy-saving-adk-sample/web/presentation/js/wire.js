@@ -397,7 +397,7 @@ function capturedHeaders(record) {
   const lines = [`${method} ${path} HTTP/1.1`];
   const headers = isObject(record.headers) ? record.headers : {};
   for (const [name, value] of Object.entries(headers)) {
-    // The NMS client already redacts credentials to "***" when it writes the log.
+    // The EMS client already redacts credentials to "***" when it writes the log.
     lines.push(`${name}: ${value}`);
   }
   return lines;

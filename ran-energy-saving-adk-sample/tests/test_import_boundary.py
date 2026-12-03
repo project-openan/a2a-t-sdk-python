@@ -28,10 +28,10 @@ _PRODUCT_MODULES = (
 )
 
 _REFERENCE_MODULES = (
-    "testing.mock_nms.pre_task_negotiation",
-    "testing.mock_nms.negotiation_policy",
-    "testing.mock_nms.server_app",
-    "testing.mock_nms.server_executor",
+    "testing.mock_ems.pre_task_negotiation",
+    "testing.mock_ems.negotiation_policy",
+    "testing.mock_ems.server_app",
+    "testing.mock_ems.server_executor",
 )
 
 

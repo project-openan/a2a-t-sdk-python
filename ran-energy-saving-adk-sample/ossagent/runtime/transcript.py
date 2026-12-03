@@ -233,7 +233,7 @@ class NegotiationTranscript:
         is_negotiation_message = _text(event.get("kind")) == "message"
         performative = session.performative.value if is_negotiation_message and session is not None else None
         template_uri = metadata_map.get(TEMPLATE_URI_METADATA_KEY)
-        # The vendor NMS puts the negotiation body in the Negotiation-T metadata, but a plain
+        # The vendor EMS puts the negotiation body in the Negotiation-T metadata, but a plain
         # message may carry only its text part. Fall back to the full text so the UI never shows a
         # truncated summary when the structured value is absent.
         negotiation_text = _text(metadata_map.get(NEGOTIATION_T_EXTENSION_URI)) or _text(event.get("text"))
@@ -241,7 +241,7 @@ class NegotiationTranscript:
         if not isinstance(explicit_detail, Mapping):
             explicit_detail = None
         if explicit_detail is None and _text(event.get("kind")) == "artifact":
-            # The NMS stamps every tool artifact with the tool that produced it. A presentation
+            # The EMS stamps every tool artifact with the tool that produced it. A presentation
             # must not guess which artifact is the applied plan from its position: the planner may
             # read several profiles and evaluate several candidates before it applies one.
             tool_name = metadata_map.get("toolName")
@@ -277,7 +277,7 @@ class NegotiationTranscript:
             "negotiation": carries_negotiation_metadata(metadata_map),
             "summary": _event_summary(event, performative, negotiation_text),
             # The full negotiation content (not the truncated summary), so an audience-facing view
-            # can show what the NMS actually asked for without re-reading the raw message.
+            # can show what the EMS actually asked for without re-reading the raw message.
             "content": negotiation_text or None,
             "rationale": None,
             "status": status or "ok",

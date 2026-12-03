@@ -60,7 +60,7 @@ class ServedArea:
 
 
 #: Areas served by the sample RAN, in display order. The first one is the default. The names are
-#: deliberately neutral: a real NMS run replaces them with the region and sites the vendor serves.
+#: deliberately neutral: a real EMS run replaces them with the region and sites the vendor serves.
 SERVED_AREAS: Final[tuple[ServedArea, ...]] = (
     ServedArea(
         area_id="region-a",

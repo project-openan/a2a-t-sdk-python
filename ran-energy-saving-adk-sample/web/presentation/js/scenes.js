@@ -165,7 +165,7 @@ function eventScene(entry, state, frame) {
         return scene("propose", 1800, frame);
       }
       if (taskState === "TASK_STATE_INPUT_REQUIRED" || label.includes("INPUT_REQUIRED")) {
-        // The MIE review is a human gate, but only when this run really has one. A --nms run has
+        // The MIE review is a human gate, but only when this run really has one. A --ems run has
         // no local approval route, so the status stays evidence instead of holding the page.
         return state.approvalGate === true
           ? scene("approval", 0, frame, true)

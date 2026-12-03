@@ -6,7 +6,7 @@ import json
 
 from shared.server_intent import parse_server_intent
 
-#: The create payload the vendor NMS returns after ``Task creation succeeded``.
+#: The create payload the vendor EMS returns after ``Task creation succeeded``.
 _CREATE = {
     "Operation type": "Create",
     "Energy saving region": "A2ATestRegion",

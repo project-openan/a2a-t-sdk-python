@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from shared.config import DISCOVERY_NMS, SampleConfig
+from shared.config import DISCOVERY_EMS, SampleConfig
 from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 
 from ossagent.business.run_spec import ExpectedStep, RunSpec
@@ -35,8 +35,8 @@ _NEUTRAL_REGIONS: Final[dict[str, dict[str, str]]] = {
     SCENARIO_UNKNOWN_AREA: {LANGUAGE_EN: "Region Z", LANGUAGE_ZH: "未知区域"},
 }
 
-#: Default site names the site-level example requests use. They are sites the vendor NMS serves
-#: (the NMS rejects any other site), so an unconfigured real-NMS run still sends a valid request.
+#: Default site names the site-level example requests use. They are sites the vendor EMS serves
+#: (the EMS rejects any other site), so an unconfigured real-EMS run still sends a valid request.
 _DEFAULT_SITES: Final[dict[str, tuple[str, ...]]] = {
     LANGUAGE_EN: ("NRES_XCS_6102937", "LTE_26441_LNR_OCL"),
     LANGUAGE_ZH: ("NRES_XCS_6102937", "LTE_26441_LNR_OCL"),
@@ -53,7 +53,7 @@ def profile_request_text(
 ) -> str:
     """Apply the vendor profile to one example request.
 
-    The page serves the profiled text and the client sends exactly that text, so a real-NMS run
+    The page serves the profiled text and the client sends exactly that text, so a real-EMS run
     never shows the neutral demo names next to a vendor Task-T.
     """
     if not neutral_region:
@@ -120,9 +120,9 @@ class DemoRunCatalog:
     @classmethod
     def from_config(cls, config: SampleConfig) -> DemoRunCatalog:
         """Build the catalog with the vendor profile selected by one configuration."""
-        if config.discovery != DISCOVERY_NMS:
+        if config.discovery != DISCOVERY_EMS:
             return cls()
-        return cls(region=config.nms_region, sites=config.nms_sites)
+        return cls(region=config.ems_region, sites=config.ems_sites)
 
     @property
     def names(self) -> tuple[str, ...]:

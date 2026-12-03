@@ -41,9 +41,9 @@ ModelMode = Literal["live"]
 
 #: Discovery modes.
 DISCOVERY_DIRECT = "direct"
-#: Direct A2A surface of a vendor NMS that publishes no AgentCard.
-DISCOVERY_NMS = "nms"
-SUPPORTED_DISCOVERY_MODES = (DISCOVERY_DIRECT, DISCOVERY_NMS)
+#: Direct A2A surface of a vendor EMS that publishes no AgentCard.
+DISCOVERY_EMS = "ems"
+SUPPORTED_DISCOVERY_MODES = (DISCOVERY_DIRECT, DISCOVERY_EMS)
 
 #: Transport modes.
 TRANSPORT_SSE = "sse"
@@ -61,12 +61,12 @@ PURE_FOLLOWUP_BOTH = "both"
 PURE_FOLLOWUP_TASK = "task"
 PURE_FOLLOWUP_CONTEXT = "context"
 
-#: Hop a standard A2A (``pure``) client takes. ``direct`` calls the local RAN Agent; ``nms``
+#: Hop a standard A2A (``pure``) client takes. ``direct`` calls the local RAN Agent; ``ems``
 #: calls the vendor directly so a plain Create/Modify/answer sequence addresses the vendor's own
 #: Task. The hop is deployment-level and validated at startup.
 PURE_HOP_DIRECT = "direct"
-PURE_HOP_NMS = "nms"
-SUPPORTED_PURE_HOPS = (PURE_HOP_DIRECT, PURE_HOP_NMS)
+PURE_HOP_EMS = "ems"
+SUPPORTED_PURE_HOPS = (PURE_HOP_DIRECT, PURE_HOP_EMS)
 DEFAULT_PURE_HOP = PURE_HOP_DIRECT
 
 #: RPC method of a pure A2A request. ``auto`` follows the peer AgentCard: a peer that advertises
@@ -120,9 +120,9 @@ TRACE_SPAN_LEVEL_ENV_KEY = "A2AT_SAMPLE_TRACE_SPAN_LEVEL"
 SDK_OTLP_ENDPOINT_ENV_KEY = "A2AT_SAMPLE_SDK_OTLP_ENDPOINT"
 SDK_OTLP_PROTOCOL_ENV_KEY = "A2AT_SAMPLE_SDK_OTLP_PROTOCOL"
 SUPPORTED_SDK_OTLP_PROTOCOLS = ("grpc", "http", "http/protobuf")
-#: Directory of the run transcripts, NMS wire logs and the UI/SQLite history.
+#: Directory of the run transcripts, EMS wire logs and the UI/SQLite history.
 RUNS_DIR_ENV_KEY = "A2AT_SAMPLE_RUNS_DIR"
-#: Hop a standard A2A client takes: ``direct`` (local RAN Agent) or ``nms`` (vendor direct).
+#: Hop a standard A2A client takes: ``direct`` (local RAN Agent) or ``ems`` (vendor direct).
 PURE_HOP_ENV_KEY = "A2AT_SAMPLE_PURE_HOP"
 PURE_MESSAGE_MODE_ENV_KEY = "A2AT_SAMPLE_PURE_MESSAGE_MODE"
 HTTP_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_HTTP_TIMEOUT_SECONDS"
@@ -132,14 +132,14 @@ LLM_MAX_ATTEMPTS_ENV_KEY = "A2AT_SAMPLE_LLM_MAX_ATTEMPTS"
 #: explicit decision sends a protocol message.
 MANUAL_DECISION_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_MANUAL_DECISION_TIMEOUT_SECONDS"
 TASK_DB_ENV_KEY = "A2AT_SAMPLE_TASK_DB"
-#: Long-running downstream task tracking: ``auto`` enables it for the real NMS webhook hop.
+#: Long-running downstream task tracking: ``auto`` enables it for the real EMS webhook hop.
 #: Seconds the client keeps the initial synchronous stream before handing the task to the tracker.
 #: UI poll interval while a long-running downstream Task is tracked.
 TASK_POLL_INTERVAL_ENV_KEY = "A2AT_SAMPLE_TASK_POLL_INTERVAL_SECONDS"
-#: Silence after which the NMS transport hands a non-terminal Task to background tracking.
-NMS_POLL_AFTER_ENV_KEY = "A2AT_SAMPLE_NMS_POLL_AFTER_SECONDS"
+#: Silence after which the EMS transport hands a non-terminal Task to background tracking.
+EMS_POLL_AFTER_ENV_KEY = "A2AT_SAMPLE_EMS_POLL_AFTER_SECONDS"
 #: Faster poll interval while the engineer page still watches the run.
-NMS_STATE_POLL_ENV_KEY = "A2AT_SAMPLE_NMS_STATE_POLL_SECONDS"
+EMS_STATE_POLL_ENV_KEY = "A2AT_SAMPLE_EMS_STATE_POLL_SECONDS"
 #: Whether a client run keeps polling a Task the flow left incomplete (off by default).
 LONG_TASK_TRACKING_ENV_KEY = "A2AT_SAMPLE_LONG_TASK_TRACKING"
 CLIENT_DB_ENV_KEY = "A2AT_SAMPLE_CLIENT_DB"
@@ -179,33 +179,33 @@ LANGFUSE_FLUSH_AT_ENV_KEY = "LANGFUSE_FLUSH_AT"
 LANGFUSE_FLUSH_AT_LOWER_BOUND = 1
 LANGFUSE_FLUSH_AT_UPPER_BOUND = 32
 
-#: Vendor NMS integration (``A2AT_SAMPLE_DISCOVERY=nms``).
-#: ``A2AT_SAMPLE_NMS_HOST`` is the single value most deployments set; the two full URLs are
+#: Vendor EMS integration (``A2AT_SAMPLE_DISCOVERY=ems``).
+#: ``A2AT_SAMPLE_EMS_HOST`` is the single value most deployments set; the two full URLs are
 #: derived from it with the standard 910 ports, and the explicit keys below override them.
-NMS_HOST_ENV_KEY = "A2AT_SAMPLE_NMS_HOST"
-NMS_SCHEME_ENV_KEY = "A2AT_SAMPLE_NMS_SCHEME"
-NMS_A2A_PORT_ENV_KEY = "A2AT_SAMPLE_NMS_A2A_PORT"
-NMS_TOKEN_PORT_ENV_KEY = "A2AT_SAMPLE_NMS_TOKEN_PORT"
-NMS_A2A_BASE_ENV_KEY = "A2AT_SAMPLE_NMS_A2A_BASE"
-NMS_TOKEN_URL_ENV_KEY = "A2AT_SAMPLE_NMS_TOKEN_URL"
-NMS_TOKEN_USER_ENV_KEY = "A2AT_SAMPLE_NMS_TOKEN_USER"
-NMS_TOKEN_VALUE_ENV_KEY = "A2AT_SAMPLE_NMS_TOKEN_VALUE"
-NMS_VERIFY_TLS_ENV_KEY = "A2AT_SAMPLE_NMS_VERIFY_TLS"
-NMS_IDLE_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_NMS_IDLE_TIMEOUT_SECONDS"
-NMS_READ_AFTER_SEND_ENV_KEY = "A2AT_SAMPLE_NMS_READ_AFTER_SEND"
-#: Whether a real-NMS propose without ``templateUri`` is typed from its body heading. The vendor
+EMS_HOST_ENV_KEY = "A2AT_SAMPLE_EMS_HOST"
+EMS_SCHEME_ENV_KEY = "A2AT_SAMPLE_EMS_SCHEME"
+EMS_A2A_PORT_ENV_KEY = "A2AT_SAMPLE_EMS_A2A_PORT"
+EMS_TOKEN_PORT_ENV_KEY = "A2AT_SAMPLE_EMS_TOKEN_PORT"
+EMS_A2A_BASE_ENV_KEY = "A2AT_SAMPLE_EMS_A2A_BASE"
+EMS_TOKEN_URL_ENV_KEY = "A2AT_SAMPLE_EMS_TOKEN_URL"
+EMS_TOKEN_USER_ENV_KEY = "A2AT_SAMPLE_EMS_TOKEN_USER"
+EMS_TOKEN_VALUE_ENV_KEY = "A2AT_SAMPLE_EMS_TOKEN_VALUE"
+EMS_VERIFY_TLS_ENV_KEY = "A2AT_SAMPLE_EMS_VERIFY_TLS"
+EMS_IDLE_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_EMS_IDLE_TIMEOUT_SECONDS"
+EMS_READ_AFTER_SEND_ENV_KEY = "A2AT_SAMPLE_EMS_READ_AFTER_SEND"
+#: Whether a real-EMS propose without ``templateUri`` is typed from its body heading. The vendor
 #: omits the field on the proposal that continues a negotiation; without this the run fails hard.
-NMS_INFER_NEGOTIATION_KIND_ENV_KEY = "A2AT_SAMPLE_NMS_INFER_NEGOTIATION_KIND"
-NMS_REQUEST_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_NMS_REQUEST_TIMEOUT_SECONDS"
+EMS_INFER_NEGOTIATION_KIND_ENV_KEY = "A2AT_SAMPLE_EMS_INFER_NEGOTIATION_KIND"
+EMS_REQUEST_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_EMS_REQUEST_TIMEOUT_SECONDS"
 #: Budget of one ``message:send`` (Create / Modify / negotiation answer). The vendor's Create can
 #: take 200+ seconds; GET/poll/cancel keep the shorter request timeout.
-NMS_SEND_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_NMS_SEND_TIMEOUT_SECONDS"
-#: Region the vendor NMS serves. When set, ``--nms`` overrides the scenario region with it.
-NMS_REGION_ENV_KEY = "A2AT_SAMPLE_NMS_REGION"
-#: Comma-separated site names the vendor NMS serves. ``--nms`` overrides the scenario site list.
-NMS_SITES_ENV_KEY = "A2AT_SAMPLE_NMS_SITES"
-#: Whether the raw NMS exchange is written to ``runs/<runId>/wire.jsonl``.
-NMS_WIRE_LOG_ENV_KEY = "A2AT_SAMPLE_NMS_WIRE_LOG"
+EMS_SEND_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_EMS_SEND_TIMEOUT_SECONDS"
+#: Region the vendor EMS serves. When set, ``--ems`` overrides the scenario region with it.
+EMS_REGION_ENV_KEY = "A2AT_SAMPLE_EMS_REGION"
+#: Comma-separated site names the vendor EMS serves. ``--ems`` overrides the scenario site list.
+EMS_SITES_ENV_KEY = "A2AT_SAMPLE_EMS_SITES"
+#: Whether the raw EMS exchange is written to ``runs/<runId>/wire.jsonl``.
+EMS_WIRE_LOG_ENV_KEY = "A2AT_SAMPLE_EMS_WIRE_LOG"
 PLANNER_MODEL_ENV_KEY = "A2AT_SAMPLE_PLANNER_MODEL"
 PLANNER_API_BASE_ENV_KEY = "A2AT_SAMPLE_PLANNER_API_BASE"
 PLANNER_API_KEY_ENV_KEY = "A2AT_SAMPLE_PLANNER_API_KEY"
@@ -231,22 +231,22 @@ DEFAULT_HTTP_TIMEOUT_SECONDS = 300.0
 DEFAULT_WEBHOOK_IDLE_TIMEOUT = int(DEFAULT_HTTP_TIMEOUT_SECONDS)
 
 #: Long-running task tracking of a downstream hop.
-#: Settle window of a NON-STREAMING NMS call (``message:send``): after it the client stops waiting
+#: Settle window of a NON-STREAMING EMS call (``message:send``): after it the client stops waiting
 #: and hands the subscription to background tracking. A streaming caller (``message:stream``) has no
 #: deadline: the Task stays in the foreground until the vendor asks a question, reaches a terminal
 #: state, or the caller disconnects. This value is not a task lifetime.
 #: How often the Web UI polls the remote Task while a days-long run is still executing with no
 #: page watching. Two minutes is enough to reattach safely: the run is kept alive by its own
-#: tracker (or by NMS pushes), and every poll is charged to the same quota bucket as the sends.
+#: tracker (or by EMS pushes), and every poll is charged to the same quota bucket as the sends.
 DEFAULT_TASK_POLL_INTERVAL_SECONDS = 120.0
 #: Seconds after the reply before the transport hands a non-terminal Task to background tracking.
-#: The vendor NMS often sends its first status push ~20 s after the reply; a shorter window ended
+#: The vendor EMS often sends its first status push ~20 s after the reply; a shorter window ended
 #: the webhook phase (and released its subscription) before that push arrived.
-DEFAULT_NMS_POLL_AFTER_SECONDS = 120.0
-#: Faster poll interval while the engineer page is still subscribed to the run. The vendor NMS
+DEFAULT_EMS_POLL_AFTER_SECONDS = 120.0
+#: Faster poll interval while the engineer page is still subscribed to the run. The vendor EMS
 #: counts a poll against the same ``api quotaControl`` bucket as ``message:send``; a 5 s cadence
 #: per tracked run (plus the Modify picker) exhausted it and produced HTTP 429 on the send.
-DEFAULT_NMS_STATE_POLL_SECONDS = 15.0
+DEFAULT_EMS_STATE_POLL_SECONDS = 15.0
 
 #: Live LLM budget of one call (SDK structured calls and ADK LiteLlm turns). A local live smoke
 #: observed a 58s validation and a >90s accept validation; the yellow zone then saw one
@@ -270,31 +270,31 @@ DEFAULT_CLIENT_MEMORY_TURNS = 6
 #: Days the client keeps a decision-agent session as an audit record before the sweep removes it.
 DEFAULT_ADK_SESSION_RETENTION_DAYS = 7
 
-#: Vendor NMS defaults. The A2A stream sends heartbeat comments every 15 s; the client treats a
+#: Vendor EMS defaults. The A2A stream sends heartbeat comments every 15 s; the client treats a
 #: two-minute window without a ``data:`` frame as idle and switches to task polling. The vendor
-#: NMS can take over a minute to send its first push, and a shorter window turned that ordinary
+#: EMS can take over a minute to send its first push, and a shorter window turned that ordinary
 #: wait into an early downgrade to polling. The window is wider than one heartbeat because
 #: heartbeats do not count as progress.
-DEFAULT_NMS_IDLE_TIMEOUT_SECONDS = 120.0
-DEFAULT_NMS_REQUEST_TIMEOUT_SECONDS = 120.0
+DEFAULT_EMS_IDLE_TIMEOUT_SECONDS = 120.0
+DEFAULT_EMS_REQUEST_TIMEOUT_SECONDS = 120.0
 #: A vendor Create has been observed at 200+ seconds; the send budget is separate from polling.
-DEFAULT_NMS_SEND_TIMEOUT_SECONDS = 300.0
-#: Polling faster than this spends the NMS quota bucket on observations instead of requests.
+DEFAULT_EMS_SEND_TIMEOUT_SECONDS = 300.0
+#: Polling faster than this spends the EMS quota bucket on observations instead of requests.
 #: The vendor's request handling is slow (Create has been observed at 200+ seconds); a 30 s poll
-#: cadence avoids piling requests onto a busy NMS while a long task runs.
-DEFAULT_NMS_POLL_INTERVAL_SECONDS = 30.0
+#: cadence avoids piling requests onto a busy EMS while a long task runs.
+DEFAULT_EMS_POLL_INTERVAL_SECONDS = 30.0
 
-#: The region of the 910 test environment is intentionally not a default. A real-NMS run must
+#: The region of the 910 test environment is intentionally not a default. A real-EMS run must
 #: configure it explicitly. The example requests
 #: do name sites the vendor serves (``NRES_XCS_6102937``, ``NES_27A_321071``,
-#: ``LTE_26441_LNR_OCL``, ``LNR_KPI_7745``), because the NMS rejects any other site.
+#: ``LTE_26441_LNR_OCL``, ``LNR_KPI_7745``), because the EMS rejects any other site.
 
-#: Standard vendor NMS surface, used to derive both URLs from ``A2AT_SAMPLE_NMS_HOST``.
-DEFAULT_NMS_SCHEME = "https"
-DEFAULT_NMS_A2A_PORT = 31127
-DEFAULT_NMS_TOKEN_PORT = 27417
-DEFAULT_NMS_A2A_PATH = "/a2a/json"
-DEFAULT_NMS_TOKEN_PATH = "/rest/plat/smapp/v1/sessions"
+#: Standard vendor EMS surface, used to derive both URLs from ``A2AT_SAMPLE_EMS_HOST``.
+DEFAULT_EMS_SCHEME = "https"
+DEFAULT_EMS_A2A_PORT = 31127
+DEFAULT_EMS_TOKEN_PORT = 27417
+DEFAULT_EMS_A2A_PATH = "/a2a/json"
+DEFAULT_EMS_TOKEN_PATH = "/rest/plat/smapp/v1/sessions"
 
 #: LangGraph planner defaults (the server's post-accept execution agent).
 DEFAULT_PLANNER_MAX_STEPS = 12
@@ -343,14 +343,14 @@ def _resolved_dir(values: dict[str, str | None], key: str, default: Path) -> str
 def _pure_hop(values: dict[str, str | None], discovery: str) -> str:
     """Resolve the hop of a standard A2A request, rejecting an unsupported value.
 
-    A vendor-NMS deployment defaults to the direct hop: the OSS Agent is the only client layer,
-    so the NMS Task is the only Task. A local deployment defaults to the direct RAN Agent hop.
+    A vendor-EMS deployment defaults to the direct hop: the OSS Agent is the only client layer,
+    so the EMS Task is the only Task. A local deployment defaults to the direct RAN Agent hop.
     """
     explicit = _env_value(values, PURE_HOP_ENV_KEY, "").strip().lower()
     if explicit:
         value = explicit
-    elif discovery == DISCOVERY_NMS:
-        value = PURE_HOP_NMS
+    elif discovery == DISCOVERY_EMS:
+        value = PURE_HOP_EMS
     else:
         value = PURE_HOP_DIRECT
     if value not in SUPPORTED_PURE_HOPS:
@@ -517,9 +517,9 @@ def _env_optional_bool(values: dict[str, str | None], key: str) -> bool | None:
     return _env_bool(values, key, True)
 
 
-def _nms_sites(values: dict[str, str | None], default: tuple[str, ...]) -> tuple[str, ...]:
-    """Resolve the comma-separated site names the vendor NMS serves."""
-    raw_value = _env_value(values, NMS_SITES_ENV_KEY, ",".join(default))
+def _ems_sites(values: dict[str, str | None], default: tuple[str, ...]) -> tuple[str, ...]:
+    """Resolve the comma-separated site names the vendor EMS serves."""
+    raw_value = _env_value(values, EMS_SITES_ENV_KEY, ",".join(default))
     return tuple(item.strip() for item in raw_value.split(",") if item.strip())
 
 
@@ -551,12 +551,12 @@ class SampleConfig:
         language: Process-level language (``en-US`` / ``zh-CN``).
         host: Sample bind host.
         port: Sample bind port.
-        webhook_host: Webhook receiver bind host; use a reachable LAN address for a real NMS.
+        webhook_host: Webhook receiver bind host; use a reachable LAN address for a real EMS.
         webhook_port: Webhook receiver bind port (``0`` selects an ephemeral port).
         webhook_token: Push token checked by the webhook receiver.
         webhook_idle_timeout: Webhook idle backstop timeout in seconds.
         webhook_public_url: callback URL registered with the server instead of the bind address
-            (the real NMS requires https and reaches the client through a gateway address).
+            (the real EMS requires https and reaches the client through a gateway address).
         webhook_tls_cert: PEM certificate of the receiver's TLS listener; empty serves plain http.
         webhook_tls_key: private key matching ``webhook_tls_cert``.
         webhook_auth_credentials: ``user:password`` the pushed requests must carry as Basic auth;
@@ -571,22 +571,22 @@ class SampleConfig:
             through the ``set_model_response`` tool, which Qwen-compatible endpoints require. ADK
             only consults this capability when the agent declares tools, so it has no effect while
             the sample's agents are tool-free.
-        discovery: Discovery mode (``direct`` / ``nms``).
+        discovery: Discovery mode (``direct`` / ``ems``).
         transport: Event transport (``sse`` / ``webhook``).
         intent_mode: Intent handling (``processed`` / ``raw``).
         trace_span_level: Langfuse export detail (``full`` / ``phase`` / ``minimal``); the Web UI
             timeline is unaffected.
         http_timeout_seconds: Client HTTP budget of one A2A request, in seconds.
-            for the real NMS webhook hop when the Task database is configured.
+            for the real EMS webhook hop when the Task database is configured.
             the task, before the client hands it to background tracking. A streaming caller ignores
             it.
         long_task_tracking: Whether a client run keeps polling a Task the flow left incomplete
             (``A2AT_SAMPLE_LONG_TASK_TRACKING``). Off by default: the run then ends as
             ``incomplete`` at the flow boundary instead of polling the remote agent.
         task_poll_interval_seconds: How often the UI polls a remote Task that is still executing.
-        nms_poll_after_silence: Seconds without an NMS status event before the transport hands a
+        ems_poll_after_silence: Seconds without an EMS status event before the transport hands a
             non-terminal Task to background tracking instead of waiting for its stream.
-        nms_state_poll_interval: Faster poll interval while an engineer page is subscribed to the
+        ems_state_poll_interval: Faster poll interval while an engineer page is subscribed to the
             run; the detached tracker uses ``task_poll_interval_seconds``.
         defer_to_tracker: Whether a process-owned run manager keeps the Task in the background.
             Set by ``RunManager``; the CLI leaves it off so its flow still waits for the terminal
@@ -603,8 +603,8 @@ class SampleConfig:
             the sweep removes it.
         client_min_throughput_mbps: Lowest guaranteed throughput the client accepts without a
             human; ``None`` means no floor.
-        runs_dir: directory of run transcripts, NMS wire logs and the UI history.
-        pure_hop: hop of a standard A2A request (``direct`` local RAN Agent / ``nms`` vendor direct).
+        runs_dir: directory of run transcripts, EMS wire logs and the UI history.
+        pure_hop: hop of a standard A2A request (``direct`` local RAN Agent / ``ems`` vendor direct).
         auth_token: bearer token required by the Web UI API; empty keeps it open
             (loopback-only deployments).
         server_auth_token: bearer token the client presents to the A2A server and the server
@@ -616,29 +616,29 @@ class SampleConfig:
         trace_dir: CLI fallback: write ``<dir>/<runId>/server-trace.jsonl`` instead of HTTP.
         task_retention_days: recovery window of a ``running`` run whose owning process died; an
             older snapshot is marked interrupted instead of being resumed.
-        nms_a2a_base: full A2A surface URL of a vendor NMS (``.../a2a/json``); required by the
-            ``nms`` discovery mode and used as the static AgentCard interface.
-        nms_token_url: session/token endpoint of the vendor NMS.
-        nms_token_user: northbound user name presented to the token endpoint.
-        nms_token_value: password presented to the token endpoint; never logged or traced.
-        nms_verify_tls: whether the NMS calls verify TLS certificates; ``False`` by default because
+        ems_a2a_base: full A2A surface URL of a vendor EMS (``.../a2a/json``); required by the
+            ``ems`` discovery mode and used as the static AgentCard interface.
+        ems_token_url: session/token endpoint of the vendor EMS.
+        ems_token_user: northbound user name presented to the token endpoint.
+        ems_token_value: password presented to the token endpoint; never logged or traced.
+        ems_verify_tls: whether the EMS calls verify TLS certificates; ``False`` by default because
             the test environment uses a self-signed certificate.
-        nms_idle_timeout: seconds without a ``data:`` frame before the client leaves the SSE stream
+        ems_idle_timeout: seconds without a ``data:`` frame before the client leaves the SSE stream
             and polls the task instead. Heartbeats do not reset this window.
-        nms_read_after_send: whether a negotiation response keeps reading its stream for the next
+        ems_read_after_send: whether a negotiation response keeps reading its stream for the next
             proposal (the vendor opens a new negotiation id on the same context id).
-        nms_infer_negotiation_kind: whether a real-NMS propose without ``templateUri`` is typed
+        ems_infer_negotiation_kind: whether a real-EMS propose without ``templateUri`` is typed
             from the opening heading of its body (the vendor omits the field on a continuation
             proposal). A body without a known heading still fails.
-        nms_request_timeout: per-request budget of one NMS GET/poll/cancel/token call.
-        nms_send_timeout: budget of one ``message:send`` (Create / Modify / answer); the vendor's
+        ems_request_timeout: per-request budget of one EMS GET/poll/cancel/token call.
+        ems_send_timeout: budget of one ``message:send`` (Create / Modify / answer); the vendor's
             Create has been observed at 200+ seconds.
-        nms_poll_interval: seconds between task polls while waiting for a terminal state.
-        nms_region: region the vendor NMS serves; when set, ``--nms`` overrides the scenario
+        ems_poll_interval: seconds between task polls while waiting for a terminal state.
+        ems_region: region the vendor EMS serves; when set, ``--ems`` overrides the scenario
             region with it.
-        nms_sites: site names the vendor NMS serves; when set, ``--nms`` replaces the scenario site
+        ems_sites: site names the vendor EMS serves; when set, ``--ems`` replaces the scenario site
             list with it.
-        nms_wire_log: whether the raw NMS exchange is written to ``wire.jsonl``.
+        ems_wire_log: whether the raw EMS exchange is written to ``wire.jsonl``.
         planner_model: LangChain model id of the server's LangGraph planner.
         planner_api_base: OpenAI-compatible endpoint of the planner.
         planner_api_key: API key of the planner endpoint.
@@ -685,8 +685,8 @@ class SampleConfig:
     http_timeout_seconds: float = DEFAULT_HTTP_TIMEOUT_SECONDS
     long_task_tracking: bool = False
     task_poll_interval_seconds: float = DEFAULT_TASK_POLL_INTERVAL_SECONDS
-    nms_poll_after_silence: float = DEFAULT_NMS_POLL_AFTER_SECONDS
-    nms_state_poll_interval: float = DEFAULT_NMS_STATE_POLL_SECONDS
+    ems_poll_after_silence: float = DEFAULT_EMS_POLL_AFTER_SECONDS
+    ems_state_poll_interval: float = DEFAULT_EMS_STATE_POLL_SECONDS
     defer_to_tracker: bool = False
     llm_timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS
     llm_max_attempts: int = DEFAULT_LLM_MAX_ATTEMPTS
@@ -706,20 +706,20 @@ class SampleConfig:
     trace_token: str = ""
     trace_dir: str = ""
     task_retention_days: int = DEFAULT_TASK_RETENTION_DAYS
-    nms_a2a_base: str = ""
-    nms_token_url: str = ""
-    nms_token_user: str = ""
-    nms_token_value: str = ""
-    nms_verify_tls: bool = False
-    nms_idle_timeout: float = DEFAULT_NMS_IDLE_TIMEOUT_SECONDS
-    nms_read_after_send: bool = True
-    nms_infer_negotiation_kind: bool = True
-    nms_request_timeout: float = DEFAULT_NMS_REQUEST_TIMEOUT_SECONDS
-    nms_send_timeout: float = DEFAULT_NMS_SEND_TIMEOUT_SECONDS
-    nms_poll_interval: float = DEFAULT_NMS_POLL_INTERVAL_SECONDS
-    nms_region: str = ""
-    nms_sites: tuple[str, ...] = ()
-    nms_wire_log: bool = True
+    ems_a2a_base: str = ""
+    ems_token_url: str = ""
+    ems_token_user: str = ""
+    ems_token_value: str = ""
+    ems_verify_tls: bool = False
+    ems_idle_timeout: float = DEFAULT_EMS_IDLE_TIMEOUT_SECONDS
+    ems_read_after_send: bool = True
+    ems_infer_negotiation_kind: bool = True
+    ems_request_timeout: float = DEFAULT_EMS_REQUEST_TIMEOUT_SECONDS
+    ems_send_timeout: float = DEFAULT_EMS_SEND_TIMEOUT_SECONDS
+    ems_poll_interval: float = DEFAULT_EMS_POLL_INTERVAL_SECONDS
+    ems_region: str = ""
+    ems_sites: tuple[str, ...] = ()
+    ems_wire_log: bool = True
     planner_model: str = ""
     planner_api_base: str = ""
     planner_api_key: str = ""
@@ -776,15 +776,15 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         raise ValueError(f"Unsupported {DISCOVERY_ENV_KEY}: {discovery}; expected one of {SUPPORTED_DISCOVERY_MODES}")
 
     pure_hop = _pure_hop(values, discovery)
-    if pure_hop == PURE_HOP_NMS and discovery != DISCOVERY_NMS:
+    if pure_hop == PURE_HOP_EMS and discovery != DISCOVERY_EMS:
         raise ValueError(
-            f"{PURE_HOP_ENV_KEY}=nms requires {DISCOVERY_ENV_KEY}=nms; a direct standard A2A "
-            "client cannot use the nms hop"
+            f"{PURE_HOP_ENV_KEY}=ems requires {DISCOVERY_ENV_KEY}=ems; a direct standard A2A "
+            "client cannot use the ems hop"
         )
-    if pure_hop == PURE_HOP_DIRECT and discovery == DISCOVERY_NMS:
+    if pure_hop == PURE_HOP_DIRECT and discovery == DISCOVERY_EMS:
         raise ValueError(
             f"{PURE_HOP_ENV_KEY}=direct is the local RAN Agent hop and cannot be combined with "
-            f"{DISCOVERY_ENV_KEY}=nms; omit the key to call the vendor directly"
+            f"{DISCOVERY_ENV_KEY}=ems; omit the key to call the vendor directly"
         )
     transport = _env_value(values, TRANSPORT_ENV_KEY, TRANSPORT_SSE)
     if transport not in SUPPORTED_TRANSPORTS:
@@ -830,39 +830,39 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         )
     sdk_otlp_endpoint = _env_value(values, SDK_OTLP_ENDPOINT_ENV_KEY, "").strip().rstrip("/")
 
-    nms_host = _env_value(values, NMS_HOST_ENV_KEY, "").strip()
-    nms_scheme = _env_value(values, NMS_SCHEME_ENV_KEY, DEFAULT_NMS_SCHEME).strip().lower()
-    if nms_scheme not in ("http", "https"):
-        raise ValueError(f"Unsupported {NMS_SCHEME_ENV_KEY}: {nms_scheme}; expected http or https")
-    nms_a2a_port = _env_int(values, NMS_A2A_PORT_ENV_KEY, DEFAULT_NMS_A2A_PORT)
-    nms_token_port = _env_int(values, NMS_TOKEN_PORT_ENV_KEY, DEFAULT_NMS_TOKEN_PORT)
+    ems_host = _env_value(values, EMS_HOST_ENV_KEY, "").strip()
+    ems_scheme = _env_value(values, EMS_SCHEME_ENV_KEY, DEFAULT_EMS_SCHEME).strip().lower()
+    if ems_scheme not in ("http", "https"):
+        raise ValueError(f"Unsupported {EMS_SCHEME_ENV_KEY}: {ems_scheme}; expected http or https")
+    ems_a2a_port = _env_int(values, EMS_A2A_PORT_ENV_KEY, DEFAULT_EMS_A2A_PORT)
+    ems_token_port = _env_int(values, EMS_TOKEN_PORT_ENV_KEY, DEFAULT_EMS_TOKEN_PORT)
     for key, port in (
-        (NMS_A2A_PORT_ENV_KEY, nms_a2a_port),
-        (NMS_TOKEN_PORT_ENV_KEY, nms_token_port),
+        (EMS_A2A_PORT_ENV_KEY, ems_a2a_port),
+        (EMS_TOKEN_PORT_ENV_KEY, ems_token_port),
     ):
         if not 1 <= port <= 65535:
             raise ValueError(f"Invalid {key}: {port}; expected a port in 1..65535")
-    nms_a2a_base = _env_value(values, NMS_A2A_BASE_ENV_KEY, "")
-    nms_token_url = _env_value(values, NMS_TOKEN_URL_ENV_KEY, "")
-    if nms_host and not nms_a2a_base:
-        nms_a2a_base = f"{nms_scheme}://{nms_host}:{nms_a2a_port}{DEFAULT_NMS_A2A_PATH}"
-    if nms_host and not nms_token_url:
-        nms_token_url = f"{nms_scheme}://{nms_host}:{nms_token_port}{DEFAULT_NMS_TOKEN_PATH}"
-    nms_token_user = _env_value(values, NMS_TOKEN_USER_ENV_KEY, "")
-    nms_token_value = _env_value(values, NMS_TOKEN_VALUE_ENV_KEY, "")
-    if discovery == DISCOVERY_NMS:
+    ems_a2a_base = _env_value(values, EMS_A2A_BASE_ENV_KEY, "")
+    ems_token_url = _env_value(values, EMS_TOKEN_URL_ENV_KEY, "")
+    if ems_host and not ems_a2a_base:
+        ems_a2a_base = f"{ems_scheme}://{ems_host}:{ems_a2a_port}{DEFAULT_EMS_A2A_PATH}"
+    if ems_host and not ems_token_url:
+        ems_token_url = f"{ems_scheme}://{ems_host}:{ems_token_port}{DEFAULT_EMS_TOKEN_PATH}"
+    ems_token_user = _env_value(values, EMS_TOKEN_USER_ENV_KEY, "")
+    ems_token_value = _env_value(values, EMS_TOKEN_VALUE_ENV_KEY, "")
+    if discovery == DISCOVERY_EMS:
         missing = [
             key
             for key, value in (
-                (f"{NMS_HOST_ENV_KEY} (or {NMS_A2A_BASE_ENV_KEY})", nms_a2a_base),
-                (f"{NMS_HOST_ENV_KEY} (or {NMS_TOKEN_URL_ENV_KEY})", nms_token_url),
-                (NMS_TOKEN_USER_ENV_KEY, nms_token_user),
-                (NMS_TOKEN_VALUE_ENV_KEY, nms_token_value),
+                (f"{EMS_HOST_ENV_KEY} (or {EMS_A2A_BASE_ENV_KEY})", ems_a2a_base),
+                (f"{EMS_HOST_ENV_KEY} (or {EMS_TOKEN_URL_ENV_KEY})", ems_token_url),
+                (EMS_TOKEN_USER_ENV_KEY, ems_token_user),
+                (EMS_TOKEN_VALUE_ENV_KEY, ems_token_value),
             )
             if not value
         ]
         if missing:
-            raise ValueError(f"NMS discovery requires {', '.join(missing)}; set them in the .env used by the run")
+            raise ValueError(f"EMS discovery requires {', '.join(missing)}; set them in the .env used by the run")
 
     adk_model_name = _env_value(values, ADK_MODEL_NAME_ENV_KEY, DEFAULT_ADK_MODEL_NAME)
     adk_model_api_base = _env_value(values, ADK_MODEL_API_BASE_ENV_KEY, DEFAULT_ADK_MODEL_API_BASE)
@@ -915,11 +915,11 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         task_poll_interval_seconds=_positive_seconds(
             values, TASK_POLL_INTERVAL_ENV_KEY, DEFAULT_TASK_POLL_INTERVAL_SECONDS
         ),
-        nms_poll_after_silence=_positive_seconds(
-            values, NMS_POLL_AFTER_ENV_KEY, DEFAULT_NMS_POLL_AFTER_SECONDS
+        ems_poll_after_silence=_positive_seconds(
+            values, EMS_POLL_AFTER_ENV_KEY, DEFAULT_EMS_POLL_AFTER_SECONDS
         ),
-        nms_state_poll_interval=_positive_seconds(
-            values, NMS_STATE_POLL_ENV_KEY, DEFAULT_NMS_STATE_POLL_SECONDS
+        ems_state_poll_interval=_positive_seconds(
+            values, EMS_STATE_POLL_ENV_KEY, DEFAULT_EMS_STATE_POLL_SECONDS
         ),
         llm_timeout_seconds=_positive_seconds(values, LLM_TIMEOUT_ENV_KEY, DEFAULT_LLM_TIMEOUT_SECONDS),
         llm_max_attempts=_llm_max_attempts(values),
@@ -943,19 +943,19 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         task_retention_days=_positive_int(
             values, TASK_RETENTION_DAYS_ENV_KEY, DEFAULT_TASK_RETENTION_DAYS
         ),
-        nms_a2a_base=nms_a2a_base.rstrip("/"),
-        nms_token_url=nms_token_url,
-        nms_token_user=nms_token_user,
-        nms_token_value=nms_token_value,
-        nms_verify_tls=_env_bool(values, NMS_VERIFY_TLS_ENV_KEY, False),
-        nms_idle_timeout=_positive_seconds(values, NMS_IDLE_TIMEOUT_ENV_KEY, DEFAULT_NMS_IDLE_TIMEOUT_SECONDS),
-        nms_read_after_send=_env_bool(values, NMS_READ_AFTER_SEND_ENV_KEY, True),
-        nms_infer_negotiation_kind=_env_bool(values, NMS_INFER_NEGOTIATION_KIND_ENV_KEY, True),
-        nms_request_timeout=_positive_seconds(values, NMS_REQUEST_TIMEOUT_ENV_KEY, DEFAULT_NMS_REQUEST_TIMEOUT_SECONDS),
-        nms_send_timeout=_positive_seconds(values, NMS_SEND_TIMEOUT_ENV_KEY, DEFAULT_NMS_SEND_TIMEOUT_SECONDS),
-        nms_region=_env_value(values, NMS_REGION_ENV_KEY, "").strip(),
-        nms_sites=_nms_sites(values, ()),
-        nms_wire_log=_env_bool(values, NMS_WIRE_LOG_ENV_KEY, True),
+        ems_a2a_base=ems_a2a_base.rstrip("/"),
+        ems_token_url=ems_token_url,
+        ems_token_user=ems_token_user,
+        ems_token_value=ems_token_value,
+        ems_verify_tls=_env_bool(values, EMS_VERIFY_TLS_ENV_KEY, False),
+        ems_idle_timeout=_positive_seconds(values, EMS_IDLE_TIMEOUT_ENV_KEY, DEFAULT_EMS_IDLE_TIMEOUT_SECONDS),
+        ems_read_after_send=_env_bool(values, EMS_READ_AFTER_SEND_ENV_KEY, True),
+        ems_infer_negotiation_kind=_env_bool(values, EMS_INFER_NEGOTIATION_KIND_ENV_KEY, True),
+        ems_request_timeout=_positive_seconds(values, EMS_REQUEST_TIMEOUT_ENV_KEY, DEFAULT_EMS_REQUEST_TIMEOUT_SECONDS),
+        ems_send_timeout=_positive_seconds(values, EMS_SEND_TIMEOUT_ENV_KEY, DEFAULT_EMS_SEND_TIMEOUT_SECONDS),
+        ems_region=_env_value(values, EMS_REGION_ENV_KEY, "").strip(),
+        ems_sites=_ems_sites(values, ()),
+        ems_wire_log=_env_bool(values, EMS_WIRE_LOG_ENV_KEY, True),
         planner_model=_env_value(values, PLANNER_MODEL_ENV_KEY, planner_model_default),
         planner_api_base=_env_value(values, PLANNER_API_BASE_ENV_KEY, adk_model_api_base),
         planner_api_key=_env_value(values, PLANNER_API_KEY_ENV_KEY, adk_model_api_key),

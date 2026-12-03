@@ -1,6 +1,6 @@
 """Captured A2A HTTP exchanges of one client run.
 
-The On-the-wire inspector must show what actually left the process. The vendor NMS client already
+The On-the-wire inspector must show what actually left the process. The vendor EMS client already
 writes its raw exchange to ``runs/<runId>/wire.jsonl``; this module adds the same record shape to
 the a2a-sdk HTTP transport. Local A2A-T and pure A2A runs then show the real ``SendMessageRequest``
 body (``{"message": {...}}``) instead of an envelope rebuilt from a normalized event.

@@ -294,7 +294,7 @@ def test_pure_accuracy_uses_the_answer_and_rounds() -> None:
 
 
 def test_pure_rounds_fall_back_to_the_event_stream_on_a_direct_hop() -> None:
-    """A vendor NMS sends no sample metadata, so the rounds must come from the wire events."""
+    """A vendor EMS sends no sample metadata, so the rounds must come from the wire events."""
     result = ClientFlowResult(
         final_state=FINAL_STATE_TASK_COMPLETED,
         events=[

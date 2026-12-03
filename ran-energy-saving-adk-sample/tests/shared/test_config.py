@@ -25,6 +25,25 @@ from shared.config import (
     DEFAULT_MANUAL_DECISION_TIMEOUT_SECONDS,
     DEFAULT_PLANNER_MAX_STEPS,
     DEFAULT_WEBHOOK_IDLE_TIMEOUT,
+    EMS_A2A_BASE_ENV_KEY,
+    EMS_A2A_PORT_ENV_KEY,
+    EMS_HOST_ENV_KEY,
+    EMS_IDLE_TIMEOUT_ENV_KEY,
+    EMS_INFER_NEGOTIATION_KIND_ENV_KEY,
+    EMS_POLL_AFTER_ENV_KEY,
+    EMS_READ_AFTER_SEND_ENV_KEY,
+    EMS_REGION_ENV_KEY,
+    EMS_REQUEST_TIMEOUT_ENV_KEY,
+    EMS_SCHEME_ENV_KEY,
+    EMS_SEND_TIMEOUT_ENV_KEY,
+    EMS_SITES_ENV_KEY,
+    EMS_STATE_POLL_ENV_KEY,
+    EMS_TOKEN_PORT_ENV_KEY,
+    EMS_TOKEN_URL_ENV_KEY,
+    EMS_TOKEN_USER_ENV_KEY,
+    EMS_TOKEN_VALUE_ENV_KEY,
+    EMS_VERIFY_TLS_ENV_KEY,
+    EMS_WIRE_LOG_ENV_KEY,
     HTTP_TIMEOUT_ENV_KEY,
     INTENT_MODE_ENV_KEY,
     LANGFUSE_BASE_URL_ENV_KEY,
@@ -40,32 +59,13 @@ from shared.config import (
     LONG_TASK_TRACKING_ENV_KEY,
     MANUAL_DECISION_TIMEOUT_ENV_KEY,
     MODEL_MODE_LIVE,
-    NMS_A2A_BASE_ENV_KEY,
-    NMS_A2A_PORT_ENV_KEY,
-    NMS_HOST_ENV_KEY,
-    NMS_IDLE_TIMEOUT_ENV_KEY,
-    NMS_INFER_NEGOTIATION_KIND_ENV_KEY,
-    NMS_POLL_AFTER_ENV_KEY,
-    NMS_READ_AFTER_SEND_ENV_KEY,
-    NMS_REGION_ENV_KEY,
-    NMS_REQUEST_TIMEOUT_ENV_KEY,
-    NMS_SCHEME_ENV_KEY,
-    NMS_SEND_TIMEOUT_ENV_KEY,
-    NMS_SITES_ENV_KEY,
-    NMS_STATE_POLL_ENV_KEY,
-    NMS_TOKEN_PORT_ENV_KEY,
-    NMS_TOKEN_URL_ENV_KEY,
-    NMS_TOKEN_USER_ENV_KEY,
-    NMS_TOKEN_VALUE_ENV_KEY,
-    NMS_VERIFY_TLS_ENV_KEY,
-    NMS_WIRE_LOG_ENV_KEY,
     PLANNER_MAX_STEPS_ENV_KEY,
     PLANNER_MODEL_ENV_KEY,
     PLANNER_TIMEOUT_ENV_KEY,
     PROTOCOL_MODE_ENV_KEY,
     PURE_HOP_DIRECT,
+    PURE_HOP_EMS,
     PURE_HOP_ENV_KEY,
-    PURE_HOP_NMS,
     PURE_MESSAGE_MODE_ENV_KEY,
     RUNS_DIR_ENV_KEY,
     SERVER_AUTH_TOKEN_ENV_KEY,
@@ -93,8 +93,8 @@ _ENV_KEYS = (
     LLM_MAX_ATTEMPTS_ENV_KEY,
     LONG_TASK_TRACKING_ENV_KEY,
     TASK_POLL_INTERVAL_ENV_KEY,
-    NMS_POLL_AFTER_ENV_KEY,
-    NMS_STATE_POLL_ENV_KEY,
+    EMS_POLL_AFTER_ENV_KEY,
+    EMS_STATE_POLL_ENV_KEY,
     TASK_DB_ENV_KEY,
     CLIENT_DB_ENV_KEY,
     CLIENT_MEMORY_TURNS_ENV_KEY,
@@ -111,20 +111,20 @@ _ENV_KEYS = (
     PLANNER_MODEL_ENV_KEY,
     PLANNER_TIMEOUT_ENV_KEY,
     PLANNER_MAX_STEPS_ENV_KEY,
-    NMS_HOST_ENV_KEY,
-    NMS_SCHEME_ENV_KEY,
-    NMS_A2A_PORT_ENV_KEY,
-    NMS_TOKEN_PORT_ENV_KEY,
-    NMS_A2A_BASE_ENV_KEY,
-    NMS_TOKEN_URL_ENV_KEY,
-    NMS_TOKEN_USER_ENV_KEY,
-    NMS_TOKEN_VALUE_ENV_KEY,
-    NMS_VERIFY_TLS_ENV_KEY,
-    NMS_IDLE_TIMEOUT_ENV_KEY,
-    NMS_REQUEST_TIMEOUT_ENV_KEY,
-    NMS_REGION_ENV_KEY,
-    NMS_SITES_ENV_KEY,
-    NMS_WIRE_LOG_ENV_KEY,
+    EMS_HOST_ENV_KEY,
+    EMS_SCHEME_ENV_KEY,
+    EMS_A2A_PORT_ENV_KEY,
+    EMS_TOKEN_PORT_ENV_KEY,
+    EMS_A2A_BASE_ENV_KEY,
+    EMS_TOKEN_URL_ENV_KEY,
+    EMS_TOKEN_USER_ENV_KEY,
+    EMS_TOKEN_VALUE_ENV_KEY,
+    EMS_VERIFY_TLS_ENV_KEY,
+    EMS_IDLE_TIMEOUT_ENV_KEY,
+    EMS_REQUEST_TIMEOUT_ENV_KEY,
+    EMS_REGION_ENV_KEY,
+    EMS_SITES_ENV_KEY,
+    EMS_WIRE_LOG_ENV_KEY,
     LANGFUSE_BASE_URL_ENV_KEY,
     LANGFUSE_CAPTURE_CONTENT_ENV_KEY,
     LANGFUSE_ENABLED_ENV_KEY,
@@ -511,19 +511,19 @@ def test_the_traced_wrapper_keeps_the_overridden_capability(offline_config: Samp
     assert model.capabilities.output_schema_and_tools is False
 
 
-def test_nms_discovery_loads_the_vendor_connection_settings(tmp_path: Path) -> None:
+def test_ems_discovery_loads_the_vendor_connection_settings(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_A2A_BASE_ENV_KEY}=https://nms.example:31127/a2a/json/",
-                f"{NMS_TOKEN_URL_ENV_KEY}=https://nms.example:27417/rest/plat/smapp/v1/sessions",
-                f"{NMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=secret",
-                f"{NMS_VERIFY_TLS_ENV_KEY}=true",
-                f"{NMS_IDLE_TIMEOUT_ENV_KEY}=4.5",
-                f"{NMS_REQUEST_TIMEOUT_ENV_KEY}=90",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_A2A_BASE_ENV_KEY}=https://ems.example:31127/a2a/json/",
+                f"{EMS_TOKEN_URL_ENV_KEY}=https://ems.example:27417/rest/plat/smapp/v1/sessions",
+                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
+                f"{EMS_VERIFY_TLS_ENV_KEY}=true",
+                f"{EMS_IDLE_TIMEOUT_ENV_KEY}=4.5",
+                f"{EMS_REQUEST_TIMEOUT_ENV_KEY}=90",
             ]
         ),
         encoding="utf-8",
@@ -531,49 +531,49 @@ def test_nms_discovery_loads_the_vendor_connection_settings(tmp_path: Path) -> N
 
     config = load_config(env_path=env_file)
 
-    assert config.discovery == "nms"
-    assert config.nms_a2a_base == "https://nms.example:31127/a2a/json"
-    assert config.nms_token_url.endswith("/rest/plat/smapp/v1/sessions")
-    assert config.nms_token_user == "northbound"
-    assert config.nms_token_value == "secret"
-    assert config.nms_verify_tls is True
-    assert config.nms_idle_timeout == 4.5
-    assert config.nms_request_timeout == 90.0
+    assert config.discovery == "ems"
+    assert config.ems_a2a_base == "https://ems.example:31127/a2a/json"
+    assert config.ems_token_url.endswith("/rest/plat/smapp/v1/sessions")
+    assert config.ems_token_user == "northbound"
+    assert config.ems_token_value == "secret"
+    assert config.ems_verify_tls is True
+    assert config.ems_idle_timeout == 4.5
+    assert config.ems_request_timeout == 90.0
 
 
-def test_the_nms_send_timeout_defaults_to_300_and_can_be_overridden(tmp_path: Path) -> None:
+def test_the_ems_send_timeout_defaults_to_300_and_can_be_overridden(tmp_path: Path) -> None:
     """The vendor's Create has been observed at 200+ seconds; sends get a separate budget."""
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_A2A_BASE_ENV_KEY}=https://nms.example:31127/a2a/json",
-                f"{NMS_TOKEN_URL_ENV_KEY}=https://nms.example:27417/rest/plat/smapp/v1/sessions",
-                f"{NMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=secret",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_A2A_BASE_ENV_KEY}=https://ems.example:31127/a2a/json",
+                f"{EMS_TOKEN_URL_ENV_KEY}=https://ems.example:27417/rest/plat/smapp/v1/sessions",
+                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
             ]
         ),
         encoding="utf-8",
     )
-    assert load_config(env_path=env_file).nms_send_timeout == 300.0
+    assert load_config(env_path=env_file).ems_send_timeout == 300.0
 
     env_file.write_text(
-        env_file.read_text(encoding="utf-8") + f"\n{NMS_SEND_TIMEOUT_ENV_KEY}=450\n",
+        env_file.read_text(encoding="utf-8") + f"\n{EMS_SEND_TIMEOUT_ENV_KEY}=450\n",
         encoding="utf-8",
     )
-    assert load_config(env_path=env_file).nms_send_timeout == 450.0
+    assert load_config(env_path=env_file).ems_send_timeout == 450.0
 
 
-def test_nms_host_alone_derives_both_standard_urls(tmp_path: Path) -> None:
+def test_ems_host_alone_derives_both_standard_urls(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_HOST_ENV_KEY}=141.71.97.174",
-                f"{NMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=secret",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_HOST_ENV_KEY}=141.71.97.174",
+                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
             ]
         ),
         encoding="utf-8",
@@ -581,22 +581,22 @@ def test_nms_host_alone_derives_both_standard_urls(tmp_path: Path) -> None:
 
     config = load_config(env_path=env_file)
 
-    assert config.nms_a2a_base == "https://141.71.97.174:31127/a2a/json"
-    assert config.nms_token_url == ("https://141.71.97.174:27417/rest/plat/smapp/v1/sessions")
+    assert config.ems_a2a_base == "https://141.71.97.174:31127/a2a/json"
+    assert config.ems_token_url == ("https://141.71.97.174:27417/rest/plat/smapp/v1/sessions")
 
 
-def test_nms_scheme_and_ports_override_the_standard_surface(tmp_path: Path) -> None:
+def test_ems_scheme_and_ports_override_the_standard_surface(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{NMS_SCHEME_ENV_KEY}=http",
-                f"{NMS_A2A_PORT_ENV_KEY}=18080",
-                f"{NMS_TOKEN_PORT_ENV_KEY}=18080",
-                f"{NMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=secret",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
+                f"{EMS_SCHEME_ENV_KEY}=http",
+                f"{EMS_A2A_PORT_ENV_KEY}=18080",
+                f"{EMS_TOKEN_PORT_ENV_KEY}=18080",
+                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
             ]
         ),
         encoding="utf-8",
@@ -604,21 +604,21 @@ def test_nms_scheme_and_ports_override_the_standard_surface(tmp_path: Path) -> N
 
     config = load_config(env_path=env_file)
 
-    assert config.nms_a2a_base == "http://127.0.0.1:18080/a2a/json"
-    assert config.nms_token_url == "http://127.0.0.1:18080/rest/plat/smapp/v1/sessions"
+    assert config.ems_a2a_base == "http://127.0.0.1:18080/a2a/json"
+    assert config.ems_token_url == "http://127.0.0.1:18080/rest/plat/smapp/v1/sessions"
 
 
-def test_nms_explicit_urls_win_over_the_derived_ones(tmp_path: Path) -> None:
+def test_ems_explicit_urls_win_over_the_derived_ones(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_HOST_ENV_KEY}=ignored.example",
-                f"{NMS_A2A_BASE_ENV_KEY}=https://gateway.example/custom/a2a",
-                f"{NMS_TOKEN_URL_ENV_KEY}=https://gateway.example/custom/sessions",
-                f"{NMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=secret",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_HOST_ENV_KEY}=ignored.example",
+                f"{EMS_A2A_BASE_ENV_KEY}=https://gateway.example/custom/a2a",
+                f"{EMS_TOKEN_URL_ENV_KEY}=https://gateway.example/custom/sessions",
+                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
             ]
         ),
         encoding="utf-8",
@@ -626,29 +626,29 @@ def test_nms_explicit_urls_win_over_the_derived_ones(tmp_path: Path) -> None:
 
     config = load_config(env_path=env_file)
 
-    assert config.nms_a2a_base == "https://gateway.example/custom/a2a"
-    assert config.nms_token_url == "https://gateway.example/custom/sessions"
+    assert config.ems_a2a_base == "https://gateway.example/custom/a2a"
+    assert config.ems_token_url == "https://gateway.example/custom/sessions"
 
 
-def test_nms_discovery_rejects_an_incomplete_configuration(tmp_path: Path) -> None:
+def test_ems_discovery_rejects_an_incomplete_configuration(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("A2AT_SAMPLE_DISCOVERY=nms\n", encoding="utf-8")
+    env_file.write_text("A2AT_SAMPLE_DISCOVERY=ems\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="NMS discovery requires"):
+    with pytest.raises(ValueError, match="EMS discovery requires"):
         load_config(env_path=env_file)
 
 
-def test_nms_region_and_wire_log_settings(tmp_path: Path) -> None:
+def test_ems_region_and_wire_log_settings(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{NMS_TOKEN_USER_ENV_KEY}=user",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=value",
-                f"{NMS_REGION_ENV_KEY}=A2ATestRegion",
-                f"{NMS_WIRE_LOG_ENV_KEY}=0",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
+                f"{EMS_TOKEN_USER_ENV_KEY}=user",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
+                f"{EMS_REGION_ENV_KEY}=A2ATestRegion",
+                f"{EMS_WIRE_LOG_ENV_KEY}=0",
             ]
         ),
         encoding="utf-8",
@@ -656,19 +656,19 @@ def test_nms_region_and_wire_log_settings(tmp_path: Path) -> None:
 
     config = load_config(env_path=env_file)
 
-    assert config.nms_region == "A2ATestRegion"
-    assert config.nms_wire_log is False
+    assert config.ems_region == "A2ATestRegion"
+    assert config.ems_wire_log is False
 
 
-def test_nms_idle_defaults_to_two_minutes_and_read_after_send_is_on(tmp_path: Path) -> None:
+def test_ems_idle_defaults_to_two_minutes_and_read_after_send_is_on(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{NMS_TOKEN_USER_ENV_KEY}=user",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=value",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
+                f"{EMS_TOKEN_USER_ENV_KEY}=user",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
             ]
         ),
         encoding="utf-8",
@@ -676,19 +676,19 @@ def test_nms_idle_defaults_to_two_minutes_and_read_after_send_is_on(tmp_path: Pa
 
     config = load_config(env_path=env_file)
 
-    # The vendor NMS can take well over a minute to send its first push; a short window turned
+    # The vendor EMS can take well over a minute to send its first push; a short window turned
     # that wait into an early downgrade to polling and looked like the run had gone silent.
-    assert config.nms_idle_timeout == 120.0
-    assert config.nms_read_after_send is True
+    assert config.ems_idle_timeout == 120.0
+    assert config.ems_read_after_send is True
 
 
-def test_nms_read_after_send_can_be_disabled(tmp_path: Path) -> None:
+def test_ems_read_after_send_can_be_disabled(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                f"{NMS_READ_AFTER_SEND_ENV_KEY}=0",
-                f"{NMS_IDLE_TIMEOUT_ENV_KEY}=60",
+                f"{EMS_READ_AFTER_SEND_ENV_KEY}=0",
+                f"{EMS_IDLE_TIMEOUT_ENV_KEY}=60",
             ]
         ),
         encoding="utf-8",
@@ -696,70 +696,70 @@ def test_nms_read_after_send_can_be_disabled(tmp_path: Path) -> None:
 
     config = load_config(env_path=env_file)
 
-    assert config.nms_read_after_send is False
-    assert config.nms_idle_timeout == 60.0
+    assert config.ems_read_after_send is False
+    assert config.ems_idle_timeout == 60.0
 
 
-def test_nms_infers_a_missing_negotiation_template_uri_by_default(tmp_path: Path) -> None:
+def test_ems_infers_a_missing_negotiation_template_uri_by_default(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{NMS_TOKEN_USER_ENV_KEY}=user",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=value",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
+                f"{EMS_TOKEN_USER_ENV_KEY}=user",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
             ]
         ),
         encoding="utf-8",
     )
 
-    assert load_config(env_path=env_file).nms_infer_negotiation_kind is True
+    assert load_config(env_path=env_file).ems_infer_negotiation_kind is True
 
 
-def test_nms_negotiation_kind_inference_can_be_disabled(tmp_path: Path) -> None:
+def test_ems_negotiation_kind_inference_can_be_disabled(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text(f"{NMS_INFER_NEGOTIATION_KIND_ENV_KEY}=0\n", encoding="utf-8")
+    env_file.write_text(f"{EMS_INFER_NEGOTIATION_KIND_ENV_KEY}=0\n", encoding="utf-8")
 
-    assert load_config(env_path=env_file).nms_infer_negotiation_kind is False
+    assert load_config(env_path=env_file).ems_infer_negotiation_kind is False
 
 
-def test_nms_wire_log_defaults_to_on(tmp_path: Path) -> None:
+def test_ems_wire_log_defaults_to_on(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{NMS_TOKEN_USER_ENV_KEY}=user",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=value",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
+                f"{EMS_TOKEN_USER_ENV_KEY}=user",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
             ]
         ),
         encoding="utf-8",
     )
 
-    assert load_config(env_path=env_file).nms_wire_log is True
+    assert load_config(env_path=env_file).ems_wire_log is True
 
 
-def test_nms_tls_verification_defaults_to_off(tmp_path: Path) -> None:
+def test_ems_tls_verification_defaults_to_off(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_A2A_BASE_ENV_KEY}=https://nms.example/a2a/json",
-                f"{NMS_TOKEN_URL_ENV_KEY}=https://nms.example/sessions",
-                f"{NMS_TOKEN_USER_ENV_KEY}=user",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=value",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_A2A_BASE_ENV_KEY}=https://ems.example/a2a/json",
+                f"{EMS_TOKEN_URL_ENV_KEY}=https://ems.example/sessions",
+                f"{EMS_TOKEN_USER_ENV_KEY}=user",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
             ]
         ),
         encoding="utf-8",
     )
 
-    assert load_config(env_path=env_file).nms_verify_tls is False
+    assert load_config(env_path=env_file).ems_verify_tls is False
 
 
-def test_webhook_host_is_configurable_for_a_real_nms(tmp_path: Path) -> None:
+def test_webhook_host_is_configurable_for_a_real_ems(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("A2AT_SAMPLE_WEBHOOK_HOST=192.0.2.10\n", encoding="utf-8")
 
@@ -914,17 +914,17 @@ def test_pure_hop_defaults_to_the_direct_ran_hop(tmp_path: Path) -> None:
 
 
 def test_pure_hop_direct_requires_a_local_discovery(tmp_path: Path) -> None:
-    """The direct local hop has no NMS endpoint to call, so the pairing is rejected."""
+    """The direct local hop has no EMS endpoint to call, so the pairing is rejected."""
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
+                "A2AT_SAMPLE_DISCOVERY=ems",
                 f"{PURE_HOP_ENV_KEY}={PURE_HOP_DIRECT}",
-                f"{NMS_A2A_BASE_ENV_KEY}=https://nms.example:31127/a2a/json",
-                f"{NMS_TOKEN_URL_ENV_KEY}=https://nms.example:27417/rest/plat/smapp/v1/sessions",
-                f"{NMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=secret",
+                f"{EMS_A2A_BASE_ENV_KEY}=https://ems.example:31127/a2a/json",
+                f"{EMS_TOKEN_URL_ENV_KEY}=https://ems.example:27417/rest/plat/smapp/v1/sessions",
+                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
             ]
         ),
         encoding="utf-8",
@@ -934,50 +934,50 @@ def test_pure_hop_direct_requires_a_local_discovery(tmp_path: Path) -> None:
         load_config(env_path=env_file)
 
 
-def test_pure_hop_nms_requires_the_nms_discovery(tmp_path: Path) -> None:
+def test_pure_hop_ems_requires_the_ems_discovery(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text(f"{PURE_HOP_ENV_KEY}={PURE_HOP_NMS}\n", encoding="utf-8")
+    env_file.write_text(f"{PURE_HOP_ENV_KEY}={PURE_HOP_EMS}\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match=PURE_HOP_ENV_KEY):
         load_config(env_path=env_file)
 
 
-def test_pure_hop_nms_loads_with_the_nms_discovery(tmp_path: Path) -> None:
+def test_pure_hop_ems_loads_with_the_ems_discovery(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{PURE_HOP_ENV_KEY}={PURE_HOP_NMS}",
-                f"{NMS_A2A_BASE_ENV_KEY}=https://nms.example:31127/a2a/json",
-                f"{NMS_TOKEN_URL_ENV_KEY}=https://nms.example:27417/rest/plat/smapp/v1/sessions",
-                f"{NMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=secret",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{PURE_HOP_ENV_KEY}={PURE_HOP_EMS}",
+                f"{EMS_A2A_BASE_ENV_KEY}=https://ems.example:31127/a2a/json",
+                f"{EMS_TOKEN_URL_ENV_KEY}=https://ems.example:27417/rest/plat/smapp/v1/sessions",
+                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
             ]
         ),
         encoding="utf-8",
     )
 
-    assert load_config(env_path=env_file).pure_hop == PURE_HOP_NMS
+    assert load_config(env_path=env_file).pure_hop == PURE_HOP_EMS
 
 
-def test_the_nms_discovery_defaults_to_the_direct_hop(tmp_path: Path) -> None:
-    """A vendor-NMS deployment uses the direct hop unless it explicitly asks for the proxy."""
+def test_the_ems_discovery_defaults_to_the_direct_hop(tmp_path: Path) -> None:
+    """A vendor-EMS deployment uses the direct hop unless it explicitly asks for the proxy."""
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
-                "A2AT_SAMPLE_DISCOVERY=nms",
-                f"{NMS_A2A_BASE_ENV_KEY}=https://nms.example:31127/a2a/json",
-                f"{NMS_TOKEN_URL_ENV_KEY}=https://nms.example:27417/rest/plat/smapp/v1/sessions",
-                f"{NMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{NMS_TOKEN_VALUE_ENV_KEY}=secret",
+                "A2AT_SAMPLE_DISCOVERY=ems",
+                f"{EMS_A2A_BASE_ENV_KEY}=https://ems.example:31127/a2a/json",
+                f"{EMS_TOKEN_URL_ENV_KEY}=https://ems.example:27417/rest/plat/smapp/v1/sessions",
+                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
+                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
             ]
         ),
         encoding="utf-8",
     )
 
-    assert load_config(env_path=env_file).pure_hop == PURE_HOP_NMS
+    assert load_config(env_path=env_file).pure_hop == PURE_HOP_EMS
 
 
 def test_pure_hop_rejects_an_unknown_value(tmp_path: Path) -> None:
@@ -1056,46 +1056,46 @@ def test_webhook_auth_credentials_require_user_and_password(tmp_path: Path) -> N
         load_config(env_path=env_file)
 
 
-def _nms_env_file(tmp_path: Path, extra: str = "") -> Path:
+def _ems_env_file(tmp_path: Path, extra: str = "") -> Path:
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "A2AT_SAMPLE_DISCOVERY=nms\n"
-        "A2AT_SAMPLE_NMS_HOST=nms.example\n"
-        "A2AT_SAMPLE_NMS_TOKEN_USER=northbound\n"
-        "A2AT_SAMPLE_NMS_TOKEN_VALUE=secret\n" + extra,
+        "A2AT_SAMPLE_DISCOVERY=ems\n"
+        "A2AT_SAMPLE_EMS_HOST=ems.example\n"
+        "A2AT_SAMPLE_EMS_TOKEN_USER=northbound\n"
+        "A2AT_SAMPLE_EMS_TOKEN_VALUE=secret\n" + extra,
         encoding="utf-8",
     )
     return env_file
 
 
-def test_nms_discovery_has_no_implicit_region_or_sites(tmp_path: Path) -> None:
-    """A real-NMS run must configure its region explicitly; the sample has no built-in value."""
-    config = load_config(env_path=_nms_env_file(tmp_path))
+def test_ems_discovery_has_no_implicit_region_or_sites(tmp_path: Path) -> None:
+    """A real-EMS run must configure its region explicitly; the sample has no built-in value."""
+    config = load_config(env_path=_ems_env_file(tmp_path))
 
-    assert config.nms_region == ""
-    assert config.nms_sites == ()
+    assert config.ems_region == ""
+    assert config.ems_sites == ()
 
 
-def test_nms_region_and_sites_can_be_overridden(tmp_path: Path) -> None:
+def test_ems_region_and_sites_can_be_overridden(tmp_path: Path) -> None:
     config = load_config(
-        env_path=_nms_env_file(
+        env_path=_ems_env_file(
             tmp_path,
-            "A2AT_SAMPLE_NMS_REGION=OtherRegion\nA2AT_SAMPLE_NMS_SITES=SITE-A, SITE-B\n",
+            "A2AT_SAMPLE_EMS_REGION=OtherRegion\nA2AT_SAMPLE_EMS_SITES=SITE-A, SITE-B\n",
         )
     )
 
-    assert config.nms_region == "OtherRegion"
-    assert config.nms_sites == ("SITE-A", "SITE-B")
+    assert config.ems_region == "OtherRegion"
+    assert config.ems_sites == ("SITE-A", "SITE-B")
 
 
-def test_the_local_demo_keeps_the_neutral_region_and_no_nms_sites(tmp_path: Path) -> None:
+def test_the_local_demo_keeps_the_neutral_region_and_no_ems_sites(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("A2AT_SAMPLE_DISCOVERY=direct\n", encoding="utf-8")
 
     config = load_config(env_path=env_file)
 
-    assert config.nms_region == ""
-    assert config.nms_sites == ()
+    assert config.ems_region == ""
+    assert config.ems_sites == ()
 
 
 def test_the_process_environment_wins_over_the_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -97,7 +97,7 @@ def test_artifact_update_keeps_the_event_metadata() -> None:
 
 
 def test_a_status_update_keeps_the_peer_message_id() -> None:
-    """The NMS reports one status on both channels; the id is what proves the copies are one."""
+    """The EMS reports one status on both channels; the id is what proves the copies are one."""
     message = Message(role=Role.ROLE_AGENT, message_id="message-2")
     message.parts.add(text="Not feasible, please confirm")
     status = TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED)

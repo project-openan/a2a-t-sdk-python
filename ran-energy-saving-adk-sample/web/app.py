@@ -42,7 +42,7 @@ from ossagent.business.scenario import (
     resolve_modify_request,
 )
 from ossagent.runtime.client_runtime import MODE_AUTO
-from ossagent.runtime.nms_client import NmsConfigError, NmsError
+from ossagent.runtime.ems_client import EmsConfigError, EmsError
 from ossagent.runtime.service import (
     STATUS_RUNNING,
     UI_MODES,
@@ -55,8 +55,8 @@ from ossagent.runtime.service import (
 from ossagent.runtime.store import ClientStore, read_client_run_detail
 from shared.config import (
     DISCOVERY_DIRECT,
-    DISCOVERY_NMS,
-    PURE_HOP_NMS,
+    DISCOVERY_EMS,
+    PURE_HOP_EMS,
     SUPPORTED_DISCOVERY_MODES,
     SUPPORTED_INTENT_MODES,
     SUPPORTED_TRANSPORTS,
@@ -98,12 +98,12 @@ from starlette.staticfiles import StaticFiles
 from testing.corpus.catalog import CaseCatalog
 from testing.tester import build_tester_routes
 
-from web.nms_tasks import (
+from web.ems_tasks import (
     ACTIVE_STATES,
+    EMS_SUBMITTED_STATE,
+    EMS_WORKING_STATE,
     MODIFIABLE_STATES,
-    NMS_SUBMITTED_STATE,
-    NMS_WORKING_STATE,
-    cancel_nms_task,
+    cancel_ems_task,
     list_active_tasks,
     list_modifiable_tasks,
     read_task,
@@ -156,7 +156,7 @@ async def _pure_run_mapping(client_store: ClientStore | None) -> dict[str, tuple
         return {}
     try:
         runs = await client_store.list_runs(limit=500)
-    except Exception:  # noqa: BLE001 - the picker must still show the NMS list
+    except Exception:  # noqa: BLE001 - the picker must still show the EMS list
         _LOGGER.warning("could not read pure runs for the task picker", exc_info=True)
         return {}
     mapping: dict[str, tuple[str, str]] = {}
@@ -164,7 +164,7 @@ async def _pure_run_mapping(client_store: ClientStore | None) -> dict[str, tuple
         # A direct standard-A2A run addresses the vendor Task itself; it has no outer Task to map.
         if (
             run.protocol != PROTOCOL_PURE
-            or run.discovery == DISCOVERY_NMS
+            or run.discovery == DISCOVERY_EMS
             or not run.downstream_task_id
             or not run.server_task_id
         ):
@@ -185,7 +185,7 @@ async def _annotate_server_tasks(
     In pure mode a picker row names the OSS Agent's downstream Task. The A2A peer the page may
     continue is the outer Task, and every pure run that observed the downstream already
     recorded both identities in the client store. Joining them here keeps the vendor task id (used
-    for the NMS state checks) next to the id the A2A message must carry.
+    for the EMS state checks) next to the id the A2A message must carry.
     """
     if client_store is None or not rows:
         return
@@ -218,7 +218,7 @@ def create_app(
     intent_review: bool | None = None,
     protocol: str = PROTOCOL_A2A_T,
     protocols: tuple[str, ...] | None = None,
-    nms_enabled: bool | None = None,
+    ems_enabled: bool | None = None,
     tester_prompt_client: Any | None = None,
 ) -> Starlette:
     """Build the Starlette application of the Web UI.
@@ -254,9 +254,9 @@ def create_app(
         protocol: default interaction protocol of this UI process.
         protocols: interaction protocols the page may switch between; defaults to ``(protocol,)``.
             ``("a2a-t", "pure")`` exposes both request forms of the same agent.
-        nms_enabled: whether the deployment talks to the vendor NMS; when ``None``, the process
+        ems_enabled: whether the deployment talks to the vendor EMS; when ``None``, the process
             discovery mode decides. It selects each protocol's default hop (A2A-T and standard
-            A2A both direct to the NMS on a vendor deployment, otherwise to the local RAN Agent).
+            A2A both direct to the EMS on a vendor deployment, otherwise to the local RAN Agent).
         tester_prompt_client: optional SDK prompt client injected into the tester's SDK stages
             (tests use a fake; production builds the real client lazily).
 
@@ -312,26 +312,26 @@ def create_app(
         default_discovery, SUPPORTED_DISCOVERY_MODES, config_discovery, "discovery"
     )
     # One agent serves both request forms, but the deployment decides the hop: A2A-T calls the
-    # vendor NMS directly (or discovers the local RAN Agent), while standard A2A does the same.
+    # vendor EMS directly (or discovers the local RAN Agent), while standard A2A does the same.
     # The hop is deployment-level and validated at startup.
-    resolved_nms = (config.discovery == DISCOVERY_NMS) if nms_enabled is None else nms_enabled
-    pure_hop_nms = config.pure_hop == PURE_HOP_NMS
-    if pure_hop_nms and not resolved_nms:
+    resolved_ems = (config.discovery == DISCOVERY_EMS) if ems_enabled is None else ems_enabled
+    pure_hop_ems = config.pure_hop == PURE_HOP_EMS
+    if pure_hop_ems and not resolved_ems:
         raise ValueError(
-            "A2AT_SAMPLE_PURE_HOP=nms requires the nms discovery; a direct standard-A2A client "
+            "A2AT_SAMPLE_PURE_HOP=ems requires the ems discovery; a direct standard-A2A client "
             "has no vendor endpoint to discover"
         )
     protocol_defaults: dict[str, dict[str, str]] = {
         PROTOCOL_A2A_T: {
-            "discovery": DISCOVERY_NMS if resolved_nms else DISCOVERY_DIRECT,
-            # The launcher pins the NMS transport: a real vendor run uses webhook.
+            "discovery": DISCOVERY_EMS if resolved_ems else DISCOVERY_DIRECT,
+            # The launcher pins the EMS transport: a real vendor run uses webhook.
             "transport": resolved_default_transport,
         },
         PROTOCOL_PURE: {
-            "discovery": DISCOVERY_NMS if pure_hop_nms else DISCOVERY_DIRECT,
+            "discovery": DISCOVERY_EMS if pure_hop_ems else DISCOVERY_DIRECT,
             # The direct hop talks to the vendor with the deployment transport (webhook on the
-            # real NMS); the local hop keeps its historical SSE form.
-            "transport": resolved_default_transport if pure_hop_nms else TRANSPORT_SSE,
+            # real EMS); the local hop keeps its historical SSE form.
+            "transport": resolved_default_transport if pure_hop_ems else TRANSPORT_SSE,
         },
     }
     resolved_intent_mode = (
@@ -408,7 +408,7 @@ def create_app(
         server_url=server_url,
         server_auth_token=config.server_auth_token,
         runs_dir=resolved_runs_dir,
-        nms_enabled=resolved_nms,
+        ems_enabled=resolved_ems,
         language=config.language,
         model_mode=config.model_mode,
         model_label=config.model_label,
@@ -441,7 +441,7 @@ def create_app(
             _LOGGER.info("recovered %d long-running run(s)", recovered)
         # Apply the decision-session retention window before the first run of this process.
         await manager.sweep_sessions()
-        if config.discovery == DISCOVERY_NMS and config.transport == TRANSPORT_WEBHOOK:
+        if config.discovery == DISCOVERY_EMS and config.transport == TRANSPORT_WEBHOOK:
             # Bind the process-level callback receiver now. A public URL pins the port, so a
             # collision can only fail; discovering it here reports it at startup instead of after
             # the operator has already approved a run. Later runs reuse this same instance.
@@ -480,8 +480,8 @@ def create_app(
                     name: _scenario_request(resolved_catalog, name, config.language) for name in active_scenarios
                 },
                 # The presentation can list running Tasks only when the client talks to the real
-                # NMS; a direct local server has no vendor task list endpoint.
-                "nmsTasksEnabled": config.discovery == DISCOVERY_NMS,
+                # EMS; a direct local server has no vendor task list endpoint.
+                "emsTasksEnabled": config.discovery == DISCOVERY_EMS,
                 "modifyRequest": _modify_request(config, config.language),
                 "modes": list(UI_MODES),
                 "protocol": resolved_protocol,
@@ -509,21 +509,21 @@ def create_app(
             }
         )
 
-    async def nms_tasks(request: Request) -> Response:
+    async def ems_tasks(request: Request) -> Response:
         """Return the Tasks the Running-tasks picker may select.
 
-        The list comes from the vendor NMS itself, not the local A2A task store: a Task can be
-        modified while the NMS holds it in ``TASK_STATE_SUBMITTED`` or ``TASK_STATE_WORKING``,
+        The list comes from the vendor EMS itself, not the local A2A task store: a Task can be
+        modified while the EMS holds it in ``TASK_STATE_SUBMITTED`` or ``TASK_STATE_WORKING``,
         and any non-terminal Task, including ``TASK_STATE_INPUT_REQUIRED``, can be cancelled.
         ``state=active`` returns all three; ``state=working`` is kept for older callers and
         ``state=submitted`` returns only the newly accepted Tasks.
         """
-        if config.discovery != DISCOVERY_NMS:
+        if config.discovery != DISCOVERY_EMS:
             return JSONResponse(
                 {
                     "enabled": False,
                     "tasks": [],
-                    "reason": "The task picker needs the real NMS discovery mode.",
+                    "reason": "The task picker needs the real EMS discovery mode.",
                 }
             )
         state = request.query_params.get("state", "modifiable").strip().lower()
@@ -537,17 +537,17 @@ def create_app(
             )
         try:
             rows = await (list_active_tasks(config) if state == "active" else list_modifiable_tasks(config))
-        except NmsConfigError as exc:
-            return JSONResponse({"error": str(exc), "code": "nms_not_configured"}, status_code=503)
-        except NmsError as exc:
+        except EmsConfigError as exc:
+            return JSONResponse({"error": str(exc), "code": "ems_not_configured"}, status_code=503)
+        except EmsError as exc:
             return JSONResponse(
-                {"error": f"The NMS task list could not be read: {exc}", "code": "nms_unavailable"},
+                {"error": f"The EMS task list could not be read: {exc}", "code": "ems_unavailable"},
                 status_code=502,
             )
         if state == "working":
-            rows = [row for row in rows if row.get("state") == NMS_WORKING_STATE]
+            rows = [row for row in rows if row.get("state") == EMS_WORKING_STATE]
         elif state == "submitted":
-            rows = [row for row in rows if row.get("state") == NMS_SUBMITTED_STATE]
+            rows = [row for row in rows if row.get("state") == EMS_SUBMITTED_STATE]
         await _annotate_server_tasks(client_store, rows)
         return JSONResponse(
             {
@@ -557,34 +557,34 @@ def create_app(
             }
         )
 
-    async def cancel_nms_task_route(request: Request) -> Response:
-        """Cancel one NMS Task and stop the local runs that track it.
+    async def cancel_ems_task_route(request: Request) -> Response:
+        """Cancel one EMS Task and stop the local runs that track it.
 
-        The NMS cancel comes first: when the vendor answers the known HTTP 503, the Task keeps
+        The EMS cancel comes first: when the vendor answers the known HTTP 503, the Task keeps
         running and no local run is stopped (the operator still sees the warning). A successful
         cancel then stops every in-process run whose remote or target Task is this one.
         """
-        if config.discovery != DISCOVERY_NMS:
+        if config.discovery != DISCOVERY_EMS:
             return JSONResponse(
                 {
-                    "error": "Cancelling an NMS Task needs the real NMS discovery mode.",
-                    "code": "nms_discovery_required",
+                    "error": "Cancelling an EMS Task needs the real EMS discovery mode.",
+                    "code": "ems_discovery_required",
                 },
                 status_code=400,
             )
         task_id = request.path_params["task_id"]
         try:
-            cancelled = await cancel_nms_task(config, task_id)
-        except NmsConfigError as exc:
-            return JSONResponse({"error": str(exc), "code": "nms_not_configured"}, status_code=503)
-        except NmsError as exc:
+            cancelled = await cancel_ems_task(config, task_id)
+        except EmsConfigError as exc:
+            return JSONResponse({"error": str(exc), "code": "ems_not_configured"}, status_code=503)
+        except EmsError as exc:
             if "HTTP 404" in str(exc):
                 return JSONResponse(
-                    {"error": "The Task does not exist on the NMS.", "code": "task_missing"},
+                    {"error": "The Task does not exist on the EMS.", "code": "task_missing"},
                     status_code=404,
                 )
             return JSONResponse(
-                {"error": f"The Task could not be cancelled: {exc}", "code": "nms_unavailable"},
+                {"error": f"The Task could not be cancelled: {exc}", "code": "ems_unavailable"},
                 status_code=502,
             )
         if not cancelled:
@@ -593,7 +593,7 @@ def create_app(
                     "taskId": task_id,
                     "cancelled": False,
                     "supported": False,
-                    "reason": "nms_cancel_unsupported",
+                    "reason": "ems_cancel_unsupported",
                     "stoppedRuns": [],
                 }
             )
@@ -611,7 +611,7 @@ def create_app(
         )
 
     async def run_wire(request: Request) -> Response:
-        """Return the redacted NMS exchanges of one run, as the wire inspector shows them."""
+        """Return the redacted EMS exchanges of one run, as the wire inspector shows them."""
         run_id = request.path_params["run_id"]
         root = runs_dir or Path(config.runs_dir)
         records = await asyncio.to_thread(read_wire_records, root, run_id)
@@ -710,32 +710,32 @@ def create_app(
                     },
                     status_code=400,
                 )
-            # The picker always reads the vendor NMS from this process, while a pure run's own hop
+            # The picker always reads the vendor EMS from this process, while a pure run's own hop
             # is the OSS Agent (direct). What matters is that the page can validate the vendor
             # Task; an A2A-T run additionally continues that same Task directly.
-            if config.discovery != DISCOVERY_NMS or (protocol == PROTOCOL_A2A_T and discovery != DISCOVERY_NMS):
+            if config.discovery != DISCOVERY_EMS or (protocol == PROTOCOL_A2A_T and discovery != DISCOVERY_EMS):
                 return JSONResponse(
                     {
-                        "error": "The task picker is available only with NMS discovery.",
+                        "error": "The task picker is available only with EMS discovery.",
                         "code": "target_discovery_unsupported",
                     },
                     status_code=400,
                 )
             try:
                 task = await read_task(config, resolved_target_task)
-            except NmsConfigError as exc:
-                return JSONResponse({"error": str(exc), "code": "nms_not_configured"}, status_code=503)
-            except NmsError as exc:
+            except EmsConfigError as exc:
+                return JSONResponse({"error": str(exc), "code": "ems_not_configured"}, status_code=503)
+            except EmsError as exc:
                 return JSONResponse(
                     {
                         "error": f"The target Task could not be read: {exc}",
-                        "code": "nms_unavailable",
+                        "code": "ems_unavailable",
                     },
                     status_code=502,
                 )
             if task is None:
                 return JSONResponse(
-                    {"error": "The target Task does not exist on the NMS.", "code": "target_missing"},
+                    {"error": "The target Task does not exist on the EMS.", "code": "target_missing"},
                     status_code=409,
                 )
             if task.get("state") not in MODIFIABLE_STATES:
@@ -754,12 +754,12 @@ def create_app(
             if isinstance(task_context, str) and task_context and task_context != resolved_target_context:
                 return JSONResponse(
                     {
-                        "error": "The target Task context does not match the NMS Task.",
+                        "error": "The target Task context does not match the EMS Task.",
                         "code": "target_context_mismatch",
                     },
                     status_code=409,
                 )
-            if protocol == PROTOCOL_PURE and discovery == DISCOVERY_NMS:
+            if protocol == PROTOCOL_PURE and discovery == DISCOVERY_EMS:
                 # A direct standard-A2A Modify addresses the vendor Task itself: targetTaskId is
                 # the wire taskId, and there is no outer Task to name.
                 if resolved_server_task:
@@ -911,7 +911,7 @@ def create_app(
         """Stop one running task (presentation UI cancel button).
 
         The manager asks the remote transport to cancel its Task first (best effort; the vendor
-        NMS is known to answer HTTP 503), then stops the local run. The run task still publishes
+        EMS is known to answer HTTP 503), then stops the local run. The run task still publishes
         its terminal ``finished`` frame, so every subscriber sees the cancellation.
         """
         run = manager.get(request.path_params["run_id"])
@@ -1146,8 +1146,8 @@ def create_app(
         routes=[
             Route("/", index),
             Route("/api/meta", meta),
-            Route("/api/nms/tasks", nms_tasks),
-            Route("/api/nms/tasks/{task_id}/cancel", cancel_nms_task_route, methods=["POST"]),
+            Route("/api/ems/tasks", ems_tasks),
+            Route("/api/ems/tasks/{task_id}/cancel", cancel_ems_task_route, methods=["POST"]),
             Route("/api/runs/{run_id}/wire", run_wire),
             Route("/api/runs", start_run, methods=["POST"]),
             Route("/api/runs/{run_id}", run_status),
@@ -1208,8 +1208,8 @@ def _modify_request(config: SampleConfig, language: str) -> str:
     """Return the Modify request shown for a selected running Task, vendor-profiled."""
     from ossagent.business.catalog import profile_request_text
 
-    region = config.nms_region if config.discovery == DISCOVERY_NMS else ""
-    sites = config.nms_sites if config.discovery == DISCOVERY_NMS else ()
+    region = config.ems_region if config.discovery == DISCOVERY_EMS else ""
+    sites = config.ems_sites if config.discovery == DISCOVERY_EMS else ()
     return profile_request_text(
         resolve_modify_request(language),
         language=language,

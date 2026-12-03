@@ -48,7 +48,7 @@ _NEGOTIATION_KINDS: frozenset[str] = frozenset({"information", "target", "feasib
 #: ``pure.phase`` values that describe the relay hop rather than the negotiation itself.
 _RELAY_PHASES: frozenset[str] = frozenset({"question", "answer"})
 
-#: Prefixes of the downstream's success copy. A real NMS reports a completed Create/Modify as a
+#: Prefixes of the downstream's success copy. A real EMS reports a completed Create/Modify as a
 #: status with this text (usually followed by its structured Task payload) and no negotiation
 #: metadata; that frame is a receipt, not a question the client must answer.
 _RECEIPT_PREFIXES: Final[tuple[str, ...]] = (
@@ -66,7 +66,7 @@ _UNANSWERED_QUESTION_REASON: Final[str] = (
 
 #: Reason recorded when the vendor answers a round with an ``INPUT_REQUIRED`` that asks nothing.
 _EMPTY_VENDOR_QUESTION_REASON: Final[str] = (
-    "NMS 侧 bug：第 {round} 轮返回 INPUT_REQUIRED 但状态体中没有任何问题文本；"
+    "EMS 侧 bug：第 {round} 轮返回 INPUT_REQUIRED 但状态体中没有任何问题文本；"
     "客户端未再作答（此前作答会引发 409 TASK_STREAM_CONFLICT），回执与意图已保留。"
 )
 
@@ -106,7 +106,7 @@ async def run_pure_client_flow(
         trace_sink: Optional observer of synthetic ``message_sent`` spans.
         followup: Conversation fields of the follow-up message (``both``/``task``/``context``).
         plain_questions: Whether a plain agent message without negotiation metadata asks the
-            client for information. The real vendor NMS answers a pure request this way; the
+            client for information. The real vendor EMS answers a pure request this way; the
             local demo server never does, so the default stays false.
         task_id: Existing Task the message continues (a pure-A2A Modify). Standard A2A lets a
             non-terminal Task be continued; the peer forwards the text to its own downstream.
@@ -207,8 +207,8 @@ async def _drive_negotiation(
             result.error = _EMPTY_VENDOR_QUESTION_REASON.format(round=rounds + 1)
             _emit_flow_note(
                 trace_sink,
-                kind="nms_bug_empty_question",
-                title="NMS returned INPUT_REQUIRED with no question",
+                kind="ems_bug_empty_question",
+                title="EMS returned INPUT_REQUIRED with no question",
                 round_number=rounds + 1,
                 context_id=_text(pending.get("context_id")),
                 detail={"reason": result.error, "vendorDefect": True},
@@ -347,7 +347,7 @@ def _pending_negotiation(
 ) -> dict[str, object] | None:
     """Return the newest event the client must answer.
 
-    The local sample tags a negotiation with its ``pure`` metadata; a real NMS returns a standard
+    The local sample tags a negotiation with its ``pure`` metadata; a real EMS returns a standard
     A2A status without that tag. An ``approval`` phase belongs to the RAN Agent and is not
     answered by the decision model.
 
@@ -397,7 +397,7 @@ def is_plain_question(event: Mapping[str, object]) -> bool:
 def is_empty_vendor_question(event: Mapping[str, object]) -> bool:
     """Return whether one ``INPUT_REQUIRED`` status asks for input but states nothing.
 
-    The vendor NMS can answer a round with a bare ``INPUT_REQUIRED``: no message part, no proposal,
+    The vendor EMS can answer a round with a bare ``INPUT_REQUIRED``: no message part, no proposal,
     and the timestamp still at the value of the previous round. There is no question to read, so an
     answer would be invented; the vendor then refuses that invented answer with HTTP 409
     ``TASK_STREAM_CONFLICT``. A receipt is excluded: it also carries no question, but it stops the
@@ -419,7 +419,7 @@ def is_empty_vendor_question(event: Mapping[str, object]) -> bool:
 def _is_downstream_receipt(event: Mapping[str, object]) -> bool:
     """Return whether one pure status is the downstream's success receipt, not a question.
 
-    A real NMS stops a pure Modify at ``INPUT_REQUIRED`` while the copy says the change already
+    A real EMS stops a pure Modify at ``INPUT_REQUIRED`` while the copy says the change already
     succeeded (``Task modification succeeded{...}``) and carries no negotiation metadata. The
     structured Task payload, or the localized success prefix, identifies the receipt.
     """
@@ -582,7 +582,7 @@ def _emit_message_sent(
     if trace_sink is None:
         return
     # The engineer client and a forwarding peer both send pure messages for one run. Their span ids
-    # must not collide, otherwise the UI deduplicates the peer->NMS row against the client row and
+    # must not collide, otherwise the UI deduplicates the peer->EMS row against the client row and
     # the downstream hop disappears from the trace.
     trace = current_trace()
     recorder = TraceRecorder(trace.run_id or "", id_prefix=f"flow-{trace.role or 'client'}")

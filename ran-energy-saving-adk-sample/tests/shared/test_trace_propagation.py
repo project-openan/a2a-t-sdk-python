@@ -316,17 +316,17 @@ def test_a_vendor_request_span_uses_the_starter_and_ends_it() -> None:
 
     token = set_vendor_span_starter(starter)
     try:
-        with vendor_request_span("NMS task poll", attributes={"taskId": "task-1"}) as active:
+        with vendor_request_span("EMS task poll", attributes={"taskId": "task-1"}) as active:
             assert active is span
         assert span.ended is True
     finally:
         reset_vendor_span_starter(token)
 
-    assert created == [("NMS task poll", {"taskId": "task-1"})]
+    assert created == [("EMS task poll", {"taskId": "task-1"})]
 
 
 def test_a_vendor_request_span_is_transparent_without_a_starter() -> None:
-    with vendor_request_span("NMS token") as active:
+    with vendor_request_span("EMS token") as active:
         assert active is None
 
 

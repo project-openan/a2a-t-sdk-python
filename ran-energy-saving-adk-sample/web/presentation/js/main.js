@@ -60,7 +60,7 @@ const hopOf = () => protocolHop(ui.meta, ui.protocol);
 //: Evidence rows are applied one at a time so a batch of server spans does not flash the panels.
 const EVIDENCE_MS = 60;
 //: The Running-tasks picker refreshes while open so a SUBMITTED task's state stays current. The
-//: vendor NMS charges this list call to the same quota bucket as message:send, so it stays slow:
+//: vendor EMS charges this list call to the same quota bucket as message:send, so it stays slow:
 //: the dialog also refreshes on open and on demand, which is when the operator needs it.
 const MODIFY_REFRESH_MS = 15000;
 //: How long the destructive action stays armed after the first click.
@@ -157,22 +157,22 @@ const els = {
   bubbles: {
     eng: byId("b-eng"),
     oss: byId("b-oss"),
-    nms: byId("b-nms"),
+    ems: byId("b-ems"),
     cells: byId("b-cells"),
   },
   actors: {
     eng: byId("a-eng"),
     oss: byId("a-oss"),
-    nms: byId("a-nms"),
+    ems: byId("a-ems"),
     cells: byId("a-cells"),
   },
   states: {
     eng: byId("s-eng"),
     oss: byId("s-oss"),
-    nms: byId("s-nms"),
+    ems: byId("s-ems"),
     cells: byId("s-cells"),
   },
-  nmsBar: byId("nms-bar"),
+  emsBar: byId("ems-bar"),
   approval: byId("a-approval"),
   approvalState: byId("approval-state"),
   cellsClockMain: byId("cells-clock-main"),
@@ -304,7 +304,7 @@ const ui = {
   rendering: false,
   looping: false,
   renderingIntent: false,
-  //: NMS Task the next run modifies; cleared when the operator changes the request source.
+  //: EMS Task the next run modifies; cleared when the operator changes the request source.
   targetTask: null,
   //: Candidate Tasks of the open picker and the one the operator highlighted.
   modifyTasks: [],
@@ -784,10 +784,10 @@ function applyStaticCopy() {
     ui.meta?.modelMode === "offline" ? copy.runPillOffline : copy.runPillLive;
   els.scenariosLabel.textContent = copy.scenarioLabel;
   els.editLabel.textContent = copy.editRequest;
-  // A vendor NMS runs on its own clock: the story cannot be paused, stepped or replayed, and Loop
+  // A vendor EMS runs on its own clock: the story cannot be paused, stepped or replayed, and Loop
   // would send a real Task every cycle. Hide the whole playback row instead of leaving dead
   // controls on screen.
-  els.playbackControls.hidden = Boolean(ui.meta?.nmsTasksEnabled);
+  els.playbackControls.hidden = Boolean(ui.meta?.emsTasksEnabled);
   renderModifyButton();
   renderModifyActions();
   renderTargetCard();
@@ -982,13 +982,13 @@ function resetRequest() {
   renderRequest();
 }
 
-/** Show the Running-tasks entry whenever the client talks to the NMS. */
+/** Show the Running-tasks entry whenever the client talks to the EMS. */
 function renderModifyButton() {
   if (!els.modifyTask) return;
   // Cancel is protocol-independent, and a pure-A2A test also leaves Tasks that hold quota. The
   // Modify action inside the picker checks whether the current request form can continue the
   // selected row: A2A-T addresses the vendor Task directly, pure A2A addresses the OSS outer Task.
-  els.modifyTask.hidden = !ui.meta?.nmsTasksEnabled;
+  els.modifyTask.hidden = !ui.meta?.emsTasksEnabled;
   if (els.modifyLabel) els.modifyLabel.textContent = ui.copy.modifyTask;
   els.modifyTask.title = ui.copy.modifyTask;
 }
@@ -1011,7 +1011,7 @@ function renderTargetCard() {
   els.targetClear.setAttribute("aria-label", ui.copy.modify.clear);
 }
 
-/** Drop the selected NMS Task and restore the scenario request. */
+/** Drop the selected EMS Task and restore the scenario request. */
 function clearModifyTarget(silent = false) {
   if (!ui.targetTask) {
     renderTargetCard();
@@ -1036,7 +1036,7 @@ function clearModifyTarget(silent = false) {
 }
 
 function openModifyPicker() {
-  if (!ui.meta?.nmsTasksEnabled || !els.modifyDialog) return;
+  if (!ui.meta?.emsTasksEnabled || !els.modifyDialog) return;
   ui.modifyRequest = ui.meta?.modifyRequest || "";
   ui.modifySelected = null;
   ui.modifyCancelling = false;
@@ -1073,7 +1073,7 @@ function stopModifyRefresh() {
   ui.modifyTimer = null;
 }
 
-/** Read the NMS task list; the automatic refresh updates in place without a loading flash. */
+/** Read the EMS task list; the automatic refresh updates in place without a loading flash. */
 async function loadModifyTasks({ quiet = false } = {}) {
   if ((quiet && ui.modifyLoading) || ui.modifyCancelling) return;
   if (quiet) resetModifyCancelConfirm();
@@ -1086,7 +1086,7 @@ async function loadModifyTasks({ quiet = false } = {}) {
   }
   try {
     // "active" also lists INPUT_REQUIRED: those Tasks cannot be modified but still hold quota.
-    const response = await fetch("/api/nms/tasks?state=active", {
+    const response = await fetch("/api/ems/tasks?state=active", {
       headers: { accept: "application/json" },
     });
     const payload = await response.json().catch(() => ({}));
@@ -1182,7 +1182,7 @@ function renderModifyActions() {
   }
   if (els.modifyConfirm) {
     const modifiable = task !== null && isModifiableTaskState(task.state);
-    // A2A-T talks to the NMS directly, so the picker id is the Task the message continues. A pure
+    // A2A-T talks to the EMS directly, so the picker id is the Task the message continues. A pure
     // run continues the OSS Agent's outer Task instead, which only exists for Tasks created by a
     // pure run of this page.
     const protocolAllows =
@@ -1191,7 +1191,7 @@ function renderModifyActions() {
         : (ui.meta?.protocols || ["a2a-t"]).includes("a2a-t");
     const addressable =
       ui.protocol !== "pure" ||
-      hopOf() === "nms" ||
+      hopOf() === "ems" ||
       (task !== null && Boolean(task.serverTaskId));
     // A running page does not block a Modify: the backend hands the Task over to the new run.
     els.modifyConfirm.disabled = !modifiable || !protocolAllows || !addressable || cancelling;
@@ -1204,7 +1204,7 @@ function renderModifyActions() {
   }
 }
 
-/** Show the selected Task, or how many active Tasks hold NMS quota. */
+/** Show the selected Task, or how many active Tasks hold EMS quota. */
 function renderModifyStatus() {
   if (!els.modifyStatus) return;
   if (ui.modifySelected !== null) {
@@ -1248,7 +1248,7 @@ async function cancelSelectedTask(task) {
   renderModifyActions();
   if (els.modifyStatus) els.modifyStatus.textContent = ui.copy.modify.cancellingTask;
   try {
-    const response = await fetch(`/api/nms/tasks/${encodeURIComponent(task.taskId)}/cancel`, {
+    const response = await fetch(`/api/ems/tasks/${encodeURIComponent(task.taskId)}/cancel`, {
       method: "POST",
     });
     const payload = await response.json().catch(() => ({}));
@@ -1307,7 +1307,7 @@ function applyModifyTarget() {
     els.modifyError.hidden = false;
     return;
   }
-  if (ui.protocol === "pure" && hopOf() !== "nms" && !task.serverTaskId) {
+  if (ui.protocol === "pure" && hopOf() !== "ems" && !task.serverTaskId) {
     els.modifyError.textContent = ui.copy.modify.needsServerTask;
     els.modifyError.hidden = false;
     return;
@@ -1349,7 +1349,7 @@ async function startRun() {
     showError(ui.copy.running);
     return;
   }
-  if (ui.targetTask && ui.protocol === "pure" && hopOf() !== "nms" && !ui.targetTask.serverTaskId) {
+  if (ui.targetTask && ui.protocol === "pure" && hopOf() !== "ems" && !ui.targetTask.serverTaskId) {
     showError(ui.copy.modify.needsServerTask);
     return;
   }
@@ -1395,7 +1395,7 @@ async function startRun() {
           ? {
               targetTaskId: ui.targetTask.taskId,
               targetContextId: ui.targetTask.contextId,
-              ...(hopOf() !== "nms" && ui.targetTask.serverTaskId
+              ...(hopOf() !== "ems" && ui.targetTask.serverTaskId
                 ? {
                     targetServerTaskId: ui.targetTask.serverTaskId,
                     targetServerContextId: ui.targetTask.serverContextId || "",
@@ -1528,7 +1528,7 @@ function subscribe(runId) {
   };
 }
 
-/** Read the captured NMS exchanges of one run; the wire inspector renders the request from them. */
+/** Read the captured EMS exchanges of one run; the wire inspector renders the request from them. */
 async function loadWire(runId) {
   try {
     const response = await fetch(`/api/runs/${encodeURIComponent(runId)}/wire`);
@@ -2310,22 +2310,22 @@ function renderIdentity() {
   els.identityRun.textContent = view.runId || "—";
   els.identityRun.title = view.runId || "";
   if (els.identityRunCopy) els.identityRunCopy.disabled = !view.runId;
-  const nms = Boolean(ui.meta?.nmsTasksEnabled);
+  const ems = Boolean(ui.meta?.emsTasksEnabled);
   const downstream = view.pure || {};
   const ran = downstream.downstreamHop === "ran";
   const taskId = view.taskId || "";
-  const directHop = view.protocol === "pure" && hopOf() === "nms";
+  const directHop = view.protocol === "pure" && hopOf() === "ems";
   if (view.protocol === "pure") {
-    els.identityTaskLabel.textContent = directHop ? labels.taskNms : labels.taskOss;
+    els.identityTaskLabel.textContent = directHop ? labels.taskEms : labels.taskOss;
     els.identityTaskRow.hidden = !taskId;
     els.identityTask.textContent = taskId;
     const downstreamTask = directHop ? "" : downstream.downstreamTaskId || "";
     els.identityTask2Row.hidden = !downstreamTask;
-    els.identityTask2Label.textContent = ran ? labels.taskRan : labels.taskNms;
+    els.identityTask2Label.textContent = ran ? labels.taskRan : labels.taskEms;
     els.identityTask2.textContent = downstreamTask;
   } else {
     els.identityTask2Row.hidden = true;
-    els.identityTaskLabel.textContent = nms ? labels.taskNms : labels.taskRan;
+    els.identityTaskLabel.textContent = ems ? labels.taskEms : labels.taskRan;
     els.identityTaskRow.hidden = !taskId;
     els.identityTask.textContent = taskId;
   }
@@ -2489,15 +2489,15 @@ function renderProtocol() {
         : ui.copy.protocol.a2at;
   }
   // The deployment decides the pure-A2A topology: the local demo calls the local RAN Agent, the
-  // vendor NMS is a black box the OSS Agent addresses directly, and the direct pure hop calls
-  // that NMS itself.
-  const nms = Boolean(ui.meta?.nmsTasksEnabled);
-  const direct = pure && hopOf() === "nms";
+  // vendor EMS is a black box the OSS Agent addresses directly, and the direct pure hop calls
+  // that EMS itself.
+  const ems = Boolean(ui.meta?.emsTasksEnabled);
+  const direct = pure && hopOf() === "ems";
   const hint = pure
     ? direct
       ? ui.copy.protocol.pureHintDirect
-      : nms
-        ? ui.copy.protocol.pureHintNms
+      : ems
+        ? ui.copy.protocol.pureHintEms
         : ui.copy.protocol.pureHint
     : switchable
       ? ui.copy.protocol.a2atHint
@@ -2508,15 +2508,15 @@ function renderProtocol() {
     els.badge.textContent = pure
       ? direct
         ? ui.copy.pure.badgeDirect
-        : nms
-          ? ui.copy.pure.badgeNms
+        : ems
+          ? ui.copy.pure.badgeEms
           : ui.copy.pure.badge
       : ui.copy.badge;
   }
   if (els.wireFormat) els.wireFormat.hidden = pure;
-  // The merged wire view carries the OSS → NMS exchange in an NMS deployment; hiding it there
+  // The merged wire view carries the OSS → EMS exchange in an EMS deployment; hiding it there
   // leaves the real downstream hop invisible even though its capture exists.
-  if (els.tabWire) els.tabWire.hidden = pure && !nms;
+  if (els.tabWire) els.tabWire.hidden = pure && !ems;
 
   // The stage carries protocol-specific labels outside the copy registry (the SVG channel and
   // the plan-review role). Keep them consistent with the selected request form.
@@ -2528,8 +2528,8 @@ function renderProtocol() {
     els.brandKicker.textContent = ui.copy.pure.kicker;
     const pureTitle = direct
       ? ui.copy.pure.titleDirect
-      : nms
-        ? ui.copy.pure.titleNms
+      : ems
+        ? ui.copy.pure.titleEms
         : ui.copy.pure.title;
     els.title.textContent = pureTitle;
     document.title = pureTitle;
@@ -2540,7 +2540,7 @@ function renderProtocol() {
     setText("lane-task-label", ui.copy.pure.laneTask);
     setText("lane-status-label", ui.copy.pure.laneStatus);
     setText("approval-org", ui.copy.pure.mieOrg);
-    setText("nms-note", ui.copy.pure.nmsNote);
+    setText("ems-note", ui.copy.pure.emsNote);
   } else {
     els.brandKicker.textContent = ui.copy.kicker;
     els.title.textContent = ui.copy.title;
@@ -2552,7 +2552,7 @@ function renderProtocol() {
     setText("lane-task-label", ui.copy.map.laneTask);
     setText("lane-status-label", ui.copy.map.laneStatus);
     setText("approval-org", ui.copy.roles.approvalOrg);
-    setText("nms-note", ui.copy.roles.nmsNote);
+    setText("ems-note", ui.copy.roles.emsNote);
   }
   // The lane legend and the reference section below the fold describe the A2A-T extension; a
   // standard-A2A run must not claim a Task-T it never sends.
@@ -2565,8 +2565,8 @@ function renderProtocol() {
 }
 
 function handleLoop(scene) {
-  // A real NMS has no Loop control; a restored checkbox must never re-send a Task.
-  if (ui.meta?.nmsTasksEnabled) return;
+  // A real EMS has no Loop control; a restored checkbox must never re-send a Task.
+  if (ui.meta?.emsTasksEnabled) return;
   if (scene.key !== "finish" || !ui.view.finished || !els.loop.checked || ui.looping) return;
   ui.looping = true;
   window.setTimeout(() => {

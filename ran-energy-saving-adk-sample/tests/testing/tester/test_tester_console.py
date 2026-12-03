@@ -191,7 +191,7 @@ async def client(
         runtime_factory=runtime_factory,
         finished_grace_seconds=0.0,
         protocols=(PROTOCOL_A2A_T, PROTOCOL_PURE),
-        nms_enabled=False,
+        ems_enabled=False,
         tester_prompt_client=FakePromptClient(),
     )
     transport = httpx.ASGITransport(app=app)
@@ -421,7 +421,7 @@ async def test_rerun_is_rejected_while_that_items_run_is_still_running(
         runtime_factory=hanging_factory,
         finished_grace_seconds=0.0,
         protocols=(PROTOCOL_A2A_T, PROTOCOL_PURE),
-        nms_enabled=False,
+        ems_enabled=False,
         tester_prompt_client=FakePromptClient(),
     )
     transport = httpx.ASGITransport(app=app)
@@ -486,7 +486,7 @@ async def test_retry_rebuilds_only_the_failed_items(
         runtime_factory=runtime_factory,
         finished_grace_seconds=0.0,
         protocols=(PROTOCOL_A2A_T, PROTOCOL_PURE),
-        nms_enabled=False,
+        ems_enabled=False,
         tester_prompt_client=FakePromptClient(block_ids=frozenset({1})),
     )
     transport = httpx.ASGITransport(app=app)
@@ -522,7 +522,7 @@ async def test_a_task_t_mismatch_makes_the_row_partial_and_is_not_retried(
         runtime_factory=runtime_factory,
         finished_grace_seconds=0.0,
         protocols=(PROTOCOL_A2A_T, PROTOCOL_PURE),
-        nms_enabled=False,
+        ems_enabled=False,
         tester_prompt_client=FakePromptClient(warn_ids=frozenset({1})),
     )
     transport = httpx.ASGITransport(app=app)
@@ -893,7 +893,7 @@ def test_the_tester_stylesheet_hides_hidden_elements() -> None:
     page = (tester / "index.html").read_text(encoding="utf-8")
 
     assert re.search(r"\[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}", css)
-    for element_id in ("drawer", "drawer-backdrop", "nms-warning", "history-wrap", "progress"):
+    for element_id in ("drawer", "drawer-backdrop", "ems-warning", "history-wrap", "progress"):
         assert re.search(rf'id="{element_id}"[^>]*\bhidden\b', page), element_id
 
 

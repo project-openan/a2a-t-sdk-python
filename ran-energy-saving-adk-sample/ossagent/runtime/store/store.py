@@ -2,7 +2,7 @@
 
 The client and the RAN server are two systems with two databases:
 
-* the server owns the A2A ``Task`` history (:mod:`testing.mock_nms.sqlite_task_store`);
+* the server owns the A2A ``Task`` history (:mod:`testing.mock_ems.sqlite_task_store`);
 * the client owns the conversation, the run lifecycle and the pre-task negotiation audit
   (this module).
 
@@ -11,7 +11,7 @@ the ``runs/<runId>/`` files, while this store keeps the rows the Web UI and a pr
 need to list, resume-by-inspection and audit a run.
 
 The implementation uses the standard library only (WAL + busy timeout + one connection per
-operation), matching :class:`testing.mock_nms.sqlite_task_store.SqliteTaskStore`. Persistence failures are
+operation), matching :class:`testing.mock_ems.sqlite_task_store.SqliteTaskStore`. Persistence failures are
 logged and never break a client run.
 """
 

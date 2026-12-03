@@ -613,7 +613,7 @@ def _observed_sequence(
 def _pure_sequence(result: ClientFlowResult | None) -> list[dict[str, object]]:
     """Return the pure A2A propose/answer steps.
 
-    The sample tags its own pure negotiation with ``metadata.pure``. A vendor NMS does not, so the
+    The sample tags its own pure negotiation with ``metadata.pure``. A vendor EMS does not, so the
     same steps are reconstructed from the event shape: an ``INPUT_REQUIRED`` status or a plain
     agent message is one vendor question and therefore one round. Answers we send are not part of
     the received events; the round count is what the comparison needs.

@@ -384,7 +384,7 @@ def _write_plan_sheet(
         (messages.get("export_plan_environment"), environment_text),
         (messages.get("export_plan_negotiation_model"), plan.get("negotiationModel", "")),
         (messages.get("export_plan_principles_version"), plan.get("principlesVersion", "")),
-        (messages.get("export_plan_nms_version"), plan.get("nmsVersion", "")),
+        (messages.get("export_plan_ems_version"), plan.get("emsVersion", "")),
         (messages.get("export_plan_stop_after"), plan.get("stopAfter", "")),
         (messages.get("export_plan_rounds"), plan.get("rounds", "")),
     )

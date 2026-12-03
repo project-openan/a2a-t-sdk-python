@@ -2,7 +2,7 @@
 
 The client and the server both need to name a negotiation kind and recover it from a template
 URI, a vendor ``negotiationType`` or a propose heading. This module carries that vocabulary only;
-the server's deterministic decision policy lives in :mod:`testing.mock_nms.negotiation_policy`.
+the server's deterministic decision policy lives in :mod:`testing.mock_ems.negotiation_policy`.
 """
 
 from __future__ import annotations
@@ -71,8 +71,8 @@ _KIND_BY_URI_SEGMENT: Final[dict[str, NegotiationKind]] = {
     "information-negotiation": NegotiationKind.INFORMATION,
     "target-negotiation": NegotiationKind.TARGET,
     "feasibility-negotiation": NegotiationKind.FEASIBILITY,
-    # The vendor NMS abbreviates the information kind. Both spellings name the same negotiation,
-    # so an NMS proposal must not be rejected as "not a sample negotiation template".
+    # The vendor EMS abbreviates the information kind. Both spellings name the same negotiation,
+    # so an EMS proposal must not be rejected as "not a sample negotiation template".
     "info-negotiation": NegotiationKind.INFORMATION,
 }
 
@@ -147,7 +147,7 @@ _KIND_BY_NEGOTIATION_TYPE: Final[dict[str, NegotiationKind]] = {
 def negotiation_kind_for_negotiation_type(value: object) -> NegotiationKind | None:
     """Return the kind named by a vendor ``responseMetadata.negotiationType``.
 
-    The vendor NMS renders its Negotiation-T body as a JSON string whose nested
+    The vendor EMS renders its Negotiation-T body as a JSON string whose nested
     ``responseMetadata`` names the negotiation type directly. That field outranks any inference
     from a body heading or from a template path the client does not share.
 
@@ -163,7 +163,7 @@ def negotiation_kind_for_negotiation_type(value: object) -> NegotiationKind | No
     return _KIND_BY_NEGOTIATION_TYPE.get(value.strip().lower())
 
 
-#: Heading title of each propose template, in both languages the sample renders. The vendor NMS
+#: Heading title of each propose template, in both languages the sample renders. The vendor EMS
 #: omits ``templateUri`` on the proposal that continues a negotiation, so the body heading is the
 #: only typed signal left.
 _PROPOSE_HEADING_KIND_BY_MARKER: Final[tuple[tuple[str, NegotiationKind], ...]] = (
@@ -184,7 +184,7 @@ _PROPOSE_HEADING_PATTERN: Final[re.Pattern[str]] = re.compile(
 def negotiation_kind_for_propose_content(content: str | None) -> NegotiationKind | None:
     """Recover the negotiation kind from the heading that opens one propose body.
 
-    A conformant A2A-T propose carries ``templateUri``; the vendor NMS omits it on the proposal
+    A conformant A2A-T propose carries ``templateUri``; the vendor EMS omits it on the proposal
     that continues a negotiation, leaving the rendered body as the only kind signal. Every propose
     template opens with one typed heading (``## Information Negotiation`` / ``## 信息协商``, ...).
 

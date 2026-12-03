@@ -10,7 +10,7 @@ from a2a.types import StreamResponse, TaskState, TaskStatus
 from google.protobuf.json_format import MessageToDict
 
 #: Top-level keys of one ``StreamResponse`` JSON body (``MessageToDict`` camelCase spelling).
-#: The real NMS appends wrapper fields such as a top-level ``contextId`` next to ``statusUpdate``;
+#: The real EMS appends wrapper fields such as a top-level ``contextId`` next to ``statusUpdate``;
 #: ``ParseDict`` is strict and would reject the whole event, so only these keys reach it.
 _STREAM_RESPONSE_FIELDS: Final[tuple[str, ...]] = (
     "task",

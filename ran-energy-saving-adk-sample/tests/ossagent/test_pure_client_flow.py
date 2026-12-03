@@ -273,7 +273,7 @@ def _empty_input_required() -> dict[str, object]:
     }
 
 
-async def test_a_question_the_vendor_left_empty_is_an_nms_bug_not_an_answer() -> None:
+async def test_a_question_the_vendor_left_empty_is_an_ems_bug_not_an_answer() -> None:
     """Answering a bare INPUT_REQUIRED invents a question; the vendor answers it with 409."""
     transport = _FakeTransport([[_empty_input_required()]])
     answers: list[str] = []
@@ -295,9 +295,9 @@ async def test_a_question_the_vendor_left_empty_is_an_nms_bug_not_an_answer() ->
     assert len(transport.requests) == 1
     assert result.final_state == FINAL_STATE_INCOMPLETE
     assert result.error is not None
-    assert result.error.startswith("NMS 侧 bug")
+    assert result.error.startswith("EMS 侧 bug")
     assert "第 1 轮" in result.error
-    note = next(span for span in spans if span.get("kind") == "nms_bug_empty_question")
+    note = next(span for span in spans if span.get("kind") == "ems_bug_empty_question")
     assert note["detail"]["vendorDefect"] is True
 
 
@@ -387,7 +387,7 @@ async def test_an_exhausted_answer_script_records_why_it_stopped() -> None:
 
 
 async def test_input_required_without_sample_metadata_is_still_detected() -> None:
-    """A real NMS returns a standard A2A status without the sample's ``pure`` metadata."""
+    """A real EMS returns a standard A2A status without the sample's ``pure`` metadata."""
     event = _input_required()
     event["metadata"] = {}
     transport = _FakeTransport([[event], [_completed()]])
@@ -450,7 +450,7 @@ async def test_followup_can_carry_only_the_task_id() -> None:
 
 
 def _plain_question() -> dict[str, object]:
-    """The vendor NMS answers a pure request with a plain text question, not a Task."""
+    """The vendor EMS answers a pure request with a plain text question, not a Task."""
     return {
         "kind": "message",
         "message_id": "question-1",
