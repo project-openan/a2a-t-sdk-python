@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import inspect
 import logging
 import shutil
 from collections.abc import Awaitable, Callable, Mapping
@@ -35,7 +34,6 @@ from a2a.types import GetTaskRequest, TaskState
 from a2a.utils.constants import TransportProtocol
 from a2a_t.client.a2at_client import A2ATClient
 from a2a_t.core.metadata import NegotiationContext
-from dotenv import dotenv_values
 from shared.agent_card import AGENT_CARD_NAME, AGENT_CARD_ORGANIZATION
 from shared.config import (
     DECISION_INSTRUCTION_MODE_DYNAMIC,
@@ -47,10 +45,9 @@ from shared.config import (
     TRANSPORT_SSE,
     TRANSPORT_WEBHOOK,
     SampleConfig,
-    merge_sample_process_env,
 )
 from shared.model_factory import build_traced_adk_model
-from shared.models import DecisionBasis, NegotiationDecision, NegotiationProposeView
+from shared.models import DecisionBasis, NegotiationProposeView
 from shared.run_constants import (
     FINAL_STATE_INTENT_NOT_CONFIRMED,
     PROTOCOL_A2A_T,
@@ -60,18 +57,11 @@ from shared.run_constants import (
     RUN_MODE_MODIFY,
     SUPPORTED_PROTOCOLS,
 )
-from shared.sdk_env import SdkEnvFile, prepare_sdk_env
-from shared.sdk_observability import (
-    sdk_observability_config,
-    sdk_trace_enabled,
-    warn_if_sdk_unconfigured,
-)
+from shared.sdk_env import SdkEnvFile
+from shared.sdk_observability import sdk_observability_config, sdk_trace_enabled, warn_if_sdk_unconfigured
 from shared.trace import (
-    PHASE_TASK_PROMPT,
     ActivitySink,
-    TraceRecorder,
     TraceSink,
-    current_trace,
     reset_activity_sink,
     reset_task_sink,
     set_activity_sink,
@@ -91,6 +81,17 @@ from ossagent.decision.provider import (
     ManualDecisionProvider,
     NegotiationDecisionProvider,
 )
+from ossagent.runtime.assembly import polling as _polling
+from ossagent.runtime.assembly.discovery import _direct_base_url, _peer_streams, _server_auth_headers
+from ossagent.runtime.assembly.intent import (
+    _emit_intent_span,
+    _emit_intent_span_from_task,
+    _intent_fields,
+    _IntentFieldsAwaitable,
+)
+from ossagent.runtime.assembly.observed import _SdkObservedTransport
+from ossagent.runtime.assembly.pure_answer import _announce_pure_proposals, _configure_pure_answer
+from ossagent.runtime.assembly.sdk_env import prepare_client_sdk_env
 from ossagent.runtime.client_flow import (
     ClientFlowResult,
     ClientTransport,
@@ -107,7 +108,7 @@ from ossagent.runtime.ems_client import (
     EmsSseTransport,
     EmsWebhookTransport,
 )
-from ossagent.runtime.pure_client_flow import pure_proposal_view, run_pure_client_flow
+from ossagent.runtime.pure_client_flow import run_pure_client_flow
 from ossagent.runtime.wire_log import HttpWireLog
 from ossagent.understanding.intent import (
     IntentProcessor,
@@ -116,19 +117,16 @@ from ossagent.understanding.intent import (
     RawIntentProcessor,
 )
 
+PollRuntime, build_poll_runtime = _polling.PollRuntime, _polling.build_poll_runtime
+
 _LOGGER = logging.getLogger("ran_energy_saving.client_runtime")
+
 
 #: Client decision modes.
 MODE_AUTO: Final[str] = "auto"
 MODE_MANUAL: Final[str] = "manual"
 MODE_CONFIRM: Final[str] = "confirm"
 SUPPORTED_MODES: Final[tuple[str, ...]] = (MODE_AUTO, MODE_MANUAL, MODE_CONFIRM)
-
-#: Discovery key of the direct server base URL.
-DIRECT_SERVER_URL_ENV_KEY: Final[str] = "A2AT_SAMPLE_DIRECT_SERVER_URL"
-
-#: Prefix of the temporary SDK ``.env`` directories.
-_SDK_ENV_PREFIX: Final[str] = "a2at-ran-client-env-"
 
 #: A2A Task states that refuse a further message. A Modify checks the peer's outer Task too: a
 #: previous Modify can fail the outer Task while the vendor Task (the picker's identity) still
@@ -145,162 +143,6 @@ _TERMINAL_A2A_STATES: Final[frozenset[TaskState]] = frozenset(
 
 class ClientRuntimeError(RuntimeError):
     """Raised when the client runtime cannot be assembled."""
-
-
-def _env_values(env_path: Path | None) -> dict[str, str]:
-    """Read the source ``.env`` values with the shell overlay (empty when the file is missing)."""
-    if env_path is None or not env_path.exists():
-        values: dict[str, str] = {}
-    else:
-        values = {
-            str(key): str(value)
-            for key, value in dotenv_values(env_path).items()
-            if key is not None and value is not None
-        }
-    return merge_sample_process_env(values)
-
-
-def prepare_client_sdk_env(
-    config: SampleConfig,
-    env_path: Path | None = None,
-) -> SdkEnvFile:
-    """Build a per-run SDK ``.env`` without mutating the caller's file.
-
-    The builder lives in :mod:`shared.sdk_env` so the server runtime can use it without importing
-    this module; this wrapper keeps the historical client entry point and its directory prefix.
-
-    Args:
-        config: resolved sample configuration.
-        env_path: source ``.env``; defaults to ``$CWD/.env``.
-
-    Returns:
-        The generated file and the temporary directory owning it.
-    """
-    return prepare_sdk_env(config, env_path, prefix=_SDK_ENV_PREFIX)
-
-
-def _direct_base_url(config: SampleConfig, env_path: Path | None) -> str:
-    """Return the direct-discovery server URL (configured value or the sample bind address)."""
-    configured = _env_values(env_path).get(DIRECT_SERVER_URL_ENV_KEY, "").strip()
-    return configured or f"http://{config.host}:{config.port}"
-
-
-def _peer_streams(agent_card: object) -> bool:
-    """Return whether one peer AgentCard advertises streaming."""
-    capabilities = getattr(agent_card, "capabilities", None)
-    return bool(getattr(capabilities, "streaming", False))
-
-
-def _server_auth_headers(config: SampleConfig) -> dict[str, str]:
-    """Return the bearer header of the client-to-server A2A calls, empty when open."""
-    token = config.server_auth_token.strip()
-    return {"Authorization": f"Bearer {token}"} if token else {}
-
-
-def _intent_fields(intent: ProcessedIntent | None) -> dict[str, object]:
-    """Map one parsed intent to the Task-T parameter names used by the accept refill.
-
-    The values come from request understanding, so the refill has an LLM-derived base even when the
-    decision model only supplies the negotiated item.
-    """
-    if intent is None:
-        return {}
-    fields: dict[str, object] = {
-        "operationType": intent.operation_type,
-        "region": intent.region,
-        "siteList": ",".join(intent.sites),
-        "guaranteedThroughputTarget": ", ".join(intent.windows),
-        "energySavingGoal": intent.energy_saving_goal,
-        "task_description": intent.task_description,
-        "expectedOutput": intent.expected_output,
-        "backgroundEvent": intent.background_event,
-    }
-    return {key: value for key, value in fields.items() if value}
-
-
-def _emit_intent_span(
-    *,
-    trace_sink: Callable[[dict[str, object]], None] | None,
-    intent: ProcessedIntent,
-    mode: str,
-    scenario: str,
-) -> None:
-    """Publish the business intent as one trace row."""
-    if trace_sink is None:
-        return
-    recorder = TraceRecorder(current_trace().run_id or "", id_prefix="intent")
-    span = recorder.emit(
-        kind="intent_processed",
-        phase=PHASE_TASK_PROMPT,
-        title="Intent processed",
-        actor="client",
-        side="client",
-        direction="internal",
-        detail={
-            "mode": mode,
-            "scenario": scenario,
-            "source": intent.source,
-            "rawRequest": intent.raw_request,
-            "normalizedText": intent.normalized_text,
-            "intent": intent.to_dict(),
-            "missingFields": list(intent.missing_fields),
-            "conflicts": list(intent.conflicts),
-            "warnings": list(intent.warnings),
-        },
-    )
-    trace_sink(span.to_dict())
-
-
-def _emit_intent_span_from_task(
-    task: asyncio.Task[ProcessedIntent],
-    *,
-    trace_sink: Callable[[dict[str, object]], None] | None,
-    mode: str,
-    scenario: str,
-) -> None:
-    """Publish the intent row of a concurrently running intent read, ignoring a failed one.
-
-    The callback runs in a copy of the run's context (see :meth:`ClientRuntime.run`), so the
-    trace recorder still sees the run id and the task-local sink even though the task finished
-    after the flow moved on.
-    """
-    if task.cancelled():
-        return
-    error = task.exception()
-    if error is not None:
-        _LOGGER.warning("intent read failed; no intent row is published: %s", error)
-        return
-    _emit_intent_span(
-        trace_sink=trace_sink,
-        intent=task.result(),
-        mode=mode,
-        scenario=scenario,
-    )
-
-
-class _IntentFieldsAwaitable:
-    """Awaitable adapter turning a concurrent intent task into its Task-T fields.
-
-    A coroutine object would have to be awaited by someone; a run that ends before the flow
-    reaches its merge points would leak it with a "never awaited" warning. This object builds the
-    coroutine only when it is actually awaited.
-    """
-
-    def __init__(self, task: asyncio.Task[ProcessedIntent]) -> None:
-        """Wrap one running intent read."""
-        self._task = task
-
-    def __await__(self) -> Any:
-        """Return the fields read by the wrapped task, ``None`` when the read failed."""
-        return self._resolve().__await__()
-
-    async def _resolve(self) -> Mapping[str, object] | None:
-        try:
-            intent = await self._task
-        except Exception as error:  # noqa: BLE001 - the intent layer must not break the run
-            _LOGGER.warning("intent fields unavailable; continuing without them: %s", error)
-            return None
-        return _intent_fields(intent)
 
 
 def _decision_provider(
@@ -372,97 +214,6 @@ def _build_adk_decision_provider(
         ),
     )
 
-
-def _configure_pure_answer(
-    answer: object,
-    *,
-    request_text: str,
-    decision_basis: DecisionBasis | None,
-    apply_client_policy: bool,
-    conversation_context: str | None,
-) -> None:
-    """Hand one run's decision context to its pure-A2A answer.
-
-    A pure answer is the protocol's decision surface, so it needs the same operator request,
-    shared principles, case conditions and policy switch the A2A-T decision provider receives.
-    Without them an agent-authored A2A reply would be decided with a different ground than the
-    A2A-T row of the same batch. An answer object that does not expose a hook is left untouched,
-    which keeps the confirmation answer unchanged.
-    """
-    for setter_name, value in (
-        ("set_user_request", request_text),
-        ("set_decision_basis", decision_basis),
-        ("set_apply_client_policy", apply_client_policy),
-        ("set_conversation_context", conversation_context),
-    ):
-        setter = getattr(answer, setter_name, None)
-        if callable(setter):
-            setter(value)
-
-
-class _AnnouncingPureAnswer:
-    """Wrap a plain pure answer so every relayed question and decision is reported to the run.
-
-    ``PureConfirmationAnswer`` already publishes through ``set_proposal_sink`` and
-    ``set_decision_sink``. Scripted and policy answers do not, which left ``run.proposals`` empty
-    and wrote no outbound decision: the tester could not assert the negotiation round and the
-    audit stream had only half of each round.
-
-    A pure answer supplies the information the downstream asked for, so it is recorded as an
-    ``accept`` decision. That routes through the same decision span and ``negotiation_events``
-    writer the A2A-T side uses, which keeps both protocols comparable.
-
-    The wrapper also mirrors the inner answer's ``last_skip_reason``: the flow reads the wrapper,
-    so an empty answer keeps the reason the guard dropped it.
-    """
-
-    def __init__(
-        self,
-        answer: Callable[[dict[str, object]], str | Awaitable[str]],
-        on_decision_requested: Callable[[NegotiationProposeView, NegotiationContext], None],
-        max_rounds: int,
-        on_decision_made: DecisionMadeCallback | None = None,
-    ) -> None:
-        """Wrap one plain answer callback."""
-        self._answer = answer
-        self._on_decision_requested = on_decision_requested
-        self._max_rounds = max_rounds
-        self._on_decision_made = on_decision_made
-        self._rounds = 0
-        #: Why the inner answer was empty, empty when it answered.
-        self.last_skip_reason = ""
-
-    async def __call__(self, event: Mapping[str, object]) -> str:
-        """Record the question, delegate the answer and publish the decision it caused."""
-        self._rounds += 1
-        propose, session = pure_proposal_view(
-            event,
-            default_max_rounds=self._max_rounds,
-            fallback_round=self._rounds,
-        )
-        self._on_decision_requested(propose, session)
-        result = self._answer(dict(event))
-        if inspect.isawaitable(result):
-            result = await result
-        text = result if isinstance(result, str) else ""
-        self.last_skip_reason = str(getattr(self._answer, "last_skip_reason", "") or "")
-        if self._on_decision_made is not None and text.strip():
-            self._on_decision_made(
-                NegotiationDecision(action="accept", rationale=text),
-                propose,
-                session,
-            )
-        return text
-
-
-def _announce_pure_proposals(
-    answer: Callable[[dict[str, object]], str | Awaitable[str]],
-    on_decision_requested: Callable[[NegotiationProposeView, NegotiationContext], None],
-    max_rounds: int,
-    on_decision_made: DecisionMadeCallback | None = None,
-) -> _AnnouncingPureAnswer:
-    """Wrap a plain pure answer with :class:`_AnnouncingPureAnswer`."""
-    return _AnnouncingPureAnswer(answer, on_decision_requested, max_rounds, on_decision_made)
 
 
 @dataclass
@@ -971,42 +722,6 @@ async def _make_a2a_client(
     return client
 
 
-class _SdkObservedTransport:
-    """Wrap one EMS transport: a SDK CLIENT span per ``send`` in ``both`` mode.
-
-    The vendor EMS path never builds an a2a-sdk client, so the transport decorator cannot reach
-    it. ``a2at_client_call`` gives every send the same protocol span as the a2a-sdk decorator and
-    joins the sample run trace through the traceparent seeded in ``headers``.
-    """
-
-    def __init__(self, transport: ClientTransport, *, config: SampleConfig, operation: str) -> None:
-        self._transport = transport
-        self._config = config
-        self._operation = operation
-
-    async def send(self, request: Any, call_context: ClientCallContext) -> list[dict[str, object]]:
-        """Send one message inside one SDK CLIENT span."""
-        from a2a_t.observability import a2at_client_call
-        from protocol.messages import metadata_to_dict
-        from shared.sdk_observability import sample_attributes, sdk_observability_config
-        from shared.trace_propagation import current_traceparent
-
-        message = request.message
-        traceparent = current_traceparent()
-        headers: dict[str, str] = {"traceparent": traceparent} if traceparent else {}
-        with a2at_client_call(
-            self._operation,
-            headers=headers,
-            task_id=str(message.task_id or "") or None,
-            context_id=str(message.context_id or "") or None,
-            message_id=str(getattr(message, "message_id", "") or "") or None,
-            message_metadata=metadata_to_dict(message.metadata),
-            attributes=sample_attributes(),
-            config=sdk_observability_config(self._config),
-        ):
-            return await self._transport.send(request, call_context)
-
-
 async def build_client_runtime(
     config: SampleConfig,
     scenario: str,
@@ -1283,65 +998,3 @@ async def build_client_runtime(
     )
 
 
-@dataclass
-class PollRuntime:
-    """Minimal runtime that only polls an already-created remote Task.
-
-    A UI restart rehydrates a run from SQLite; replaying the client flow would send a second
-    request. This runtime exposes the same ``a2a_client`` / ``ems_client`` surface that
-    :meth:`RunManager._poll_remote_task` reads, and nothing else.
-    """
-
-    a2a_client: Any | None = None
-    ems_client: EmsClient | None = None
-    httpx_client: httpx.AsyncClient | None = None
-    manual_provider: Any | None = None
-
-    async def run(self, **kwargs: object) -> ClientFlowResult:
-        """Refuse to replay a recovered run."""
-        del kwargs
-        raise RuntimeError("A recovered run can only poll its existing remote Task.")
-
-    async def aclose(self) -> None:
-        """Close the polling HTTP client."""
-        if self.httpx_client is not None:
-            await self.httpx_client.aclose()
-
-
-async def build_poll_runtime(
-    config: SampleConfig,
-    *,
-    discovery: str,
-    env_path: Path | None = None,
-) -> PollRuntime:
-    """Build the client used to poll a remote Task after a UI restart."""
-    if discovery == DISCOVERY_EMS:
-        return PollRuntime(ems_client=EmsClient(EmsConfig.from_config(config)))
-    discovered = await discover_agent(
-        discovery=discovery,
-        organization=AGENT_CARD_ORGANIZATION,
-        name=AGENT_CARD_NAME,
-        direct_base_url=_direct_base_url(config, env_path),
-        ems_a2a_base=config.ems_a2a_base,
-        env_path=env_path,
-    )
-    httpx_client = httpx.AsyncClient(
-        timeout=config.http_timeout_seconds,
-        trust_env=False,
-        headers=_server_auth_headers(config),
-        event_hooks={"request": [inject_outgoing]},
-    )
-    try:
-        a2a_client = await create_client(
-            discovered.agent_card,
-            client_config=ClientConfig(
-                streaming=False,
-                httpx_client=httpx_client,
-                supported_protocol_bindings=[TransportProtocol.HTTP_JSON],
-                use_client_preference=True,
-            ),
-        )
-    except Exception:
-        await httpx_client.aclose()
-        raise
-    return PollRuntime(a2a_client=a2a_client, httpx_client=httpx_client)

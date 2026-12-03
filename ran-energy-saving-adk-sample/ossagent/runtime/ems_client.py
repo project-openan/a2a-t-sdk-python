@@ -8,11 +8,17 @@ three non-standard behaviors the plain a2a-sdk client does not handle:
   information without creating a Task);
 * task cancellation returns HTTP 503.
 
-This module therefore talks to the wire directly: it caches the session token, sends
+This module talks to the wire directly: it caches the session token, sends
 ``POST <base>/message:stream``, skips heartbeat comments, leaves the stream after an idle window,
 falls back to ``GET <base>/tasks/{id}`` polling, and keeps a redacted ``wire.jsonl`` of the
 exchange. The normalized events it produces still go through
 :func:`shared.sse_event_consumer.normalize_event`, so the existing client flow keeps working.
+
+Connection settings live in :mod:`ossagent.runtime.transport.config`, errors in
+:mod:`ossagent.runtime.transport.errors`, frame helpers in
+:mod:`ossagent.runtime.transport.helpers`, and the two transports in
+:mod:`ossagent.runtime.transport.sse` / :mod:`ossagent.runtime.transport.webhook`. This module
+keeps the historical import surface unchanged.
 """
 
 from __future__ import annotations
@@ -22,39 +28,16 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Final
 
 import httpx
-from a2a.client.client import ClientCallContext
-from a2a.types import SendMessageRequest, StreamResponse, TaskPushNotificationConfig
-from a2a_t.core.metadata import (
-    NEGOTIATION_CONTEXT_METADATA_KEY,
-    NEGOTIATION_T_EXTENSION_URI,
-)
-from google.protobuf.json_format import MessageToDict, ParseDict, ParseError
-from protocol.messages import metadata_to_dict
-from shared.config import (
-    DEFAULT_EMS_IDLE_TIMEOUT_SECONDS,
-    DEFAULT_EMS_POLL_AFTER_SECONDS,
-    DEFAULT_EMS_POLL_INTERVAL_SECONDS,
-    DEFAULT_EMS_REQUEST_TIMEOUT_SECONDS,
-    DEFAULT_EMS_SEND_TIMEOUT_SECONDS,
-    SampleConfig,
-)
-from shared.run_constants import PROTOCOL_A2A_T, PROTOCOL_PURE
-from shared.sse_event_consumer import normalize_event, stream_response_payload
 from shared.trace import (
     PHASE_DISPATCH,
     PHASE_EXECUTION,
-    PHASE_NEGOTIATION,
     current_trace,
-    is_report_artifact,
-    record_span,
 )
 from shared.trace_propagation import (
     current_downstream_trace_id,
@@ -63,206 +46,62 @@ from shared.trace_propagation import (
     vendor_request_span,
 )
 
-from ossagent.runtime.client_flow import is_stop_event, is_terminal_event
+from ossagent.runtime.transport import helpers as _helpers
+from ossagent.runtime.transport.config import EmsConfig
+from ossagent.runtime.transport.errors import (
+    SSE_LOCK_ERROR_MARKER,
+    STREAM_CONFLICT_RETRY_DELAYS,
+    EmsAuthError,
+    EmsConfigError,
+    EmsError,
+    EmsNegotiationRequiredError,
+    EmsProtocolError,
+    EmsTimeoutError,
+    _http_error_detail,
+    _sse_lock_note,
+    is_stream_conflict,
+)
+from ossagent.runtime.transport.helpers import (
+    _WIRE_UNSET,
+    DEFAULT_EMS_CONNECT_TIMEOUT_SECONDS,
+    EMS_TERMINAL_STATES,
+    _ems_span,
+    _excerpt,
+    _failure_headers,
+    _first_str,
+    _frame_error_message,
+    _is_hex,
+    _positive_number,
+    _response_headers,
+    _retry_after_seconds,
+    _task_state,
+)
+from ossagent.runtime.transport.sse import EmsSseTransport
+from ossagent.runtime.transport.webhook import EmsWebhookTransport
 from ossagent.runtime.wire_log import redact
 
+__all__ = [
+    "DEFAULT_EMS_CONNECT_TIMEOUT_SECONDS",
+    "EMS_TERMINAL_STATES",
+    "SSE_LOCK_ERROR_MARKER",
+    "STREAM_CONFLICT_RETRY_DELAYS",
+    "EmsAuthError",
+    "EmsClient",
+    "EmsConfig",
+    "EmsConfigError",
+    "EmsError",
+    "EmsNegotiationRequiredError",
+    "EmsProtocolError",
+    "EmsSseTransport",
+    "EmsTimeoutError",
+    "EmsWebhookTransport",
+    "is_stream_conflict",
+]
+
+# Historical private helper imported by the client flow tests.
+_frame_to_event = _helpers._frame_to_event
+
 _LOGGER = logging.getLogger("ran_energy_saving.ems_client")
-
-#: Sentinel meaning "this task did not select a run directory".
-_WIRE_UNSET: Final[object] = object()
-
-#: Task states that end a poll. The vendor spells cancellation with one ``L``.
-EMS_TERMINAL_STATES: Final[frozenset[str]] = frozenset(
-    {
-        "TASK_STATE_COMPLETED",
-        "TASK_STATE_CANCELED",
-        "TASK_STATE_FAILED",
-        "TASK_STATE_REJECTED",
-    }
-)
-
-#: Default request budget of one EMS call.
-DEFAULT_EMS_CONNECT_TIMEOUT_SECONDS: Final[float] = 10.0
-
-#: Upper bound of a stored request/response body excerpt in an error message.
-_ERROR_EXCERPT_LENGTH: Final[int] = 500
-
-#: Response headers kept when an EMS call fails. The vendor puts its quota diagnosis in
-#: ``x-hiro-apigw-err-desc`` / ``x-tiered-rate-limit`` and its recovery hint in ``retry-after``;
-#: the rest identify the exchange. Every other header is dropped before it reaches the wire log.
-_FAILURE_HEADER_NAMES: Final[tuple[str, ...]] = (
-    "date",
-    "retry-after",
-    "x-tiered-rate-limit",
-    "x-hiro-apigw-err-desc",
-    "content-type",
-    "x-request-id",
-)
-
-
-class EmsError(RuntimeError):
-    """Base class of the vendor EMS errors."""
-
-
-class EmsConfigError(EmsError):
-    """Raised when the EMS configuration is incomplete."""
-
-
-class EmsAuthError(EmsError):
-    """Raised when the session token cannot be obtained."""
-
-
-class EmsProtocolError(EmsError):
-    """Raised on an unexpected HTTP status or SSE frame.
-
-    Attributes:
-        http_status: HTTP status of the failed exchange; ``None`` for a non-HTTP failure.
-        retry_after: ``Retry-After`` of that response in seconds, when the EMS sent a usable one.
-    """
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        http_status: int | None = None,
-        retry_after: float | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.http_status = http_status
-        self.retry_after = retry_after
-
-
-#: Delays before retrying a follow-up the vendor refused with ``TASK_STREAM_CONFLICT``. The vendor
-#: asks the client to close the previous stream; the webhook path owns no stream, so a short
-#: backoff is the only client-side action. The answer carries the same message id, so a vendor that
-#: deduplicates retries does not apply the answer twice.
-STREAM_CONFLICT_RETRY_DELAYS: Final[tuple[float, ...]] = (2.0, 4.0)
-
-#: The vendor's HTTP 500 body when a context still has an SSE stream registered: ``Agent SSE lock
-#: already held``. The SSE transport closes its own response as soon as the pure flow sees
-#: ``INPUT_REQUIRED`` (``EmsSseTransport.send``), so there is nothing left for the client to close;
-#: the remaining serialization is vendor-side. Deliberately not retried (2026-11-26 decision): a
-#: retry could apply the same answer twice if the vendor processed it before releasing the lock.
-SSE_LOCK_ERROR_MARKER: Final[str] = "agent sse lock"
-
-
-def is_stream_conflict(exc: BaseException) -> bool:
-    """Return whether one EMS error is the transient per-Task stream conflict."""
-    if not isinstance(exc, EmsProtocolError) or exc.http_status != 409:
-        return False
-    message = str(exc)
-    return "TASK_STREAM_CONFLICT" in message or "active stream" in message.lower()
-
-
-def _sse_lock_note(body: str) -> str:
-    """Return the vendor-lock explanation appended to an EMS error, or an empty string."""
-    if SSE_LOCK_ERROR_MARKER in body.lower():
-        return " (EMS-side SSE lock still held; the client does not retry)"
-    return ""
-
-
-def _http_error_detail(exc: httpx.HTTPError) -> str:
-    """Return a self-describing HTTP error string.
-
-    ``str(httpx.ReadTimeout())`` is empty, so the field UI showed a bare
-    ``EMS A2A request failed:`` and the operator could not tell a timeout from a protocol error.
-    """
-    text = str(exc).strip()
-    name = type(exc).__name__
-    return f"{name}: {text}" if text else name
-
-
-class EmsTimeoutError(EmsError):
-    """Raised when a Task does not reach a terminal state within the budget."""
-
-
-class EmsNegotiationRequiredError(EmsError):
-    """Raised when the EMS answers with a message instead of creating a Task.
-
-    This is a transport-level fact (no ``task`` frame), not a semantic guess: the sample does not
-    implement the A2A-T negotiation fallback.
-
-    Attributes:
-        context_id: Context id the EMS expects the follow-up to carry, when present.
-        text: Full text of the EMS message.
-    """
-
-    def __init__(self, context_id: str, text: str) -> None:
-        self.context_id = context_id
-        self.text = text
-        detail = text.strip() or "the EMS asked for more information"
-        super().__init__(f"The EMS did not create a Task: {detail}")
-
-
-@dataclass(frozen=True)
-class EmsConfig:
-    """Resolved vendor EMS connection settings.
-
-    Attributes:
-        a2a_base: Full A2A surface URL (``.../a2a/json``).
-        token_url: Session endpoint.
-        token_user: Northbound user name.
-        token_value: Password; excluded from ``repr``.
-        verify_tls: Whether TLS certificates are verified.
-        idle_timeout: Seconds without a ``data:`` frame before switching to polling.
-        request_timeout: Per-request budget.
-        poll_interval: Seconds between task polls.
-        poll_after_silence: Silence before a non-terminal Task is handed to background tracking.
-        defer_to_tracker: Whether the process owns a background tracker for the Task.
-        token_refresh_skew: Refresh the token this many seconds before it expires.
-        wire_log: Whether the raw exchange is written to ``wire.jsonl``.
-    """
-
-    a2a_base: str
-    token_url: str
-    token_user: str
-    token_value: str = field(repr=False)
-    verify_tls: bool = False
-    idle_timeout: float = DEFAULT_EMS_IDLE_TIMEOUT_SECONDS
-    read_after_send: bool = True
-    request_timeout: float = DEFAULT_EMS_REQUEST_TIMEOUT_SECONDS
-    send_timeout: float = DEFAULT_EMS_SEND_TIMEOUT_SECONDS
-    poll_interval: float = DEFAULT_EMS_POLL_INTERVAL_SECONDS
-    poll_after_silence: float = DEFAULT_EMS_POLL_AFTER_SECONDS
-    defer_to_tracker: bool = False
-    token_refresh_skew: float = 60.0
-    wire_log: bool = True
-
-    @classmethod
-    def from_config(cls, config: SampleConfig) -> EmsConfig:
-        """Build the settings from one sample configuration.
-
-        Raises:
-            EmsConfigError: when one of the four required values is empty.
-        """
-        missing = [
-            name
-            for name, value in (
-                ("A2AT_SAMPLE_EMS_A2A_BASE", config.ems_a2a_base),
-                ("A2AT_SAMPLE_EMS_TOKEN_URL", config.ems_token_url),
-                ("A2AT_SAMPLE_EMS_TOKEN_USER", config.ems_token_user),
-                ("A2AT_SAMPLE_EMS_TOKEN_VALUE", config.ems_token_value),
-            )
-            if not value.strip()
-        ]
-        if missing:
-            raise EmsConfigError(f"EMS configuration is missing {', '.join(missing)}")
-        return cls(
-            a2a_base=config.ems_a2a_base.rstrip("/"),
-            token_url=config.ems_token_url,
-            token_user=config.ems_token_user,
-            token_value=config.ems_token_value,
-            verify_tls=config.ems_verify_tls,
-            idle_timeout=config.ems_idle_timeout,
-            read_after_send=config.ems_read_after_send,
-            request_timeout=config.ems_request_timeout,
-            send_timeout=config.ems_send_timeout,
-            poll_interval=config.ems_poll_interval,
-            poll_after_silence=config.ems_poll_after_silence,
-            defer_to_tracker=config.defer_to_tracker,
-            wire_log=config.ems_wire_log,
-        )
-
 
 class EmsClient:
     """Session token, raw SSE stream, task polling and wire log of one vendor EMS."""
@@ -958,636 +797,3 @@ class EmsClient:
             _LOGGER.debug("wire log write failed", exc_info=True)
 
 
-class EmsSseTransport:
-    """Existing client-flow transport backed by :class:`EmsClient`.
-
-    It converts raw JSON frames back into ``StreamResponse`` objects so
-    :func:`shared.sse_event_consumer.normalize_event` stays the single normalization point.
-    """
-
-    def __init__(
-        self,
-        client: EmsClient,
-        *,
-        protocol: str = PROTOCOL_A2A_T,
-        request_timeout: float | None = None,
-        read_after_send: bool | None = None,
-    ) -> None:
-        """Create one transport.
-
-        Args:
-            client: raw EMS client.
-            protocol: interaction protocol; only ``a2a-t`` sends extension headers.
-            request_timeout: terminal-poll budget; defaults to the client configuration.
-            read_after_send: keep reading a negotiation-response stream for the next proposal;
-                defaults to the client configuration.
-        """
-        self._client = client
-        self._protocol = protocol
-        self._request_timeout = client.config.request_timeout if request_timeout is None else request_timeout
-        self._read_after_send = client.config.read_after_send if read_after_send is None else read_after_send
-        self._event_sink: Any | None = None
-
-    def set_event_sink(self, event_sink: Any | None) -> None:
-        """Attach the live event sink used by ``run_client_flow``."""
-        self._event_sink = event_sink
-
-    def _emit(self, event: dict[str, object]) -> None:
-        """Forward one normalized event to the attached sink, when any."""
-        if self._event_sink is not None:
-            self._event_sink(event)
-
-    async def send(
-        self,
-        request: SendMessageRequest,
-        call_context: ClientCallContext,
-    ) -> list[dict[str, object]]:
-        """Send one message and return the normalized events up to the first stop point.
-
-        Raises:
-            EmsNegotiationRequiredError: when the EMS returns a message without a Task.
-            EmsProtocolError: on a malformed frame or an unexpected HTTP status.
-        """
-        payload = MessageToDict(request)
-        extension_header = ""
-        if self._protocol == PROTOCOL_A2A_T:
-            extension_header = str(call_context.service_parameters.get("A2A-Extensions", "") or "")
-        events: list[dict[str, object]] = []
-        task_id: str | None = None
-        # The vendor answers a negotiation response on a new stream; after ACCEPT the next
-        # proposal carries a *new* negotiation id on the same context id. Returning at the first
-        # structured message would drop it, so response sends keep reading until the stream idles
-        # or reaches a terminal Task.
-        read_after_send = self._read_after_send and _is_negotiation_response(payload)
-        async for frame in self._client.stream_message(payload, extension_header=extension_header):
-            if "message" in frame and task_id is None:
-                message = frame.get("message")
-                if isinstance(message, Mapping):
-                    metadata = message.get("metadata")
-                    if isinstance(metadata, Mapping) and _is_negotiation_metadata(metadata):
-                        # A structured negotiation: let the existing flow read the
-                        # Negotiation-T metadata and ask the decision provider.
-                        event = _frame_to_event(frame)
-                        events.append(event)
-                        self._emit(event)
-                        if not read_after_send:
-                            return events
-                        continue
-                    if self._protocol == PROTOCOL_PURE:
-                        # A pure request declares no Negotiation-T extension, so the vendor
-                        # answers with a plain agent message. It is the turn boundary for the
-                        # pure flow, exactly like the webhook transport already treats it.
-                        event = _frame_to_event(frame)
-                        events.append(event)
-                        self._emit(event)
-                        return events
-                    context_id = _context_id(message)
-                    text = _message_text(message)
-                    self._client.record_error("EmsNegotiationRequiredError", text, frame)
-                    _ems_span(
-                        phase=PHASE_NEGOTIATION,
-                        title="RAN side asked for more information",
-                        title_key="emsNegotiation",
-                        detail={"contextId": context_id, "text": text[:1000]},
-                    )
-                    raise EmsNegotiationRequiredError(context_id, text)
-            if "task" in frame:
-                task = frame.get("task")
-                if isinstance(task, Mapping) and isinstance(task.get("id"), str):
-                    task_id = task["id"]
-            event = _frame_to_event(frame)
-            if event.get("kind") == "raw":
-                self._client.record_error("ParseError", "Unrecognized StreamResponse frame", frame)
-            events.append(event)
-            self._emit(event)
-            if self._protocol == PROTOCOL_PURE and _is_input_required(event):
-                # Pure A2A: INPUT_REQUIRED is the server's turn boundary; do not wait for a
-                # terminal state that arrives only after the client answers.
-                return events
-            if is_stop_event(event):
-                break
-        has_negotiation = any(
-            isinstance(event.get("metadata"), Mapping) and _is_negotiation_metadata(event["metadata"])
-            for event in events
-        )
-        if (
-            task_id is not None
-            and not has_negotiation
-            and not any(is_terminal_event(event) for event in events)
-            and not self._client.config.defer_to_tracker
-        ):
-            try:
-                task = await self._client.wait_for_terminal(task_id, timeout=self._request_timeout)
-            except EmsTimeoutError:
-                _LOGGER.warning(
-                    "EMS task %s did not finish within %.0fs; returning the events received",
-                    task_id,
-                    self._request_timeout,
-                )
-            else:
-                # The terminal comes from the poll fallback, not from a wire frame: it ends the
-                # call for the caller but stays out of the event stream (trace / demo state).
-                events.append(_frame_to_event({"task": task}))
-        return events
-
-    async def cancel(self, task_id: str, call_context: ClientCallContext | None = None) -> None:
-        """Cancel one Task; the known HTTP 503 is not an error."""
-        del call_context
-        await self._client.cancel_task(task_id)
-
-
-class EmsWebhookTransport:
-    """Client-flow transport for the vendor's non-streaming ``message:send`` + webhook mode.
-
-    The real EMS is addressed with ``POST <base>/message:send``; task progress arrives through the
-    embedded webhook receiver. The initial reply is inspected first because a negotiation message
-    may be returned synchronously; pushed events are then consumed until a terminal state, a
-    negotiation message or the idle backstop.
-    """
-
-    def __init__(
-        self,
-        client: EmsClient,
-        *,
-        queue: asyncio.Queue[dict[str, object]],
-        push_url: str,
-        push_token: str,
-        push_auth_credentials: str = "",
-        protocol: str = PROTOCOL_A2A_T,
-        idle_timeout: float = DEFAULT_EMS_IDLE_TIMEOUT_SECONDS,
-        bind: Callable[[str | None, str | None], None] | None = None,
-        context_id: str = "",
-        register_push_config: bool = True,
-        retry_delays: tuple[float, ...] = STREAM_CONFLICT_RETRY_DELAYS,
-        attached: asyncio.Event | None = None,
-        on_task_bound: Callable[[str, str], Awaitable[None]] | None = None,
-    ) -> None:
-        """Create one webhook transport.
-
-        Args:
-            client: raw EMS client.
-            queue: queue fed by the webhook router for this run only.
-            push_url: callback URL registered inline on every request.
-            push_token: push token registered inline; the vendor ignores it.
-            push_auth_credentials: ``user:password`` registered as the push Basic auth. The vendor
-                rejects a push config without ``id`` or ``authentication`` with 500 INTERNAL.
-            protocol: interaction protocol; only ``a2a-t`` sends extension headers.
-            idle_timeout: backstop when no push arrives.
-            bind: optional callback binding ``(task_id, context_id)`` to this run's queue. The
-                vendor ignores the push token, so task/context identity is the only way to route
-                its pushes on a process-level receiver.
-            context_id: optional client-assigned A2A context id stamped on the first message, so
-                every pushed event is routable from its ``contextId`` before a Task reply arrives.
-            register_push_config: whether a message that names no Task registers the webhook
-                inline. A follow-up that answers a vendor question keeps the registration made by
-                the original request; registering again is rejected by the real EMS.
-            retry_delays: backoff schedule for a transient ``TASK_STREAM_CONFLICT``; tests pass an
-                empty tuple to keep the retry immediate.
-            attached: caller-attachment lease. When it is still unset, the phase waits for the
-                next push without an idle deadline: the A2A client's stream is open, so the caller
-                must see the vendor's question on that stream instead of a background handoff. The
-                lease is set by the request handler when the caller disconnects.
-            on_task_bound: called with ``(task_id, context_id)`` as soon as the vendor identity is
-                known, so the outer↔downstream binding is durable before a long wait.
-        """
-        self._retry_delays = retry_delays
-        self._client = client
-        self._queue = queue
-        self._push_url = push_url
-        self._push_token = push_token
-        self._push_auth_credentials = push_auth_credentials
-        self._protocol = protocol
-        self._idle_timeout = idle_timeout
-        self._bind = bind
-        self._context_id = context_id
-        self._register_push_config = register_push_config
-        self._attached = attached
-        self._on_task_bound = on_task_bound
-        self._event_sink: Any | None = None
-        #: Status message ids already returned by a synchronous reply or consumed from a push.
-        #: The EMS reports every status on both channels with one id, and its webhook retry sender
-        #: may deliver it more than once; the phase-level dedupe lives here so every protocol and
-        #: every round of the same run shares it.
-        self._seen_message_ids: set[str] = set()
-
-    def set_event_sink(self, event_sink: Any | None) -> None:
-        """Attach the live event sink used by ``run_client_flow``."""
-        self._event_sink = event_sink
-
-    def _emit(self, event: dict[str, object]) -> None:
-        """Forward one normalized event to the attached sink, when any."""
-        if self._event_sink is not None:
-            self._event_sink(event)
-
-    def _remember_message(self, event: Mapping[str, object]) -> bool:
-        """Record one inbound status message id; ``True`` when it was already seen.
-
-        Only a push is dropped on a repeat. The synchronous reply of the current send is the
-        authoritative answer to that request even when the same status was observed earlier, so a
-        repeated id there must not swallow the phase's only event.
-        """
-        message_id = _optional_str(event.get("message_id"))
-        if not message_id:
-            return False
-        if message_id in self._seen_message_ids:
-            return True
-        self._seen_message_ids.add(message_id)
-        return False
-
-    def _bind_context(self, request: SendMessageRequest) -> None:
-        """Stamp and bind the run's A2A context before the request leaves the process.
-
-        A Modify send already names the Task it continues, so the Task identity is handed over to
-        this run before the HTTP call: a push that beats the reply is routable from the send on,
-        without a window where only the previous run ever owned the Task.
-        """
-        if not self._context_id:
-            return
-        if not request.message.context_id:
-            request.message.context_id = self._context_id
-        if self._bind is not None:
-            self._bind(_optional_str(request.message.task_id), request.message.context_id)
-
-    async def send(
-        self,
-        request: SendMessageRequest,
-        call_context: ClientCallContext,
-    ) -> list[dict[str, object]]:
-        """Send one non-streaming message, register the webhook, and collect its events."""
-        self._bind_context(request)
-        # Only the send that creates the Task asks for a non-blocking reply: the webhook contract
-        # depends on it. A Modify (``task_id`` set) continues a Task that already exists, and a
-        # Negotiation-T reply names no Task at all, so there is nothing to return immediately —
-        # the vendor asks for those two to carry no ``returnImmediately`` (their own modify and
-        # negotiation sample messages carry no ``configuration`` at all).
-        if not request.message.task_id and not _is_negotiation_metadata(
-            metadata_to_dict(request.message.metadata)
-        ):
-            request.configuration.return_immediately = True
-        if (
-            not request.message.task_id
-            and self._register_push_config
-            and not _is_negotiation_metadata(metadata_to_dict(request.message.metadata))
-        ):
-            # Register the webhook only on the message that creates the Task. A Modify send
-            # continues an existing Task whose registration is still in force, and the vendor
-            # answers a second registration for that Task with "config already exists". A
-            # Negotiation-T reply creates nothing: the vendor rejects a push configuration on it,
-            # even when the reply carries no task id.
-            config = TaskPushNotificationConfig(id=str(uuid.uuid4()), url=self._push_url)
-            if self._push_auth_credentials:
-                # The vendor uses Basic authentication for the callback. Sending the SDK token as
-                # well is noise the EMS may ignore (or reject); keep the two modes exclusive.
-                config.authentication.scheme = "Basic"
-                config.authentication.credentials = self._push_auth_credentials
-            elif self._push_token:
-                config.token = self._push_token
-            request.configuration.task_push_notification_config.CopyFrom(config)
-        extension_header = ""
-        if self._protocol == PROTOCOL_A2A_T:
-            extension_header = str(call_context.service_parameters.get("A2A-Extensions", "") or "")
-        payload = MessageToDict(request)
-        response_mode = _is_negotiation_response(payload)
-        reply = await self._send_with_stream_conflict_retry(payload, extension_header)
-        events: list[dict[str, object]] = []
-        reply_event = _reply_event(reply)
-        # The vendor also pushes this same status; remember the reply's id before waiting so the
-        # queued twin is recognised regardless of which channel arrives first.
-        self._remember_message(reply_event)
-        events.append(reply_event)
-        self._emit(reply_event)
-        task_id = _optional_str(reply_event.get("task_id"))
-        event_context_id = _optional_str(reply_event.get("context_id"))
-        if self._bind is not None:
-            # The vendor ignores the push token, so the task/context identity is the only way to
-            # tell this run's pushes from another concurrent run's on the shared callback port.
-            self._bind(task_id, event_context_id)
-        if self._on_task_bound is not None and task_id:
-            # Persist the outer↔downstream identity before a potentially hours-long wait: a
-            # process restart adopts the Task from it.
-            await self._on_task_bound(task_id, event_context_id or "")
-        if self._protocol == PROTOCOL_PURE and _is_input_required(reply_event):
-            return events
-        if _is_negotiation_event(reply_event):
-            # A synchronous negotiation reply is the whole response for an initial send. For a
-            # negotiation response, the vendor may push the next proposal on the same webhook, so
-            # keep waiting like the SSE response path.
-            if not response_mode:
-                return events
-        elif is_stop_event(reply_event):
-            return events
-        # A process-owned run manager keeps polling the Task itself, so it does not need to
-        # hold this callback quiet for the whole HTTP budget; it takes over after the shorter
-        # silence window. Without a tracker the phase keeps the original idle backstop.
-        budget = (
-            self._client.config.poll_after_silence
-            if self._client.config.defer_to_tracker and task_id
-            else self._idle_timeout
-        )
-        # One budget per phase, counted from the reply: a vendor that keeps pushing (every 15 s
-        # forever) must not restart the clock, or the phase and its caller never end. While the
-        # caller's A2A stream is still attached there is no deadline at all: the caller is reading
-        # this phase and must receive the vendor's next question on its own stream.
-        deadline = asyncio.get_running_loop().time() + budget
-        while True:
-            pushed: dict[str, object]
-            if self._attached is not None and not self._attached.is_set():
-                pushed_or_none = await self._wait_attached()
-                if pushed_or_none is None:
-                    # The caller disconnected: return what we have and let the tracker keep
-                    # observing the Task.
-                    _LOGGER.info("caller detached; returning the events received so far")
-                    return events
-                pushed = pushed_or_none
-            else:
-                remaining = max(deadline - asyncio.get_running_loop().time(), 0.0)
-                try:
-                    pushed = await asyncio.wait_for(self._queue.get(), timeout=remaining)
-                except asyncio.TimeoutError:
-                    _LOGGER.info(
-                        "EMS webhook phase idle for %.0fs; returning the events received%s",
-                        budget,
-                        " (handing the task to background tracking)" if budget != self._idle_timeout else "",
-                    )
-                    return events
-            event = _frame_to_event(pushed)
-            duplicate = self._remember_message(event)
-            # Record the frame even when the flow ignores it: wire.jsonl is evidence, and a
-            # dropped duplicate must stay visible (with its reason) rather than disappear.
-            recorder = getattr(self._client, "record_inbound", None)
-            if callable(recorder):
-                recorder(pushed, source="webhook", dropped="duplicate" if duplicate else "")
-            if duplicate:
-                _LOGGER.info(
-                    "ignoring a duplicate webhook push: message_id=%s state=%s",
-                    event.get("message_id"),
-                    event.get("state"),
-                )
-                continue
-            events.append(event)
-            self._emit(event)
-            task_id = _optional_str(event.get("task_id")) or task_id
-            if self._protocol == PROTOCOL_PURE and _is_input_required(event):
-                return events
-            if is_stop_event(event) or is_report_artifact(event) or _is_negotiation_event(event):
-                return events
-
-    async def _wait_attached(self) -> dict[str, object] | None:
-        """Wait for the next push while the caller is attached; ``None`` when it disconnects.
-
-        No idle deadline applies here: the caller's A2A stream owns the phase, and the A2A client
-        stops its stream at ``INPUT_REQUIRED``, so a question reaches the page directly instead of
-        a background handoff.
-        """
-        assert self._attached is not None
-        push_task = asyncio.create_task(self._queue.get())
-        detach_task = asyncio.create_task(self._attached.wait())
-        try:
-            done, _ = await asyncio.wait(
-                {push_task, detach_task},
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-        finally:
-            for task in (push_task, detach_task):
-                if not task.done():
-                    task.cancel()
-        if push_task in done:
-            return push_task.result()
-        return None
-
-    async def _send_with_stream_conflict_retry(
-        self,
-        payload: Mapping[str, object],
-        extension_header: str,
-    ) -> dict[str, object]:
-        """Send once, retrying the vendor's transient per-Task stream conflict.
-
-        The vendor answers a follow-up while it still considers the Task stream active with HTTP
-        409 ``TASK_STREAM_CONFLICT``. The webhook path owns no stream to close, so the client waits
-        briefly and retries the same message; the message id is unchanged, so a vendor that
-        deduplicates does not apply the answer twice.
-        """
-        attempt = 0
-        while True:
-            try:
-                return await self._client.send_message(payload, extension_header=extension_header)
-            except EmsProtocolError as exc:
-                if attempt >= len(self._retry_delays) or not is_stream_conflict(exc):
-                    raise
-                delay = self._retry_delays[attempt]
-                attempt += 1
-                _LOGGER.warning(
-                    "EMS task stream busy (TASK_STREAM_CONFLICT); retrying in %.0fs (attempt %d/%d)",
-                    delay,
-                    attempt,
-                    len(self._retry_delays),
-                )
-                await asyncio.sleep(delay)
-
-    async def cancel(self, task_id: str, call_context: ClientCallContext | None = None) -> None:
-        """Cancel one Task; the known HTTP 503 is not an error."""
-        del call_context
-        await self._client.cancel_task(task_id)
-
-
-def _reply_event(reply: Mapping[str, object]) -> dict[str, object]:
-    """Normalize one ``message:send`` reply into the shared event shape."""
-    raw = dict(reply)
-    if "task" in reply or "message" in reply:
-        event = _frame_to_event(reply)
-    elif isinstance(reply.get("id"), str) and "status" in reply:
-        event = _frame_to_event({"task": reply})
-    elif isinstance(reply.get("messageId"), str):
-        event = _frame_to_event({"message": reply})
-    else:
-        event = _frame_to_event(reply)
-    # The reply the vendor sent, before templateSpecific shaping: this is the raw response the
-    # On-the-wire panel must show.
-    event["wireBody"] = raw
-    return event
-
-
-def _is_negotiation_event(event: Mapping[str, object]) -> bool:
-    """Return whether one normalized event carries structured negotiation metadata."""
-    metadata = event.get("metadata")
-    return isinstance(metadata, Mapping) and _is_negotiation_metadata(metadata)
-
-
-def _frame_to_event(frame: Mapping[str, object]) -> dict[str, object]:
-    """Convert one raw JSON frame into the normalized event shape."""
-    raw = dict(frame)
-    try:
-        response = StreamResponse()
-        ParseDict(stream_response_payload(frame), response)
-        event = normalize_event(response)
-    except (ParseError, TypeError, ValueError):
-        return {"kind": "raw", "frame": raw, "wireBody": raw}
-    event["wireBody"] = raw
-    return event
-
-
-def _task_state(task: Mapping[str, object]) -> str:
-    """Return the state name of one Task document."""
-    status = task.get("status")
-    if isinstance(status, Mapping):
-        state = status.get("state")
-        if isinstance(state, str):
-            return state
-    state = task.get("state")
-    return state if isinstance(state, str) else ""
-
-
-def _message_text(message: Mapping[str, object]) -> str:
-    """Return the first text part of one Message JSON document."""
-    parts = message.get("parts")
-    if isinstance(parts, list) and parts:
-        first = parts[0]
-        if isinstance(first, Mapping) and isinstance(first.get("text"), str):
-            return str(first["text"])
-    return ""
-
-
-def _context_id(message: Mapping[str, object]) -> str:
-    """Return the context id of one Message JSON document."""
-    for key in ("contextId", "context_id"):
-        value = message.get(key)
-        if isinstance(value, str):
-            return value
-    return ""
-
-
-def _optional_str(value: object) -> str | None:
-    """Return a stripped string value, ``None`` for a missing or non-string value."""
-    if not isinstance(value, str):
-        return None
-    return value.strip() or None
-
-
-def _first_str(data: Mapping[str, object], *keys: str) -> str:
-    """Return the first non-empty string value among ``keys``."""
-    for key in keys:
-        value = data.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
-
-
-def _positive_number(value: object, *, default: float) -> float:
-    """Return a positive finite number, or ``default`` for a missing/invalid value."""
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        return default
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    return number if number > 0 else default
-
-
-def _excerpt(text: str, limit: int = _ERROR_EXCERPT_LENGTH) -> str:
-    """Return a short single-line excerpt of one response body."""
-    compact = " ".join(text.split())
-    if not compact:
-        # The vendor answers a quota rejection with an empty body; an empty excerpt would make
-        # the error read ``HTTP 429: `` and hide that the body was in fact empty.
-        return "<empty body>"
-    return compact[:limit] + ("..." if len(compact) > limit else "")
-
-
-def _failure_headers(response: httpx.Response) -> dict[str, str]:
-    """Return the whitelisted headers of one failed response (credentials are never included)."""
-    return {name: response.headers[name] for name in _FAILURE_HEADER_NAMES if name in response.headers}
-
-
-def _response_headers(response: httpx.Response) -> dict[str, str]:
-    """Return every header of one successful response; :func:`redact` masks credentials."""
-    return {name: value for name, value in response.headers.items()}
-
-
-def _retry_after_seconds(response: httpx.Response) -> float | None:
-    """Return the response's ``Retry-After`` in seconds, or ``None`` when absent or unusable.
-
-    Only the delta-seconds form is parsed; an HTTP-date is ignored so a parsing mistake can never
-    produce a huge or negative delay.
-    """
-    value = response.headers.get("retry-after", "").strip()
-    if not value:
-        return None
-    try:
-        seconds = float(value)
-    except ValueError:
-        return None
-    return seconds if seconds > 0 else None
-
-
-def _is_negotiation_metadata(metadata: Mapping[str, object]) -> bool:
-    """Return whether one message metadata map carries a structured negotiation."""
-    return NEGOTIATION_T_EXTENSION_URI in metadata or NEGOTIATION_CONTEXT_METADATA_KEY in metadata
-
-
-def _is_input_required(event: Mapping[str, object]) -> bool:
-    """Return whether one normalized event hands the turn back to the client (pure A2A)."""
-    return event.get("state") == "TASK_STATE_INPUT_REQUIRED"
-
-
-def _is_negotiation_response(payload: Mapping[str, object]) -> bool:
-    """Return whether an outbound payload is a negotiation response (not the initial Task-T)."""
-    message = payload.get("message")
-    if not isinstance(message, Mapping):
-        return False
-    metadata = message.get("metadata")
-    if not isinstance(metadata, Mapping):
-        return False
-    context = metadata.get(NEGOTIATION_CONTEXT_METADATA_KEY)
-    if not isinstance(context, Mapping):
-        return False
-    performative = context.get("performative")
-    return isinstance(performative, str) and performative.upper() in {
-        "ACCEPT",
-        "PROPOSE",
-        "REJECT",
-        "ABORT",
-    }
-
-
-def _frame_error_message(frame: Mapping[str, object]) -> str:
-    """Render the vendor's ``error`` envelope as one readable message."""
-    error = frame.get("error")
-    if isinstance(error, Mapping):
-        code = error.get("code")
-        message = str(error.get("message") or "").strip()
-        status = str(error.get("status") or "").strip()
-        parts = [part for part in (status, f"code={code}" if code is not None else "") if part]
-        prefix = f"EMS error frame ({', '.join(parts)})" if parts else "EMS error frame"
-        return f"{prefix}: {message or _excerpt(json.dumps(dict(frame), ensure_ascii=False))}"
-    return f"EMS error frame: {_excerpt(json.dumps(dict(frame), ensure_ascii=False))}"
-
-
-def _ems_span(
-    *,
-    phase: str,
-    title: str,
-    title_key: str,
-    detail: Mapping[str, object] | None = None,
-) -> None:
-    """Emit one developer-evidence span of the raw EMS exchange.
-
-    The kind is ``transport``, not ``tool``: these rows are wire evidence (token acquisition,
-    stream opens, every poll), not model tool calls. Only the ``full`` trace level exports them,
-    so a real-EMS long task does not add one ``tool`` observation per poll.
-    """
-    payload = dict(detail or {})
-    payload["titleKey"] = title_key
-    record_span(
-        kind="transport",
-        phase=phase,
-        title=title,
-        prefix="ems",
-        actor="ems",
-        side="client",
-        detail=payload,
-    )
-
-
-def _is_hex(value: str, length: int) -> bool:
-    """Return whether ``value`` is exactly ``length`` lowercase hex digits."""
-    return len(value) == length and all(char in "0123456789abcdef" for char in value)
