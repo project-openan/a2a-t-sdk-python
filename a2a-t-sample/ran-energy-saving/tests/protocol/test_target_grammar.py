@@ -39,6 +39,10 @@ from protocol.target_grammar import (
             "{00:00-07:00,2Mbps}, {07:00~23:00, 20Mbps}",
             ["{00:00-07:00,2Mbps}", "{07:00-23:00,20Mbps}"],
         ),
+        # The operator corpus writes the same rate as ``Mbit/s``; both spellings are the same
+        # target and must canonicalize to the Task-T form.
+        ("{08:00-12:00, 10Mbit/s}, {12:00-18:00, 5Mbit/s}", ["{08:00-12:00,10Mbps}", "{12:00-18:00,5Mbps}"]),
+        ("{08:00~18:00, 2 mbit/s}", ["{08:00-18:00,2Mbps}"]),
     ],
 )
 def test_the_grammar_reads_every_notation_the_repository_writes(text: str, expected: list[str]) -> None:
