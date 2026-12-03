@@ -19,6 +19,7 @@ import asyncio
 import logging
 import sqlite3
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -445,10 +446,11 @@ def build_manual_answer_prompt(
 class AdkDecisionProvider:
     """Decision provider backed by the ``ossagent.decision.decision_model`` model call.
 
-    The provider keeps one ADK session per negotiation session id, so the model sees the previous
-    proposals and decisions of the same negotiation. Sessions live in the client database when one
-    is configured and in memory otherwise; a durable session stays as an audit record for the
-    configured retention window (see :func:`sweep_stale_sessions`). The structured
+    The provider keeps one ADK session per (run, negotiation) pair, so the model sees the previous
+    proposals and decisions of the same negotiation without inheriting another run's history.
+    Sessions live in the client database when one is configured and in memory otherwise; a durable
+    session stays as an audit record for the configured retention window (see
+    :func:`sweep_stale_sessions`). The structured
     ``NegotiationDecision`` is read from the final event's ``output`` when ADK parsed it and from the
     final text content otherwise.
     """
@@ -467,6 +469,7 @@ class AdkDecisionProvider:
         agent_factory: Callable[[BaseLlm], Any] | None = None,
         policy: ClientPolicy | None = None,
         max_tool_calls: int = DEFAULT_MAX_TOOL_CALLS,
+        run_id: str = "",
     ) -> None:
         """Create one ADK-backed provider.
 
@@ -490,6 +493,9 @@ class AdkDecisionProvider:
             policy: Static client acceptance policy stated in every decision prompt.
             max_tool_calls: Tool responses one decision turn may consume before the provider asks
                 the model for its answer instead of another call.
+            run_id: Client run id. It scopes the ADK session id, so two runs that reuse the same
+                wire negotiation id never share model history. An empty id gives this provider
+                instance a private scope instead of falling back to a process constant.
 
         Raises:
             ValueError: when neither ``agent`` nor ``agent_factory`` is supplied.
@@ -515,6 +521,10 @@ class AdkDecisionProvider:
             auto_create_session=True,
         )
         self._user_id = user_id
+        # A run is the conversation boundary: the same vendor negotiation id may repeat in another
+        # run, so the ADK session id carries the run scope. Without one, this provider instance is
+        # the scope; it must never collapse to a process constant.
+        self._session_scope = run_id.strip() or uuid.uuid4().hex
         self._fallback = fallback_decision
         self._user_request = user_request
         self._conversation_context = conversation_context
@@ -762,8 +772,8 @@ class AdkDecisionProvider:
         )
 
     def _session_id(self, negotiation_id: str) -> str:
-        """Return the ADK session id of one negotiation session."""
-        return f"ran-client-{negotiation_id}"
+        """Return the ADK session id of one negotiation session of this run."""
+        return f"ran-client-{self._session_scope}-{negotiation_id}"
 
     def _fallback_or_raise(self, message: str) -> NegotiationDecision:
         """Return the configured fallback decision or raise a provider error."""
