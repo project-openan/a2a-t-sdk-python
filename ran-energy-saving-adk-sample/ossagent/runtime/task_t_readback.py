@@ -52,7 +52,9 @@ _LABEL_PATTERN: Final[re.Pattern[str]] = re.compile(
         for labels in _CONTEXT_LABELS.values()
         for label in labels
     )
-    + r")\s*[:：]",
+    # The template numbers repeated context entries (``Site list 1: ...``); the index is part of
+    # the label, not a word in the value.
+    + r")\s*(?:\d+\s*)?[:：]",
     re.IGNORECASE,
 )
 

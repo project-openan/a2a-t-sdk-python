@@ -165,6 +165,29 @@ def test_build_decision_prompt_carries_the_original_request() -> None:
     assert "no reasoning" in DECISION_INSTRUCTION
 
 
+def test_build_decision_prompt_carries_the_dispatched_task_t() -> None:
+    """A Modify correction must survive the decision; the raw request may still overlap."""
+    prompt = build_decision_prompt(
+        _view("feasibility"),
+        _session(1),
+        user_request="... 5 Mbit/s from 11:00 to 18:00.",
+        current_task_t=(
+            "## Operation Type\nModify\n\n## Task Context\n"
+            "target {08:00-12:00,10Mbps}, {12:00-18:00,5Mbps}"
+        ),
+    )
+
+    assert "Current dispatched Task-T" in prompt
+    assert "{12:00-18:00,5Mbps}" in prompt
+    assert "Do not rebuild the target" in prompt
+
+
+def test_build_decision_prompt_omits_an_absent_task_t_block() -> None:
+    prompt = build_decision_prompt(_view("feasibility"), _session(1))
+
+    assert "Current dispatched Task-T" not in prompt
+
+
 def test_build_decision_prompt_carries_the_decision_basis() -> None:
     """Shared principles and case conditions are the agent's own acceptance ground."""
     from shared.models import DecisionBasis

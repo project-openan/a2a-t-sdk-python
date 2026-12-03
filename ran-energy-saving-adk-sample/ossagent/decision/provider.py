@@ -62,6 +62,10 @@ _UNSET: Final[object] = object()
 _USER_REQUEST: ContextVar[object] = ContextVar("a2at_decision_user_request", default=_UNSET)
 _CONVERSATION_CONTEXT: ContextVar[object] = ContextVar("a2at_decision_conversation_context", default=_UNSET)
 _DECISION_BASIS: ContextVar[object] = ContextVar("a2at_decision_basis", default=_UNSET)
+#: The Task-T actually dispatched by this run. A Modify run may have corrected the operator text
+#: (overlapping windows, written numbers) before sending; the decision must keep that correction
+#: instead of rebuilding the target from the original request.
+_CURRENT_TASK_T: ContextVar[object] = ContextVar("a2at_decision_current_task_t", default=_UNSET)
 
 
 def current_decision_basis() -> DecisionBasis | None:
@@ -281,6 +285,7 @@ def build_decision_prompt(
     session: NegotiationContext,
     *,
     user_request: str | None = None,
+    current_task_t: str | None = None,
     conversation_context: str | None = None,
     decision_basis: DecisionBasis | None = None,
     policy: ClientPolicy | None = None,
@@ -300,6 +305,16 @@ def build_decision_prompt(
     it is inserted with the request so the proposal the agent answers comes after it.
     """
     original = f"Original user request:\n{user_request}\n\n" if user_request else ""
+    current = ""
+    if current_task_t and current_task_t.strip():
+        current = (
+            "Current dispatched Task-T (the Task-T this run actually sent; for a Modify it is the "
+            "corrected form of the request):\n"
+            f"{current_task_t.strip()}\n\n"
+            "Keep the current Task-T's time-window boundaries and entity values when answering "
+            "this proposal unless the proposal explicitly changes them. Do not rebuild the target "
+            "from the original user request when the current Task-T corrected it.\n\n"
+        )
     history = (
         f"Conversation context (earlier turns):\n{conversation_context.strip()}\n\n"
         if conversation_context and conversation_context.strip()
@@ -323,6 +338,7 @@ def build_decision_prompt(
         f"Round: {session.round} of {session.max_rounds}\n"
         f"Proposal template: {propose.template_uri or 'unknown'}\n"
         f"{original}"
+        f"{current}"
         f"{history}"
         f"{basis}"
         f"{policy_block}"
@@ -527,6 +543,7 @@ class AdkDecisionProvider:
         self._session_scope = run_id.strip() or uuid.uuid4().hex
         self._fallback = fallback_decision
         self._user_request = user_request
+        self._current_task_t: str | None = None
         self._conversation_context = conversation_context
         self._decision_basis: DecisionBasis | None = None
         self._durable_sessions = durable
@@ -549,11 +566,28 @@ class AdkDecisionProvider:
         self._user_request = user_request
         _USER_REQUEST.set(user_request)
 
+    def set_current_task_t(self, task_t: str | None) -> None:
+        """Set the Task-T this task actually dispatched; ``None`` clears it.
+
+        A Modify run may correct the operator text before sending (for example overlapping time
+        windows). The decision model must keep that corrected form, so the flow hands the rendered
+        Task-T to the provider before any proposal can arrive.
+        """
+        self._current_task_t = task_t
+        _CURRENT_TASK_T.set(task_t)
+
     def _current_user_request(self) -> str | None:
         """Return this task's request, falling back to the construction-time value."""
         value = _USER_REQUEST.get()
         if value is _UNSET:
             return self._user_request
+        return value if isinstance(value, str) else None
+
+    def _current_dispatched_task_t(self) -> str | None:
+        """Return this task's dispatched Task-T, falling back to the instance value."""
+        value = _CURRENT_TASK_T.get()
+        if value is _UNSET:
+            return self._current_task_t
         return value if isinstance(value, str) else None
 
     def _current_conversation_context(self) -> str | None:
@@ -628,6 +662,7 @@ class AdkDecisionProvider:
                 propose,
                 session,
                 user_request=self._current_user_request(),
+                current_task_t=self._current_dispatched_task_t(),
                 conversation_context=self._current_conversation_context(),
                 decision_basis=self._current_decision_basis(),
                 policy=self._policy,
@@ -1053,6 +1088,12 @@ class ConfirmingDecisionProvider:
         setter = getattr(self._inner, "set_user_request", None)
         if callable(setter):
             setter(user_request)
+
+    def set_current_task_t(self, task_t: str | None) -> None:
+        """Forward the dispatched Task-T to the inner decision provider."""
+        setter = getattr(self._inner, "set_current_task_t", None)
+        if callable(setter):
+            setter(task_t)
 
     def set_decision_basis(self, basis: DecisionBasis | None) -> None:
         """Forward the client decision basis to the inner decision provider."""
