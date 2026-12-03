@@ -42,6 +42,8 @@ from tests.support.adk_fake_model import (
     FakeToolCall,
     FakeTurn,
     FixedResponseModel,
+    RaisingModel,
+    SequenceResponseModel,
     build_fake_model,
 )
 from tests.support.decision_provider import ScriptedDecisionProvider
@@ -1002,3 +1004,31 @@ async def test_structure_answer_returns_none_on_a_model_error() -> None:
     )
 
     assert await provider.structure_answer(_view(), _session(), "Yes, accept.") is None
+
+
+async def test_a_null_content_final_event_gets_one_corrective_turn() -> None:
+    """An empty generation is a formatting failure: one corrective turn is the contract."""
+    accept = types.Content(
+        role="model",
+        parts=[types.Part(text='{"action": "accept", "rationale": "ok"}')],
+    )
+    model = SequenceResponseModel(
+        responses=(LlmResponse(content=None), LlmResponse(content=accept))
+    )
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=model)
+
+    decision = await provider.respond(_view(), _session())
+
+    assert decision.action == "accept"
+    assert model.calls == 2
+
+
+async def test_a_model_exception_fails_the_decision() -> None:
+    """A transport/model failure must propagate; it is not an LLM-authored protocol decision."""
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=RaisingModel(error=RuntimeError("provider exploded")),
+    )
+
+    with pytest.raises(RuntimeError, match="provider exploded"):
+        await provider.respond(_view(), _session())

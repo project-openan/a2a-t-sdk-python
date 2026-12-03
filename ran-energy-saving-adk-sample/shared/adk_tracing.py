@@ -19,6 +19,7 @@ never changes the agent result or swallows an agent error.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import AsyncGenerator, Mapping, Sequence
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from google.adk.models._capabilities import LlmCapabilities
+from google.adk.models import LlmCapabilities
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
@@ -47,6 +48,8 @@ from shared.trace import (
 
 #: Default plugin name registered on both ADK runners.
 TRACE_PLUGIN_NAME: Final[str] = "ran_energy_run_explorer_trace"
+
+_LOGGER = logging.getLogger("ran_energy_saving.adk_tracing")
 
 #: Maximum depth :func:`json_safe` descends into nested objects.
 _MAX_JSON_DEPTH: Final[int] = 8
@@ -472,15 +475,18 @@ class TracePlugin(BasePlugin):
         tool_context: ToolContext,
     ) -> dict[str, Any] | None:
         """Remember the start time and arguments of one tool call."""
-        rendered_args = json_safe(tool_args)
-        args = rendered_args if isinstance(rendered_args, dict) else {"args": rendered_args}
-        with self._lock:
-            self._pending[self._key(tool, tool_context)] = _PendingToolCall(
-                name=tool.name,
-                args=args,
-                context_key=_context_key(),
-                started=time.perf_counter(),
-            )
+        try:
+            rendered_args = json_safe(tool_args)
+            args = rendered_args if isinstance(rendered_args, dict) else {"args": rendered_args}
+            with self._lock:
+                self._pending[self._key(tool, tool_context)] = _PendingToolCall(
+                    name=tool.name,
+                    args=args,
+                    context_key=_context_key(),
+                    started=time.perf_counter(),
+                )
+        except Exception:  # noqa: BLE001 - tracing must not abort the ADK turn
+            _LOGGER.debug("tool before-callback failed", exc_info=True)
         return None
 
     async def after_tool_callback(
@@ -492,15 +498,18 @@ class TracePlugin(BasePlugin):
         result: dict[str, Any],
     ) -> dict[str, Any] | None:
         """Emit one ``ok`` tool span; the result is returned unchanged."""
-        pending = self._pop(self._key(tool, tool_context))
-        self._emit(
-            pending,
-            tool_name=tool.name,
-            tool_args=tool_args,
-            result=json_safe(result),
-            error=None,
-            stage=current_trace().stage,
-        )
+        try:
+            pending = self._pop(self._key(tool, tool_context))
+            self._emit(
+                pending,
+                tool_name=tool.name,
+                tool_args=tool_args,
+                result=json_safe(result),
+                error=None,
+                stage=current_trace().stage,
+            )
+        except Exception:  # noqa: BLE001 - tracing must not abort the ADK turn
+            _LOGGER.debug("tool after-callback failed", exc_info=True)
         return None
 
     async def on_tool_error_callback(
@@ -512,15 +521,18 @@ class TracePlugin(BasePlugin):
         error: Exception,
     ) -> dict[str, Any] | None:
         """Emit one ``error`` tool span; the error still propagates."""
-        pending = self._pop(self._key(tool, tool_context))
-        self._emit(
-            pending,
-            tool_name=tool.name,
-            tool_args=tool_args,
-            result=None,
-            error=f"{type(error).__name__}: {error}",
-            stage=current_trace().stage,
-        )
+        try:
+            pending = self._pop(self._key(tool, tool_context))
+            self._emit(
+                pending,
+                tool_name=tool.name,
+                tool_args=tool_args,
+                result=None,
+                error=f"{type(error).__name__}: {error}",
+                stage=current_trace().stage,
+            )
+        except Exception:  # noqa: BLE001 - tracing must not abort the ADK turn
+            _LOGGER.debug("tool error-callback failed", exc_info=True)
         return None
 
     def _emit(

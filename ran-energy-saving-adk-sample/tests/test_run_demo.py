@@ -1022,6 +1022,9 @@ def test_child_env_pins_the_launcher_run_dir(
     env = run_demo._child_env("en-US")
 
     assert env["A2AT_SAMPLE_RUN_DIR"] == str(tmp_path / "state")
+    # ADK's LiteLLM guide requires UTF-8 mode on Windows; a launcher refactor must not drop it.
+    assert env["PYTHONUTF8"] == "1"
+    assert env["PYTHONIOENCODING"] == "utf-8"
 
 
 def _sdk_trace_config(**overrides: Any) -> SimpleNamespace:

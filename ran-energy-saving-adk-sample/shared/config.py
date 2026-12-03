@@ -561,13 +561,16 @@ class SampleConfig:
         webhook_tls_key: private key matching ``webhook_tls_cert``.
         webhook_auth_credentials: ``user:password`` the pushed requests must carry as Basic auth;
             empty accepts any caller with the push token.
-        adk_model_provider: ADK model provider name (``litellm``).
+        adk_model_provider: ADK model provider name. Only ``litellm`` is implemented; any other
+            value fails model construction instead of being silently ignored.
         adk_model_name: LiteLlm model id.
         adk_model_api_base: OpenAI-compatible endpoint of the ADK model.
         adk_model_api_key: API key of the ADK model endpoint.
         adk_model_output_schema_with_tools: ``auto`` / ``true`` / ``false``; controls whether ADK
             may send a response schema together with tools. ``false`` makes ADK expose the schema
-            through the ``set_model_response`` tool, which Qwen-compatible endpoints require.
+            through the ``set_model_response`` tool, which Qwen-compatible endpoints require. ADK
+            only consults this capability when the agent declares tools, so it has no effect while
+            the sample's agents are tool-free.
         discovery: Discovery mode (``direct`` / ``nms``).
         transport: Event transport (``sse`` / ``webhook``).
         intent_mode: Intent handling (``processed`` / ``raw``).

@@ -29,6 +29,50 @@ from google.genai import types
 from shared.models import NegotiationDecision
 
 
+class SequenceResponseModel(BaseLlm):
+    """Deterministic model serving one response per call, then repeating the last.
+
+    Attributes:
+        responses: Responses served in order.
+        calls: How many times the model was asked for a response.
+        last_request: The most recent ADK request, for schema/request-shape assertions.
+    """
+
+    model: str = "sequence-response-model"
+    responses: tuple[LlmResponse, ...]
+    calls: int = 0
+    last_request: LlmRequest | None = None
+
+    async def generate_content_async(
+        self,
+        llm_request: LlmRequest,
+        stream: bool = False,
+    ) -> AsyncGenerator[LlmResponse, None]:
+        """Record the request and serve the next response."""
+        del stream
+        self.last_request = llm_request
+        index = min(self.calls, len(self.responses) - 1)
+        self.calls += 1
+        yield self.responses[index]
+
+
+class RaisingModel(BaseLlm):
+    """Deterministic model raising one configured error on every call."""
+
+    model: str = "raising-model"
+    error: Exception = RuntimeError("model failed")
+
+    async def generate_content_async(
+        self,
+        llm_request: LlmRequest,
+        stream: bool = False,
+    ) -> AsyncGenerator[LlmResponse, None]:
+        """Raise the configured error."""
+        del llm_request, stream
+        raise self.error
+        yield LlmResponse()  # pragma: no cover - keeps this an async generator
+
+
 class FixedResponseModel(BaseLlm):
     """Deterministic model serving one fixed response and recording every request.
 
