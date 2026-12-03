@@ -1123,6 +1123,10 @@ async def run_client_flow(
             attempt=attempt,
         )
         break
+    # The decision after any proposal must keep the Task-T this run actually dispatched. A
+    # Modify run may have corrected the operator's windows; rebuilding the target from the raw
+    # request would reintroduce the overlap the send-time correction removed.
+    _set_current_task_t(provider, prompt_text)
     if on_intent_ready is not None and not await on_intent_ready(prompt_text):
         # The engineer did not confirm the structured intent, so the Task-T never leaves the
         # client side. No message is sent and no task is created.
@@ -2076,6 +2080,17 @@ def _request_with_context(user_request: str, conversation_context: str | None) -
         "Current request:\n"
         f"{user_request}"
     )
+
+
+def _set_current_task_t(provider: object, task_t: str) -> None:
+    """Hand the dispatched Task-T to the decision provider when it exposes the hook.
+
+    The provider may be a test double or the pure-A2A answer; only the ADK decision provider uses
+    this. A run whose provider has no hook keeps the historical prompt.
+    """
+    setter = getattr(provider, "set_current_task_t", None)
+    if callable(setter):
+        setter(task_t)
 
 
 def _require_prompt_text(content: MetadataContent, what: str) -> str:

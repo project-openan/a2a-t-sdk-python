@@ -503,6 +503,34 @@ async def _run(
     return result, transport, prompt_client
 
 
+class _RecordingTaskTProvider(ScriptedDecisionProvider):
+    """Scripted provider that records the dispatched Task-T handed by the flow."""
+
+    def __init__(self) -> None:
+        super().__init__(())
+        self.task_t: str | None = None
+
+    def set_current_task_t(self, task_t: str | None) -> None:
+        self.task_t = task_t
+
+
+async def test_the_flow_hands_the_dispatched_task_t_to_the_decision_provider() -> None:
+    """A decision after a proposal must see the corrected Task-T, not only the raw request."""
+    prompt_client = FakePromptClient()
+    transport = ScriptedTransport([_task_completed_batch()])
+    provider = _RecordingTaskTProvider()
+
+    await run_client_flow(
+        prompt_client=prompt_client,
+        transport=transport,
+        user_request="the raw operator request",
+        provider=provider,
+        language="en-US",
+    )
+
+    assert provider.task_t == "Task-T prompt for: the raw operator request"
+
+
 async def test_a_prepared_task_t_is_sent_without_regenerating_or_revalidating_it() -> None:
     """A caller that already extracted and validated the Task-T (the tester's preflight) pays once."""
     prompt_client = FakePromptClient()

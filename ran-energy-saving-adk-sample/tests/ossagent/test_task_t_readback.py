@@ -72,6 +72,26 @@ def test_reads_the_chinese_sections_and_labelled_context() -> None:
     assert fields["backgroundEvent"] == "08:00 至 12:00 停电。"
 
 
+def test_a_numbered_context_label_is_read() -> None:
+    """The template numbers repeated context entries: ``Site list 1: [...]``."""
+    prompt = """## Operation Type
+Modify
+
+## Task Object
+Area: A2ATestRegion
+
+## Task Context
+Site list 1: ["LNR_KPI_7745", "NES_27A_321071"],
+Time-segmented rate guarantee target: {08:00-12:00, 10Mbps}, {12:00-18:00, 5Mbps},
+Background event: power outage from 08:00 to 18:00.
+"""
+
+    fields = read_task_t_fields(prompt)
+
+    assert fields["siteList"] == "LNR_KPI_7745, NES_27A_321071"
+    assert fields["guaranteedThroughputTarget"] == "{08:00-12:00,10Mbps}, {12:00-18:00,5Mbps}"
+
+
 def test_a_rate_outside_the_labelled_context_is_still_found() -> None:
     prompt = """## Operation Type
 Create
