@@ -501,6 +501,40 @@ def _emit_planner_span(
     )
 
 
+def _emit_planner_cancelled_span(
+    context: RequestContext,
+    task_id: str,
+    parent_span_id: str,
+    duration_ms: float,
+) -> None:
+    """Emit one span for a planner run cancelled before it produced a turn.
+
+    The per-turn span is published only after the model returns. A tester that stops at
+    ``accepted`` cancels the run while that call is still in flight, so without this span the
+    server timeline shows the execution start but no sign that the planner ran or was cancelled.
+    """
+    emit_span(
+        Span(
+            run_id=_run_id(context),
+            span_id=f"llm_server_cancelled_{uuid.uuid4().hex}",
+            parent_span_id=parent_span_id,
+            context_id=context.context_id,
+            task_id=task_id,
+            phase=PHASE_EXECUTION,
+            actor="llm",
+            side="server",
+            kind="llm",
+            stage=PLANNER_STAGE,
+            title="Planner cancelled",
+            purpose="The client cancelled the run before the planner returned a turn.",
+            status="error",
+            duration_ms=round(duration_ms, 3),
+            error="cancelled by the client",
+            detail={"provider": "langgraph", "reason": "cancelled"},
+        )
+    )
+
+
 def _task_prompt(context: RequestContext) -> str:
     """Return the accepted Task-T prompt, falling back to the inbound text."""
     prompt = task_prompt_from_metadata(_metadata(context))
@@ -721,6 +755,7 @@ class LangGraphTaskExecutor(AgentExecutor):
         is the test-only shortcut that closes it as ``COMPLETED`` instead.
         """
         execution_span_id = _emit_execution_span(context, task_id)
+        planner_started = time.perf_counter()
         negotiation_context = _negotiation_context(context)
         with log_context(
             task_id=task_id,
@@ -741,6 +776,12 @@ class LangGraphTaskExecutor(AgentExecutor):
                     complete_on_report=complete_on_report,
                 )
             except asyncio.CancelledError:
+                _emit_planner_cancelled_span(
+                    context,
+                    task_id,
+                    execution_span_id,
+                    (time.perf_counter() - planner_started) * 1000.0,
+                )
                 _LOGGER.info("task cancelled")
                 raise
             except GraphRecursionError:
