@@ -78,6 +78,8 @@ from ossagent.runtime.client_flow import (
     SseClientTransport,
     WebhookClientTransport,
     _final_state,
+    _match_area_option,
+    _merge_operator_answer,
     normalize_webhook_payload,
     run_client_flow,
 )
@@ -88,7 +90,12 @@ from protocol.messages import (
     SAMPLE_PROPOSAL_METADATA_KEY,
 )
 from shared.config import SampleConfig
-from shared.models import NegotiationDecision, NegotiationProposeView
+from shared.models import (
+    NegotiationAreaOption,
+    NegotiationDecision,
+    NegotiationOptions,
+    NegotiationProposeView,
+)
 from shared.run_constants import FINAL_STATE_INTENT_NOT_CONFIRMED, FINAL_STATE_NEGOTIATION_ABORTED
 from shared.trace import (
     PHASE_NEGOTIATION,
@@ -4121,3 +4128,68 @@ async def test_each_grounding_reask_keeps_its_own_span_id() -> None:
     reasks = [span for span in spans if span["kind"] == "decision_reask"]
     assert len(reasks) == 2
     assert len({span["spanId"] for span in reasks}) == 2
+
+
+#: The served-area proposal shape of the sample business policy.
+_AREA_OPTIONS = NegotiationOptions(
+    field="region",
+    options=[
+        NegotiationAreaOption(
+            value="Region A",
+            labels={"en-US": "Region A", "zh-CN": "区域 A"},
+            aliases=["Region-A"],
+        ),
+        NegotiationAreaOption(
+            value="Region B",
+            labels={"en-US": "Region B", "zh-CN": "区域 B"},
+            aliases=["Region-B"],
+        ),
+    ],
+)
+
+
+def _area_propose() -> NegotiationProposeView:
+    return NegotiationProposeView(
+        negotiation_id="negotiation-1",
+        kind="information",
+        round=1,
+        max_rounds=3,
+        content="Please confirm the served area.",
+        options=_AREA_OPTIONS,
+    )
+
+
+def test_a_structured_decision_value_is_not_replaced_by_the_operator_bridge() -> None:
+    """The rationale names both Region A and A2ATestRegion; the decision's value must win."""
+    rationale = (
+        "RegionA is a placeholder for the only valid test region A2ATestRegion, so the area is "
+        "confirmed as A2ATestRegion."
+    )
+
+    merged, fields = _merge_operator_answer(
+        {"region": "A2ATestRegion"},
+        _area_propose(),
+        rationale,
+        structured={"region": "A2ATestRegion"},
+    )
+
+    assert "region" not in fields
+    assert merged["region"] == "A2ATestRegion"
+
+
+def test_the_operator_bridge_still_maps_a_manual_area_answer() -> None:
+    merged, fields = _merge_operator_answer({}, _area_propose(), "Use Region A.", structured=None)
+
+    assert fields["region"] == "Region A"
+    assert merged["region"] == "Region A"
+
+
+def test_an_area_name_inside_a_longer_name_is_not_a_choice() -> None:
+    assert _match_area_option(_AREA_OPTIONS, "the only valid test region A2ATestRegion") is None
+
+
+def test_a_chinese_area_label_is_matched_inside_a_sentence() -> None:
+    match = _match_area_option(_AREA_OPTIONS, "请使用区域 A 吧")
+
+    assert match is not None
+    assert match.value == "Region A"
