@@ -395,6 +395,44 @@ def test_the_success_copy_is_latched_across_a_later_status_text(tmp_path: Path) 
     assert run.server_intent is None
 
 
+def test_a_replayed_older_status_does_not_regress_the_task_state(tmp_path: Path) -> None:
+    """A follow-up replays buffered baseline frames; an older frame must not win by arrival order."""
+    run = _run(tmp_path)
+
+    run.record_event(
+        {
+            "kind": "status",
+            "state": "TASK_STATE_INPUT_REQUIRED",
+            "task_id": "task-1",
+            "context_id": "ctx-1",
+            "timestamp": "2026-12-03T06:34:25.000Z",
+        }
+    )
+    run.record_event(
+        {
+            "kind": "status",
+            "state": "TASK_STATE_WORKING",
+            "task_id": "task-1",
+            "context_id": "ctx-1",
+            "timestamp": "2026-12-03T06:34:02.000Z",
+        }
+    )
+
+    assert run.latest_task_state == "TASK_STATE_INPUT_REQUIRED"
+
+    run.record_event(
+        {
+            "kind": "status",
+            "state": "TASK_STATE_WORKING",
+            "task_id": "task-1",
+            "context_id": "ctx-1",
+            "timestamp": "2026-12-03T06:34:30.000Z",
+        }
+    )
+
+    assert run.latest_task_state == "TASK_STATE_WORKING"
+
+
 def test_a_polled_task_state_is_not_published(tmp_path: Path) -> None:
     """Polling is a backup channel: a poll can be stale, so it stays out of the demo state."""
     run = _run(tmp_path)

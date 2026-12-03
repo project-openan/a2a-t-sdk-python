@@ -411,6 +411,66 @@ def _lower_headers(raw_headers: list[tuple[bytes, bytes]]) -> dict[str, str]:
     return {key.decode("latin-1").lower(): value.decode("latin-1") for key, value in raw_headers}
 
 
+def _attach_otel_parent(headers: Mapping[str, str]) -> tuple[Any, Any] | None:
+    """Attach the request's propagated OTel parent context; returns detach tokens."""
+    try:
+        from opentelemetry import context as otel_context
+        from opentelemetry import propagate
+    except ImportError:
+        return None
+    try:
+        parent = propagate.extract(dict(headers))
+        return (otel_context, otel_context.attach(parent))
+    except Exception:  # noqa: BLE001 - tracing must not break the request
+        _LOGGER.debug("OTel parent attach failed", exc_info=True)
+        return None
+
+
+def _detach_otel_parent(tokens: tuple[Any, Any] | None) -> None:
+    """Detach the context attached by :func:`_attach_otel_parent`."""
+    if tokens is None:
+        return
+    otel_context, token = tokens
+    try:
+        otel_context.detach(token)
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("OTel parent detach failed", exc_info=True)
+
+
+@contextmanager
+def inbound_request_scope(
+    headers: Mapping[str, str],
+    *,
+    run_id: str | None = None,
+) -> Generator[None, None, None]:
+    """Bind one inbound request's correlation for the handler's work.
+
+    The a2a server executes a follow-up request inside the long-lived task created by the first
+    request (``ActiveTask``), so the ambient ContextVars still carry the first request's run id and
+    OTel context. This scope re-binds the sample correlation from the current request's headers and
+    attaches its ``traceparent`` as the OTel parent. ContextVar writes are task-local, so
+    serialized follow-ups cannot leak into each other.
+    """
+    normalized = {str(key).lower(): str(value) for key, value in headers.items()}
+    trace_id, parent_span_id = extract_traceparent(normalized)
+    tokens = set_active_trace(
+        trace_id=trace_id or None,
+        parent_span_id=parent_span_id or None,
+        run_id=(run_id or normalized.get(RUN_ID_HEADER, "").strip() or None),
+        conversation_id=normalized.get(CONVERSATION_ID_HEADER, "").strip() or None,
+        user_id=normalized.get(USER_ID_HEADER, "").strip() or None,
+        downstream_trace_id=normalized.get(DOWNSTREAM_TRACE_ID_HEADER, "").strip() or None,
+        workflow_trace=normalized.get(WORKFLOW_TRACE_HEADER, "").strip() == "1",
+        decision_mode=normalized.get(DECISION_MODE_HEADER, "").strip() or None,
+    )
+    otel_tokens = _attach_otel_parent(normalized)
+    try:
+        yield
+    finally:
+        _detach_otel_parent(otel_tokens)
+        reset_active_trace(tokens)
+
+
 class TracePropagationMiddleware:
     """Attach the incoming W3C trace context to one local A2A server request.
 
@@ -534,6 +594,7 @@ __all__ = [
     "current_traceparent",
     "extract_trace_id",
     "extract_traceparent",
+    "inbound_request_scope",
     "inject_outgoing",
     "propagated_trace",
     "reset_active_trace",

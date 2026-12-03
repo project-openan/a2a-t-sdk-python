@@ -50,12 +50,16 @@ class _NoopExecutor(AgentExecutor):
         del context, event_queue
 
 
-def _context(text: str = "Please provide the target.") -> RequestContext:
+def _context(
+    text: str = "Please provide the target.",
+    *,
+    headers: dict[str, str] | None = None,
+) -> RequestContext:
     message = Message(message_id="message-1", role=Role.ROLE_USER, context_id="context-1")
     message.parts.add(text=text)
     request = SendMessageRequest(message=message)
     call_context = ServerCallContext(
-        state={},
+        state={"headers": dict(headers or {})},
         user=UnauthenticatedUser(),
         requested_extensions=set(),
     )
@@ -128,6 +132,43 @@ async def test_one_message_owns_root_negotiation_and_finish() -> None:
     assert statuses
     assert all(span["parentSpanId"] == stage[0]["spanId"] for span in statuses)
     assert _detail(root[0])["protocol"] == "pure"
+
+
+async def test_request_headers_win_over_the_stale_task_context() -> None:
+    """A follow-up runs in the first request's task; its own headers own the trace identity."""
+    spans: list[dict[str, object]] = []
+    tokens = set_active_trace(run_id="baseline-run")
+    set_global_sink(spans.append)
+    try:
+        executor = NegotiationAgentExecutor(
+            handler=cast(Any, _InputRequiredHandler()),
+            inner=_NoopExecutor(),
+        )
+        context = _context(
+            headers={
+                "x-a2at-run-id": "follow-up-run",
+                "x-a2at-conversation-id": "conversation-2",
+                "x-a2at-user-id": "tester",
+                "traceparent": "00-" + "a" * 32 + "-" + "b" * 16 + "-01",
+            }
+        )
+        await executor.execute(context, _RecordingQueue())
+        # A later request on the same context must not inherit the previous request's binding.
+        await executor.execute(
+            _context(headers={"x-a2at-run-id": "second-run"}),
+            _RecordingQueue(),
+        )
+    finally:
+        set_global_sink(None)
+        reset_active_trace(tokens)
+
+    roots = _by_title(spans, "Inbound message")
+    assert [root["runId"] for root in roots] == ["follow-up-run", "second-run"]
+    detail = _detail(roots[0])
+    assert detail["conversationId"] == "conversation-2"
+    # The root and its finish carry the same request-owned run id.
+    finished = _by_title(spans, "Request finished")
+    assert [row["runId"] for row in finished] == ["follow-up-run", "second-run"]
 
 
 async def test_a_cancelled_request_records_a_cancelled_finish() -> None:
