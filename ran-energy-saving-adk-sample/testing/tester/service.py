@@ -3929,13 +3929,15 @@ def _baseline_continuable(
     such a Task makes the Modify fail for a reason the item cannot explain, so the baseline waits
     for the same acceptance evidence as the ``accepted`` stage. That is robustness against a
     vendor defect, not a change of our own contract.
+
+    A pure request on the local hop addresses the local reference server directly; that server
+    owns the Task, so there is no downstream binding to wait for. A proxy topology still surfaces
+    its downstream failure through ``run.error``, which the caller checks separately.
     """
     if not run.remote_task_id or not run.remote_context_id:
         return False
     if state not in _baseline_accepted_states(protocol, discovery):
         return False
-    if protocol != RUNTIME_A2A_T and discovery != DISCOVERY_EMS:
-        return bool(run.downstream_task_id)
     if discovery == DISCOVERY_EMS and not _acceptance_evidence(run, state):
         return False
     return True
