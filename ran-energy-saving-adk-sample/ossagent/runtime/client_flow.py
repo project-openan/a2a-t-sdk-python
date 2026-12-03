@@ -1702,6 +1702,8 @@ def _merge_operator_answer(
     filled: dict[str, object],
     propose: NegotiationProposeView,
     text: str,
+    *,
+    structured: Mapping[str, object] | None = None,
 ) -> tuple[dict[str, object], dict[str, object]]:
     """Map one operator answer onto the Task-T fields the server asked for.
 
@@ -1709,6 +1711,11 @@ def _merge_operator_answer(
     local demo hop, whose accept carries a refilled Task-T: take a value the server itself offered
     (``propose.options``) or a canonical time-segmented target from the text. It never guesses a
     network fact; when nothing matches, the caller falls back to the SDK from-text extraction.
+
+    ``structured`` is the decision's own ``filled_params``. A structured value is authoritative:
+    the bridge must not replace it with something it read out of the decision's prose. That is how
+    an accepted ``A2ATestRegion`` used to become ``Region A`` merely because the rationale
+    explained the placeholder.
     """
     answer = (text or "").strip()
     if not answer:
@@ -1723,14 +1730,32 @@ def _merge_operator_answer(
     properties = TASK_PARAM_SCHEMA.get("properties")
     if target is not None and isinstance(properties, Mapping) and RATE_TARGET_FIELD in properties:
         fields[RATE_TARGET_FIELD] = target
+    for key in list(fields):
+        if _has_structured_value(structured, key):
+            del fields[key]
     return {**filled, **fields}, fields
+
+
+def _has_structured_value(structured: Mapping[str, object] | None, key: str) -> bool:
+    """Return whether the decision already supplied a non-empty value for ``key``."""
+    if not structured:
+        return False
+    value = structured.get(key)
+    if value is None:
+        return False
+    return not (isinstance(value, str) and not value.strip())
 
 
 def _match_area_option(
     options: NegotiationOptions,
     text: str,
 ) -> NegotiationAreaOption | None:
-    """Return the server option the operator named, exact match first, containment second."""
+    """Return the server option the operator named, exact match first, whole-word second.
+
+    Containment is bounded at ASCII alphanumerics rather than by ``\\w``: a form may end a longer
+    identifier (``Region A`` inside ``region A2ATestRegion``) and must not be read as a choice.
+    CJK text is not an ASCII word character, so a Chinese label still matches inside a sentence.
+    """
     answer = text.casefold().strip()
     contained: NegotiationAreaOption | None = None
     for option in options.options:
@@ -1740,9 +1765,14 @@ def _match_area_option(
             folded = form.casefold().strip()
             if folded == answer:
                 return option
-            if contained is None and folded in answer:
+            if contained is None and _named_as_a_whole(folded, answer):
                 contained = option
     return contained
+
+
+def _named_as_a_whole(form: str, answer: str) -> bool:
+    """Return whether ``form`` appears in ``answer`` not as part of a longer ASCII token."""
+    return re.search(rf"(?<![0-9a-z]){re.escape(form)}(?![0-9a-z])", answer) is not None
 
 
 def _requires_auto_verification(provider: NegotiationDecisionProvider) -> bool:
@@ -1941,7 +1971,12 @@ async def _build_accept_request(
     # itself offered (or a canonical target the operator typed); never invent a value.
     operator_fields: dict[str, object] = {}
     if kind is NegotiationKind.INFORMATION and not single_extension_per_message:
-        filled, operator_fields = _merge_operator_answer(filled, propose, decision.rationale)
+        filled, operator_fields = _merge_operator_answer(
+            filled,
+            propose,
+            decision.rationale,
+            structured=decision.filled_params,
+        )
     agreed_target = _prefer_the_agreed_target(kind, filled, decision, propose, baseline)
     task_content = None
     task_text = ""
@@ -1983,9 +2018,10 @@ async def _build_accept_request(
     template_uri = _ACCEPT_REJECT_TEMPLATE_URI_BY_KIND[kind.value]
     accept_decision = decision
     if operator_fields:
-        # The accept text names the same value the refilled Task-T carries.
+        # The accept text names the same value the refilled Task-T carries. The structured
+        # decision stays authoritative: the operator-answer bridge only fills what it omitted.
         accept_decision = decision.model_copy(
-            update={"filled_params": {**(decision.filled_params or {}), **operator_fields}}
+            update={"filled_params": {**operator_fields, **(decision.filled_params or {})}}
         )
     typed = _typed_accept_content(
         kind,
