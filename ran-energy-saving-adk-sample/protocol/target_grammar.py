@@ -39,7 +39,9 @@ _SEGMENT_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"(?P<end>\d{1,2}:\d{2})\s*"
     r"[,:：，、]\s*"
     r"(?P<rate>\d+(?:\.\d+)?)\s*"
-    r"Mbps"
+    # The operator corpus and the vendor both spell the rate as ``Mbit/s``; it is the same
+    # target and the canonical form is always ``Mbps``.
+    r"(?:Mbps|Mbit/s)"
     r"\s*\}?",
     re.IGNORECASE,
 )
