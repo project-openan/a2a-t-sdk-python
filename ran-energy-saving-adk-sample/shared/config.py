@@ -56,6 +56,18 @@ INTENT_MODE_PROCESSED = "processed"
 INTENT_MODE_RAW = "raw"
 SUPPORTED_INTENT_MODES = (INTENT_MODE_PROCESSED, INTENT_MODE_RAW)
 
+#: Where the decision agent gets the per-run facts (original request, dispatched Task-T, earlier
+#: turns, decision basis, policy). ``dynamic`` puts them in an ADK instruction, which is not part
+#: of the replayed session history; ``prompt`` keeps the legacy per-turn prompt. ``prompt`` is the
+#: rollback switch for a prompt-behaviour regression.
+DECISION_INSTRUCTION_MODE_DYNAMIC = "dynamic"
+DECISION_INSTRUCTION_MODE_PROMPT = "prompt"
+SUPPORTED_DECISION_INSTRUCTION_MODES = (
+    DECISION_INSTRUCTION_MODE_DYNAMIC,
+    DECISION_INSTRUCTION_MODE_PROMPT,
+)
+DEFAULT_DECISION_INSTRUCTION_MODE = DECISION_INSTRUCTION_MODE_DYNAMIC
+
 #: Conversation fields a pure A2A follow-up carries.
 PURE_FOLLOWUP_BOTH = "both"
 PURE_FOLLOWUP_TASK = "task"
@@ -103,6 +115,7 @@ ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS_ENV_KEY = "ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS
 DISCOVERY_ENV_KEY = "A2AT_SAMPLE_DISCOVERY"
 TRANSPORT_ENV_KEY = "A2AT_SAMPLE_TRANSPORT"
 INTENT_MODE_ENV_KEY = "A2AT_SAMPLE_INTENT_MODE"
+DECISION_INSTRUCTION_MODE_ENV_KEY = "A2AT_SAMPLE_DECISION_INSTRUCTION_MODE"
 
 #: Trace detail exported to Langfuse. ``full`` exports every span, ``phase`` keeps the key
 #: protocol/LLM/tool spans plus one representative per phase, and ``minimal`` keeps only LLM/tool
@@ -576,6 +589,9 @@ class SampleConfig:
         discovery: Discovery mode (``direct`` / ``ems``).
         transport: Event transport (``sse`` / ``webhook``).
         intent_mode: Intent handling (``processed`` / ``raw``).
+        decision_instruction_mode: Where the decision agent gets the per-run facts
+            (``dynamic`` = ADK instruction, not replayed in session history; ``prompt`` = legacy
+            per-turn prompt).
         trace_span_level: Langfuse export detail (``full`` / ``phase`` / ``minimal``); the Web UI
             timeline is unaffected.
         http_timeout_seconds: Client HTTP budget of one A2A request, in seconds.
@@ -675,6 +691,7 @@ class SampleConfig:
     discovery: str = DISCOVERY_DIRECT
     transport: str = TRANSPORT_SSE
     intent_mode: str = INTENT_MODE_PROCESSED
+    decision_instruction_mode: str = DEFAULT_DECISION_INSTRUCTION_MODE
     trace_span_level: str = DEFAULT_TRACE_SPAN_LEVEL
     trace_source: str = TRACE_SOURCE_LOCAL
     sdk_otlp_endpoint: str = ""
@@ -808,6 +825,17 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
             f"expected one of {SUPPORTED_INTENT_MODES}"
         )
 
+    decision_instruction_mode = _env_value(
+        values,
+        DECISION_INSTRUCTION_MODE_ENV_KEY,
+        DEFAULT_DECISION_INSTRUCTION_MODE,
+    ).strip().lower()
+    if decision_instruction_mode not in SUPPORTED_DECISION_INSTRUCTION_MODES:
+        raise ValueError(
+            f"Unsupported {DECISION_INSTRUCTION_MODE_ENV_KEY}: {decision_instruction_mode}; "
+            f"expected one of {SUPPORTED_DECISION_INSTRUCTION_MODES}"
+        )
+
     trace_span_level = _env_value(
         values, TRACE_SPAN_LEVEL_ENV_KEY, DEFAULT_TRACE_SPAN_LEVEL
     ).strip().lower()
@@ -908,6 +936,7 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         discovery=discovery,
         transport=transport,
         intent_mode=intent_mode,
+        decision_instruction_mode=decision_instruction_mode,
         trace_span_level=trace_span_level,
         trace_source=trace_source,
         sdk_otlp_endpoint=sdk_otlp_endpoint,

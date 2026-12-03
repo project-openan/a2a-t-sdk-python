@@ -38,6 +38,7 @@ from a2a_t.core.metadata import NegotiationContext
 from dotenv import dotenv_values
 from shared.agent_card import AGENT_CARD_NAME, AGENT_CARD_ORGANIZATION
 from shared.config import (
+    DECISION_INSTRUCTION_MODE_DYNAMIC,
     DISCOVERY_EMS,
     INTENT_MODE_PROCESSED,
     PURE_MESSAGE_AUTO,
@@ -366,6 +367,9 @@ def _build_adk_decision_provider(
         policy=ClientPolicy.from_config(config),
         run_id=run_id,
         sessions=decision_sessions,
+        static_blocks_in_instruction=(
+            config.decision_instruction_mode == DECISION_INSTRUCTION_MODE_DYNAMIC
+        ),
     )
 
 
