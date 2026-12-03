@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import shared.adk_tracing as adk_tracing
@@ -15,6 +15,8 @@ from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.adk.runners import InMemoryRunner
+from google.adk.tools.base_tool import BaseTool
+from google.adk.tools.tool_context import ToolContext
 from google.genai import types
 from shared.adk_tracing import (
     SHARED_LINKER,
@@ -422,3 +424,33 @@ def test_adk_usage_marks_an_absent_cache_as_none() -> None:
 
     assert tokens is not None
     assert tokens["cached"] is None
+
+
+async def test_tool_callbacks_swallow_a_serialization_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The module contract is best effort: a tracing bug must never abort the ADK turn."""
+    from types import SimpleNamespace
+
+    plugin = TracePlugin()
+    # The callbacks only read ``name`` and ``function_call_id``; a namespace is enough at runtime.
+    tool = cast(BaseTool, SimpleNamespace(name="lookup"))
+    context = cast(ToolContext, SimpleNamespace(function_call_id="call-1"))
+
+    def explode(value: object) -> object:
+        raise RuntimeError("serializer exploded")
+
+    monkeypatch.setattr(adk_tracing, "json_safe", explode)
+
+    assert await plugin.before_tool_callback(
+        tool=tool, tool_args={"a": 1}, tool_context=context
+    ) is None
+    assert await plugin.after_tool_callback(
+        tool=tool, tool_args={"a": 1}, tool_context=context, result={}
+    ) is None
+    assert await plugin.on_tool_error_callback(
+        tool=tool,
+        tool_args={"a": 1},
+        tool_context=context,
+        error=RuntimeError("tool failed"),
+    ) is None

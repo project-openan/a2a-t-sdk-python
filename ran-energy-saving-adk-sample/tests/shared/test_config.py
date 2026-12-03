@@ -11,6 +11,7 @@ from shared.config import (
     ADK_MODEL_API_KEY_ENV_KEY,
     ADK_MODEL_NAME_ENV_KEY,
     ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS_ENV_KEY,
+    ADK_MODEL_PROVIDER_ENV_KEY,
     ADK_OUTPUT_SCHEMA_WITH_TOOLS_FALSE,
     ADK_OUTPUT_SCHEMA_WITH_TOOLS_TRUE,
     ADK_SESSION_RETENTION_DAYS_ENV_KEY,
@@ -1261,3 +1262,18 @@ def test_an_unsupported_sdk_otlp_protocol_fails_loudly(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="A2AT_SAMPLE_SDK_OTLP_PROTOCOL"):
         load_config(env_path=env_file)
+
+
+def test_build_adk_model_rejects_an_unsupported_provider(offline_config: SampleConfig) -> None:
+    """ADK_MODEL_PROVIDER is printed as the backend; a value the code cannot honor must fail fast."""
+    from dataclasses import replace
+
+    live_config = replace(
+        offline_config,
+        model_mode=MODEL_MODE_LIVE,
+        adk_model_name="gemini-2.0-flash",
+        adk_model_provider="gemini",
+    )
+
+    with pytest.raises(ValueError, match=ADK_MODEL_PROVIDER_ENV_KEY):
+        build_adk_model(live_config)

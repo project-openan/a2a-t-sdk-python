@@ -13,6 +13,7 @@ from google.adk.models.base_llm import BaseLlm
 
 from shared.config import (
     ADK_MODEL_NAME_ENV_KEY,
+    ADK_MODEL_PROVIDER_ENV_KEY,
     ADK_OUTPUT_SCHEMA_WITH_TOOLS_FALSE,
     ADK_OUTPUT_SCHEMA_WITH_TOOLS_TRUE,
     SampleConfig,
@@ -58,7 +59,11 @@ def _capability_model_class(allow_schema_with_tools: bool) -> Any:
     class _CapabilityLiteLlm(LiteLlm):
         @property
         def capabilities(self) -> LlmCapabilities:
-            return LlmCapabilities(output_schema_and_tools=allow_schema_with_tools)
+            # Merge the parent's report so a capability this override does not name keeps the
+            # value the concrete model gave it (ADK's documented subclassing recipe).
+            return LlmCapabilities(
+                **(super().capabilities.model_dump() | {"output_schema_and_tools": allow_schema_with_tools})
+            )
 
     _CAPABILITY_MODEL_CLASSES[allow_schema_with_tools] = _CapabilityLiteLlm
     return _CapabilityLiteLlm
@@ -74,11 +79,17 @@ def build_adk_model(config: SampleConfig | None = None) -> BaseLlm:
         The configured OpenAI-compatible ADK model.
 
     Raises:
-        ValueError: when live mode has no model name.
+        ValueError: when live mode has no model name, or when the configured provider is not the
+            one this factory implements.
     """
     resolved = config or load_config()
     if not resolved.adk_model_name:
         raise ValueError(f"{ADK_MODEL_NAME_ENV_KEY} must be non-empty")
+    if resolved.adk_model_provider.strip().lower() != "litellm":
+        raise ValueError(
+            f"{ADK_MODEL_PROVIDER_ENV_KEY}={resolved.adk_model_provider!r} is not supported; "
+            "this sample builds every ADK model with LiteLlm"
+        )
     _use_bundled_litellm_cost_map()
     from google.adk.models.lite_llm import LiteLlm
 

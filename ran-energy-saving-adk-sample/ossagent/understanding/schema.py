@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class BusinessIntent(BaseModel):
@@ -38,3 +38,26 @@ class BusinessIntent(BaseModel):
     background_event: str | None = None
     missing_fields: list[str] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _require_a_reading(self) -> BusinessIntent:
+        """Reject an object that carries no business field at all.
+
+        Every field has a default so a partial reading stays valid, which also lets ``{}``
+        validate as a confident "Create" of nothing. That is not a reading: let the caller fall
+        back to the operator's raw text instead.
+        """
+        readings = (
+            self.region,
+            *self.sites,
+            *self.windows,
+            self.energy_saving_goal,
+            self.task_description,
+            self.expected_output,
+            self.background_event or "",
+            *self.missing_fields,
+            *self.conflicts,
+        )
+        if not any(value.strip() for value in readings):
+            raise ValueError("the intent carries no business field")
+        return self

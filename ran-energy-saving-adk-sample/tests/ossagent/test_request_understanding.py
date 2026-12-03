@@ -187,3 +187,18 @@ def test_the_request_reader_declares_the_business_intent_schema() -> None:
     agent = build_request_reader(build_fake_model())
 
     assert agent.output_schema is BusinessIntent
+
+
+def test_an_empty_business_intent_object_is_rejected() -> None:
+    """A model that returns {} must read as "no intent", not as a confident Create."""
+    with pytest.raises(ValueError):
+        BusinessIntent.model_validate({})
+
+
+def test_a_business_intent_with_one_real_reading_still_validates() -> None:
+    """A partially read request is a reading; only a wholly empty object is rejected."""
+    intent = BusinessIntent.model_validate(
+        {"operation_type": "Modify", "task_description": "Update the running task."}
+    )
+
+    assert intent.operation_type == "Modify"
