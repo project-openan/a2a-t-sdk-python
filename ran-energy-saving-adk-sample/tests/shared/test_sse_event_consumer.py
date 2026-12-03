@@ -13,6 +13,7 @@ from a2a.types import (
     Message,
     Role,
     StreamResponse,
+    Task,
     TaskArtifactUpdateEvent,
     TaskState,
     TaskStatus,
@@ -145,3 +146,61 @@ def test_a_status_update_keeps_the_peer_timestamp() -> None:
     event = normalize_event(response)
 
     assert event["timestamp"] == "2025-10-09T08:53:20.500Z"
+
+
+def test_a_multi_part_status_message_is_joined_not_truncated() -> None:
+    """A2A messages carry a list of parts; only reading part zero drops the rest."""
+    message = Message(role=Role.ROLE_AGENT, message_id="message-3")
+    message.parts.add(text="Region: Region A.")
+    message.parts.add(text="Rate: 10 Mbps.")
+    status = TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED)
+    status.message.CopyFrom(message)
+    response = StreamResponse(
+        status_update=TaskStatusUpdateEvent(
+            task_id="task-1",
+            context_id="context-1",
+            status=status,
+        )
+    )
+
+    event = normalize_event(response)
+
+    assert event["text"] == "Region: Region A. Rate: 10 Mbps."
+
+
+def test_a_multi_part_agent_message_is_joined_not_truncated() -> None:
+    message = Message(role=Role.ROLE_AGENT, message_id="message-4")
+    message.parts.add(text="First fact.")
+    message.parts.add(text="Second fact.")
+
+    event = normalize_event(StreamResponse(message=message))
+
+    assert event["text"] == "First fact. Second fact."
+
+
+def test_a_multi_part_artifact_report_is_joined() -> None:
+    artifact = Artifact(artifact_id="artifact-2", name="energy saving intent report")
+    artifact.parts.add(text="report part one")
+    artifact.parts.add(text="report part two")
+    response = StreamResponse(
+        artifact_update=TaskArtifactUpdateEvent(task_id="task-1", artifact=artifact)
+    )
+
+    event = normalize_event(response)
+
+    assert event["text"] == "report part one report part two"
+
+
+def test_a_multi_part_task_status_is_joined() -> None:
+    message = Message(role=Role.ROLE_AGENT, message_id="message-5")
+    message.parts.add(text="Region: Region A.")
+    message.parts.add(text="Report: ready.")
+    status = TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED)
+    status.message.CopyFrom(message)
+    response = StreamResponse(
+        task=Task(id="task-1", context_id="context-1", status=status)
+    )
+
+    event = normalize_event(response)
+
+    assert event["text"] == "Region: Region A. Report: ready."

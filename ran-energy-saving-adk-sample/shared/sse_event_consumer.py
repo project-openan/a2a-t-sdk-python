@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from typing import Final
+from typing import Any, Final
 
 from a2a.types import StreamResponse, TaskState, TaskStatus
 from google.protobuf.json_format import MessageToDict
@@ -61,6 +61,11 @@ def _merge_metadata(*maps: dict[str, object] | None) -> dict[str, object] | None
     return merged or None
 
 
+def _parts_text(parts: Iterable[Any]) -> str:
+    """Join every text part of a Message; A2A messages may carry more than one part."""
+    return " ".join(part.text for part in parts if part.HasField("text") and part.text)
+
+
 def normalize_event(stream_response: StreamResponse) -> dict[str, object]:
     """Convert a StreamResponse (status/message/artifact/task) into a flat dict with a 'kind' field."""
     if stream_response.HasField("status_update"):
@@ -69,7 +74,7 @@ def normalize_event(stream_response: StreamResponse) -> dict[str, object]:
         state_name = TaskState.Name(status.state)
         text = ""
         if status.HasField("message") and status.message.parts:
-            text = status.message.parts[0].text
+            text = _parts_text(status.message.parts)
         event: dict[str, object] = {
             "kind": "status",
             "task_id": update.task_id,
@@ -105,9 +110,7 @@ def normalize_event(stream_response: StreamResponse) -> dict[str, object]:
 
     if stream_response.HasField("message"):
         message = stream_response.message
-        text = ""
-        if message.parts:
-            text = message.parts[0].text
+        text = _parts_text(message.parts)
         event: dict[str, object] = {
             "kind": "message",
             "text": text,
@@ -133,11 +136,14 @@ def normalize_event(stream_response: StreamResponse) -> dict[str, object]:
             "name": artifact.name,
         }
         if artifact.parts:
-            part = artifact.parts[0]
-            if part.HasField("data"):
-                event["data"] = MessageToDict(part.data)
-            elif part.HasField("text"):
-                event["text"] = part.text
+            texts = [part.text for part in artifact.parts if part.HasField("text") and part.text]
+            if texts:
+                event["text"] = " ".join(texts)
+            data_part = next(
+                (part for part in artifact.parts if part.HasField("data")), None
+            )
+            if data_part is not None:
+                event["data"] = MessageToDict(data_part.data)
         metadata = _merge_metadata(
             MessageToDict(update.metadata) or None,
             MessageToDict(artifact.metadata) if artifact.HasField("metadata") else None,
@@ -154,7 +160,7 @@ def normalize_event(stream_response: StreamResponse) -> dict[str, object]:
         if task.HasField("status"):
             state_name = TaskState.Name(task.status.state)
             if task.status.HasField("message") and task.status.message.parts:
-                text = task.status.message.parts[0].text
+                text = _parts_text(task.status.message.parts)
             message_metadata = _status_message_metadata(task.status)
         event: dict[str, object] = {
             "kind": "status",
