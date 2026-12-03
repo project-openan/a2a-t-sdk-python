@@ -72,6 +72,7 @@ Task 生命周期由确定性运行时控制，决策模型只负责给出决策
 | [`docs/EMS-INTEGRATION-zh.md`](docs/EMS-INTEGRATION-zh.md) | 客户网管对接、`.env`、接口白名单、常见故障 |
 | [`docs/TESTER-ARCHITECTURE-zh.md`](docs/TESTER-ARCHITECTURE-zh.md) | `/tester` 批次、语料与报告 |
 | [`docs/TRACE-METRICS-zh.md`](docs/TRACE-METRICS-zh.md) | trace、Langfuse 与 metrics |
+| [`docs/adk-usage-assessment-capabilities-scenarios-and-selection-zh.md`](docs/adk-usage-assessment-capabilities-scenarios-and-selection-zh.md) | ADK 能力、场景适配与为何不做编排迁移 |
 
 每份文档都有对应的英文版本（去掉 `-zh`）。
 

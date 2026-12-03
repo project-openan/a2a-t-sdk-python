@@ -77,6 +77,7 @@ decision model only authors decisions.
 | [`docs/EMS-INTEGRATION.md`](docs/EMS-INTEGRATION.md) | customer EMS setup, `.env`, interface whitelist, common failures |
 | [`docs/TESTER-ARCHITECTURE.md`](docs/TESTER-ARCHITECTURE.md) | `/tester` batches, corpus and reports |
 | [`docs/TRACE-METRICS.md`](docs/TRACE-METRICS.md) | trace, Langfuse and metrics |
+| [`docs/adk-usage-assessment-capabilities-scenarios-and-selection.md`](docs/adk-usage-assessment-capabilities-scenarios-and-selection.md) | ADK capabilities, scenario fit, and why orchestration is not adopted |
 
 Every document has a `-zh` Chinese pair.
 
