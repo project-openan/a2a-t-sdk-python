@@ -712,26 +712,32 @@ class AdkDecisionProvider:
         # A separate session keeps the manual-answer turn from being replayed as an automatic
         # decision turn on the next proposal; the negotiation id still scopes the audit trace.
         session_id = f"{self._session_id(propose.negotiation_id)}-manual-answer-{session.round}"
-        final_event = await self._run_turn(
-            session_id,
-            build_manual_answer_prompt(
-                propose,
-                session,
-                answer,
-                user_request=self._current_user_request(),
-                conversation_context=self._current_conversation_context(),
-            ),
-        )
-        if final_event is None:
-            return None
-        parsed = _decision_from_event(final_event)
-        decision = parsed.decision
-        if decision is None:
-            retry_event = await self._run_turn(
-                session_id, _decision_retry_prompt(parsed.problem)
+        try:
+            final_event = await self._run_turn(
+                session_id,
+                build_manual_answer_prompt(
+                    propose,
+                    session,
+                    answer,
+                    user_request=self._current_user_request(),
+                    conversation_context=self._current_conversation_context(),
+                ),
             )
-            if retry_event is not None:
-                decision = _decision_from_event(retry_event).decision
+            if final_event is None:
+                return None
+            parsed = _decision_from_event(final_event)
+            decision = parsed.decision
+            if decision is None:
+                retry_event = await self._run_turn(
+                    session_id, _decision_retry_prompt(parsed.problem)
+                )
+                if retry_event is not None:
+                    decision = _decision_from_event(retry_event).decision
+        except DecisionProviderError as exc:
+            # Structuring a manual answer is a best-effort preview; the engineer's own text is
+            # still submitted. A model error must not turn the preview into a failed request.
+            _LOGGER.warning("manual answer could not be structured: %s", exc)
+            return None
         return _validated_manual_decision(propose, decision)
 
     async def _run_turn(self, session_id: str, text: str) -> AdkEvent | None:
@@ -748,6 +754,7 @@ class AdkDecisionProvider:
             if event.is_final_response():
                 final_event = event
         if not exhausted:
+            _raise_on_model_error(final_event)
             return final_event
         _LOGGER.warning(
             "decision agent consumed %d tool responses without answering; forcing a final answer",
@@ -761,6 +768,7 @@ class AdkDecisionProvider:
                 break
             if event.is_final_response():
                 final_event = event
+        _raise_on_model_error(final_event)
         return final_event
 
     def _run_turn_events(self, session_id: str, text: str) -> AsyncIterator[AdkEvent]:
@@ -780,6 +788,20 @@ class AdkDecisionProvider:
         if self._fallback is not None:
             return self._fallback
         raise DecisionProviderError(message)
+
+
+def _raise_on_model_error(event: AdkEvent | None) -> None:
+    """Raise named model error carried by a final event, if any.
+
+    ADK treats an error response as a normal final event (``is_final_response()`` is true for a
+    non-partial event with ``error_code``). Such an event is not a formatting mistake: a corrective
+    turn cannot fix a token limit or an empty generation, and reporting it as "no decision"
+    hides the real cause from the run error.
+    """
+    if event is None or not event.error_code:
+        return
+    detail = f": {event.error_message}" if event.error_message else ""
+    raise DecisionProviderError(f"The ADK model failed ({event.error_code}){detail}")
 
 
 def _is_tool_response(event: AdkEvent) -> bool:
@@ -810,7 +832,9 @@ def _event_text(event: AdkEvent) -> str:
     content = event.content
     if content is None:
         return ""
-    return " ".join(part.text for part in content.parts or () if part.text).strip()
+    return " ".join(
+        part.text for part in content.parts or () if part.text and not part.thought
+    ).strip()
 
 
 def _validated_manual_decision(
@@ -852,23 +876,22 @@ class _DecisionParse:
 
 
 def _decision_from_event(event: AdkEvent) -> _DecisionParse:
-    """Read a ``NegotiationDecision`` from one ADK final event.
+    """Read a ``NegotiationDecision`` from one ADK final event's declared content.
+
+    ADK only hands back a parsed object when the agent sets ``output_key``; this agent does not,
+    so the response is read from the final text. Thought parts are reasoning, not the answer, and
+    are never scanned.
 
     ``problem`` explains a turn that carried a decision-shaped object the schema rejected (for
     example a ``confirmed_intent`` object). It is kept so the retry prompt and the final error can
     name the actual field instead of reporting a generic "no JSON".
     """
-    output = event.output
-    if isinstance(output, NegotiationDecision):
-        return _DecisionParse(output)
-    if isinstance(output, Mapping):
-        return _parse_decision_payload(output)
     content = event.content
     if content is None:
         return _DecisionParse(None, "the final response carried no content")
     problem = ""
     for part in content.parts or ():
-        if not part.text:
+        if not part.text or part.thought:
             continue
         parsed = _parse_decision_json(part.text)
         if parsed.decision is not None:
