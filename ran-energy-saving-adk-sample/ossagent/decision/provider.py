@@ -30,6 +30,7 @@ from typing import Any, Final, Protocol, runtime_checkable
 
 from a2a_t.core.metadata import NegotiationContext
 from google.adk.agents import RunConfig
+from google.adk.agents.readonly_context import ReadonlyContext
 from google.adk.apps import App
 from google.adk.events import Event as AdkEvent
 from google.adk.models.base_llm import BaseLlm
@@ -335,6 +336,58 @@ class NegotiationDecisionProvider(Protocol):
     ) -> NegotiationDecision: ...
 
 
+def _original_request_block(user_request: str | None) -> str:
+    """Render the original operator request, or nothing."""
+    return f"Original user request:\n{user_request}\n\n" if user_request else ""
+
+
+def _current_task_t_block(current_task_t: str | None) -> str:
+    """Render the Task-T this run actually dispatched, or nothing."""
+    if not (current_task_t and current_task_t.strip()):
+        return ""
+    return (
+        "Current dispatched Task-T (the Task-T this run actually sent; for a Modify it is the "
+        "corrected form of the request):\n"
+        f"{current_task_t.strip()}\n\n"
+        "Keep the current Task-T's time-window boundaries and entity values when answering "
+        "this proposal unless the proposal explicitly changes them. Do not rebuild the target "
+        "from the original user request when the current Task-T corrected it.\n\n"
+    )
+
+
+def _conversation_context_block(conversation_context: str | None) -> str:
+    """Render the earlier turns of this client conversation, or nothing."""
+    if not (conversation_context and conversation_context.strip()):
+        return ""
+    return f"Conversation context (earlier turns):\n{conversation_context.strip()}\n\n"
+
+
+def build_decision_instruction(
+    base: str,
+    *,
+    user_request: str | None = None,
+    current_task_t: str | None = None,
+    conversation_context: str | None = None,
+    decision_basis: DecisionBasis | None = None,
+    policy: ClientPolicy | None = None,
+) -> str:
+    """Build the agent instruction: the fixed output contract plus the per-run facts.
+
+    These blocks are constant for a run. Putting them in the instruction keeps them out of the
+    session event log, so a multi-round negotiation does not replay the shared principles once per
+    earlier round. The per-turn proposal facts stay in the user prompt.
+    """
+    blocks = (
+        base.strip(),
+        _original_request_block(user_request).rstrip(),
+        _current_task_t_block(current_task_t).rstrip(),
+        _conversation_context_block(conversation_context).rstrip(),
+        _decision_basis_block(decision_basis).rstrip(),
+        _policy_block(policy).rstrip(),
+    )
+    return "\n\n".join(block for block in blocks if block)
+
+
 def build_decision_prompt(
     propose: NegotiationProposeView,
     session: NegotiationContext,
@@ -344,39 +397,31 @@ def build_decision_prompt(
     conversation_context: str | None = None,
     decision_basis: DecisionBasis | None = None,
     policy: ClientPolicy | None = None,
+    include_static_blocks: bool = True,
 ) -> str:
     """Build the user message handed to the ADK decision agent for one proposal.
 
-    The prompt carries facts only: the proposal, the original request, the earlier turns, the
-    decision basis, the client policy and the server options. Negotiation rules live in the
-    decision basis (:mod:`ossagent.decision.principles`) and the output contract lives in the
-    static instruction, so a rule is never restated per turn.
+    The prompt carries facts only: the proposal and the server options, plus the per-run facts
+    when ``include_static_blocks`` is true. Negotiation rules live in the decision basis
+    (:mod:`ossagent.decision.principles`) and the output contract lives in the instruction, so a
+    rule is never restated per turn. Dynamic instruction mode moves the per-run facts to the
+    instruction and passes ``include_static_blocks=False``; the legacy prompt mode keeps them here.
 
     The original user request matters for target/feasibility proposals: their rendered content
     states the conflict but not the concrete throughput target, so a model without the request
     cannot propose a corrected, non-overlapping target and tends to loop through the tools. The
     conversation context carries earlier turns so a follow-up keeps the same intent. The decision
-    basis (shared principles plus optional case conditions) is the client's own acceptance ground;
-    it is inserted with the request so the proposal the agent answers comes after it.
+    basis (shared principles plus optional case conditions) is the client's own acceptance ground.
     """
-    original = f"Original user request:\n{user_request}\n\n" if user_request else ""
-    current = ""
-    if current_task_t and current_task_t.strip():
-        current = (
-            "Current dispatched Task-T (the Task-T this run actually sent; for a Modify it is the "
-            "corrected form of the request):\n"
-            f"{current_task_t.strip()}\n\n"
-            "Keep the current Task-T's time-window boundaries and entity values when answering "
-            "this proposal unless the proposal explicitly changes them. Do not rebuild the target "
-            "from the original user request when the current Task-T corrected it.\n\n"
-        )
-    history = (
-        f"Conversation context (earlier turns):\n{conversation_context.strip()}\n\n"
-        if conversation_context and conversation_context.strip()
+    static = (
+        f"{_original_request_block(user_request)}"
+        f"{_current_task_t_block(current_task_t)}"
+        f"{_conversation_context_block(conversation_context)}"
+        f"{_decision_basis_block(decision_basis)}"
+        f"{_policy_block(policy)}"
+        if include_static_blocks
         else ""
     )
-    basis = _decision_basis_block(decision_basis)
-    policy_block = _policy_block(policy)
     options = ""
     if propose.options is not None and propose.options.options:
         values = "; ".join(option.value for option in propose.options.options if option.value)
@@ -392,11 +437,7 @@ def build_decision_prompt(
         f"Negotiation type: {propose.kind}\n"
         f"Round: {session.round} of {session.max_rounds}\n"
         f"Proposal template: {propose.template_uri or 'unknown'}\n"
-        f"{original}"
-        f"{current}"
-        f"{history}"
-        f"{basis}"
-        f"{policy_block}"
+        f"{static}"
         "Proposal content:\n"
         f"{propose.content}\n\n"
         f"{options}"
@@ -456,6 +497,7 @@ def build_manual_answer_prompt(
     *,
     user_request: str | None = None,
     conversation_context: str | None = None,
+    include_static_blocks: bool = True,
 ) -> str:
     """Build the prompt that structures one engineer's manual answer into a decision.
 
@@ -465,13 +507,12 @@ def build_manual_answer_prompt(
     agreed Task-T on Accept). For target/feasibility it uses an Accept whose
     ``confirmed_intent`` / ``feasibility_summary`` carries the engineer's wording and whose
     ``filled_params`` carries any new target. A2A-T has no counter performative.
+
+    ``include_static_blocks`` mirrors :func:`build_decision_prompt`: dynamic instruction mode
+    passes ``False`` because the instruction already carries the request and earlier turns.
     """
-    original = f"Original user request:\n{user_request}\n\n" if user_request else ""
-    history = (
-        f"Conversation context (earlier turns):\n{conversation_context.strip()}\n\n"
-        if conversation_context and conversation_context.strip()
-        else ""
-    )
+    original = _original_request_block(user_request) if include_static_blocks else ""
+    history = _conversation_context_block(conversation_context) if include_static_blocks else ""
     required_items = missing_item_labels(propose.content)
     items_block = (
         "Parsed required items:\n" + "\n".join(f"- {item}" for item in required_items) + "\n\n"
@@ -542,6 +583,7 @@ class AdkDecisionProvider:
         max_tool_calls: int = DEFAULT_MAX_TOOL_CALLS,
         run_id: str = "",
         sessions: DecisionSessions | None = None,
+        static_blocks_in_instruction: bool = True,
     ) -> None:
         """Create one ADK-backed provider.
 
@@ -571,17 +613,32 @@ class AdkDecisionProvider:
             sessions: process-level decision session holder. When supplied, every run of the
                 process shares one session service; when omitted, this provider builds its own
                 (direct construction and unit tests).
+            static_blocks_in_instruction: put the per-run facts (original request, dispatched
+                Task-T, earlier turns, decision basis, policy) in a dynamic ADK instruction
+                instead of every turn's prompt. The instruction is not part of the session event
+                log, so a multi-round negotiation does not replay it. Ignored when ``agent`` is
+                supplied: the provider does not rewrite a caller's agent.
 
         Raises:
             ValueError: when neither ``agent`` nor ``agent_factory`` is supplied.
         """
-        if agent is None:
+        built_by_factory = agent is None
+        if built_by_factory:
             if agent_factory is None:
                 raise ValueError(
                     "AdkDecisionProvider needs an agent or an agent_factory; the OSS Agent "
                     "decision model is part of ossagent.decision."
                 )
             agent = agent_factory(build_traced_adk_model(model=model))
+        # A caller-supplied agent keeps its own instruction, and an agent that already uses an
+        # InstructionProvider cannot be composed safely: both fall back to the legacy prompt.
+        # Production builds a plain-string agent here and gets the dynamic one.
+        current_instruction = getattr(agent, "instruction", None)
+        can_compose = built_by_factory and isinstance(current_instruction, str)
+        self._static_blocks_in_instruction = static_blocks_in_instruction and can_compose
+        self._base_instruction = current_instruction if can_compose else ""
+        if self._static_blocks_in_instruction:
+            agent.instruction = self._render_instruction
         # The trace plugin is attached through the ``App`` (the ``plugins=`` runner argument is
         # deprecated). Nothing in the decision path depends on it.
         app = App(name=app_name, root_agent=agent, plugins=[TracePlugin()])
@@ -678,6 +735,21 @@ class AdkDecisionProvider:
             return self._decision_basis
         return value if isinstance(value, DecisionBasis) else None
 
+    def _render_instruction(self, _context: ReadonlyContext) -> str:
+        """Render the dynamic instruction with this run's constant facts.
+
+        ADK resolves an ``InstructionProvider`` on every model call and does not append it to the
+        session events, so the blocks are sent once per call instead of accumulating in history.
+        """
+        return build_decision_instruction(
+            self._base_instruction,
+            user_request=self._current_user_request(),
+            current_task_t=self._current_dispatched_task_t(),
+            conversation_context=self._current_conversation_context(),
+            decision_basis=self._current_decision_basis(),
+            policy=self._policy,
+        )
+
     def grounding_text(self) -> str:
         """Return the operator text a pure A2A answer may use as a grounding source.
 
@@ -735,6 +807,7 @@ class AdkDecisionProvider:
                 conversation_context=self._current_conversation_context(),
                 decision_basis=self._current_decision_basis(),
                 policy=self._policy,
+                include_static_blocks=not self._static_blocks_in_instruction,
             ),
         )
         if final_event is None:
@@ -832,6 +905,7 @@ class AdkDecisionProvider:
                     answer,
                     user_request=self._current_user_request(),
                     conversation_context=self._current_conversation_context(),
+                    include_static_blocks=not self._static_blocks_in_instruction,
                 ),
             )
             if final_event is None:

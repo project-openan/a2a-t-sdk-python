@@ -18,6 +18,8 @@ from shared.config import (
     CLIENT_DB_ENV_KEY,
     CLIENT_MEMORY_TURNS_ENV_KEY,
     CLIENT_MIN_THROUGHPUT_ENV_KEY,
+    DECISION_INSTRUCTION_MODE_DYNAMIC,
+    DECISION_INSTRUCTION_MODE_ENV_KEY,
     DEFAULT_ADK_SESSION_RETENTION_DAYS,
     DEFAULT_HTTP_TIMEOUT_SECONDS,
     DEFAULT_LLM_MAX_ATTEMPTS,
@@ -786,6 +788,35 @@ def test_unsupported_intent_mode_is_rejected(tmp_path: Path) -> None:
     env_file.write_text(f"{INTENT_MODE_ENV_KEY}=guessed\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="INTENT_MODE"):
+        load_config(env_path=env_file)
+
+
+def test_decision_instruction_mode_defaults_to_dynamic(tmp_path: Path) -> None:
+    """Per-run facts belong in the instruction unless a deployment opts out."""
+    env_file = tmp_path / ".env"
+    env_file.write_text("", encoding="utf-8")
+
+    assert (
+        load_config(env_path=env_file).decision_instruction_mode
+        == DECISION_INSTRUCTION_MODE_DYNAMIC
+    )
+
+
+@pytest.mark.parametrize("value", ["dynamic", "prompt", "PROMPT"])
+def test_decision_instruction_mode_accepts_supported_values(tmp_path: Path, value: str) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"{DECISION_INSTRUCTION_MODE_ENV_KEY}={value}\n", encoding="utf-8")
+
+    assert load_config(env_path=env_file).decision_instruction_mode == value.lower()
+
+
+def test_unsupported_decision_instruction_mode_is_rejected(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"{DECISION_INSTRUCTION_MODE_ENV_KEY}=sometimes\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="DECISION_INSTRUCTION_MODE"):
         load_config(env_path=env_file)
 
 

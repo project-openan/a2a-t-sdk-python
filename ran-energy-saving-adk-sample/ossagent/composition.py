@@ -15,7 +15,11 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from ossagent.decision.provider import DecisionSessions
 
-from shared.config import INTENT_MODE_PROCESSED, SampleConfig
+from shared.config import (
+    DECISION_INSTRUCTION_MODE_DYNAMIC,
+    INTENT_MODE_PROCESSED,
+    SampleConfig,
+)
 from shared.run_constants import PROTOCOL_A2A_T, PROTOCOL_PURE
 
 from ossagent.runtime.client_runtime import MODE_CONFIRM, MODE_MANUAL, build_client_runtime
@@ -74,6 +78,9 @@ async def build_ossagent_runtime(
                     policy=policy,
                     run_id=run_id,
                     sessions=decision_sessions,
+                    static_blocks_in_instruction=(
+                        config.decision_instruction_mode == DECISION_INSTRUCTION_MODE_DYNAMIC
+                    ),
                 )
             pure_answer = PureConfirmationAnswer(
                 mode=mode,
@@ -97,6 +104,9 @@ async def build_ossagent_runtime(
                 policy=policy,
                 run_id=run_id,
                 sessions=decision_sessions,
+                static_blocks_in_instruction=(
+                    config.decision_instruction_mode == DECISION_INSTRUCTION_MODE_DYNAMIC
+                ),
             )
             # A value the client cannot ground is asked of the EMS (which owns the inventory) and
             # refused after three unanswered questions; the pure answer object owns that budget.

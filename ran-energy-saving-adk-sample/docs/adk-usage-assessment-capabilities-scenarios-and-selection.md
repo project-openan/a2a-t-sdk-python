@@ -124,17 +124,6 @@ Real EMS (A2A-T) or a standard A2A server
 
 **Why this is "deep":** the two agents have explicit input/output contracts; sessions are durable, scoped, retention-managed, and process-shared; correction and fallbacks close the loop in deterministic code; runtime bounds, resource release, plugins, error semantics, structured output, and deterministic tests are all wired in. These are ADK's runtime contracts, not "calling a model API once".
 
-### 3.1 Runtime Hardening Landed in This Round (2026-12-03)
-
-| Hardening | Effect |
-| --- | --- |
-| Process-wide shared decision `SessionService` | Removes per-run SQLite construction and schema DDL; sessions remain isolated per run |
-| `RunConfig(max_llm_calls=...)` | Deterministic model-call ceiling for decision and intent invocations |
-| `aclosing` | Deterministic closure of ADK and A2A streams when observation stops early |
-| Sweep protects active runs | Decision audit for day-scale long tasks is not deleted by the retention sweep |
-| Pure A2A skips the display-only intent reader | No ADK app/runner/model is built for a protocol that never uses it |
-
-None of these changes protocol behavior. `App`/`Runner` remain per-run because `App` binds `root_agent` and the model; sharing an `App` would mean sharing a model, which conflicts with per-run configuration and test injection. The real duplication was the `SessionService`, so only that is shared.
 
 ---
 
