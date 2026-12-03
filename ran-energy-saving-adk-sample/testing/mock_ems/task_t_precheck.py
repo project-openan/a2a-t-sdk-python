@@ -35,6 +35,18 @@ _REGION_SENTENCE_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"(?:The area is(?: the)?|区域为)\s*([^.\n。]+)", re.IGNORECASE
 )
 
+#: Task Context section of a rendered Task-T prompt (localized). The site-scoped target groups
+#: are read from here so the Task Description's prose cannot be mistaken for a second site.
+_CONTEXT_SECTION_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"^##\s+(?:Task Context|任务上下文)\s*\n(?P<body>.*?)(?=^##\s|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+
+#: Start of one labelled site entry inside the Task Context (localized, numbered or not).
+_SITE_ENTRY_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"(?:Site\s*list|站点列表)\s*\d*\s*[:：]", re.IGNORECASE
+)
+
 
 def _minutes(value: str) -> int:
     """Convert one ``HH:MM`` value to minutes from midnight."""
@@ -61,9 +73,48 @@ def _target_segments(data: Mapping[str, object]) -> list[tuple[int, int, float]]
     target = data.get("guaranteedThroughputTarget")
     if not isinstance(target, str):
         return []
-    segments = [
-        (*_span(segment.start, segment.end), segment.rate_mbps) for segment in find_segments(target)
-    ]
+    return _segments_of(target)
+
+
+def _site_target_groups(prompt: str | None) -> list[list[tuple[int, int, float]]]:
+    """Return the target segments of each labelled site entry of one rendered Task-T prompt.
+
+    The vendor model is by-zone/by-site: two sites may carry different rates for the same clock
+    window without any conflict. The flattened ``guaranteedThroughputTarget`` parameter loses that
+    ownership, so the overlap check reads the template's own ``Site list N: ... target: {...}``
+    entries instead. Entries before the first site label (a zone-level target line) form their own
+    group. No label, or no parsed segment, yields an empty list and keeps the global check.
+
+    Args:
+        prompt: rendered Task-T prompt; ``None`` yields no groups.
+
+    Returns:
+        One list of ``(start_minute, end_minute, rate_mbps)`` segments per target group, in
+        prompt order.
+    """
+    if not isinstance(prompt, str) or not prompt.strip():
+        return []
+    section = _CONTEXT_SECTION_PATTERN.search(prompt)
+    context = section.group("body") if section is not None else prompt
+    starts = list(_SITE_ENTRY_PATTERN.finditer(context))
+    if not starts:
+        return []
+    groups: list[list[tuple[int, int, float]]] = []
+    prelude = context[: starts[0].start()]
+    leading = _segments_of(prelude)
+    if leading:
+        groups.append(leading)
+    for index, match in enumerate(starts):
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(context)
+        segments = _segments_of(context[match.end() : end])
+        if segments:
+            groups.append(segments)
+    return groups
+
+
+def _segments_of(text: str) -> list[tuple[int, int, float]]:
+    """Return the distinct target segments of one prompt fragment."""
+    segments = [(*_span(segment.start, segment.end), segment.rate_mbps) for segment in find_segments(text)]
     return list(dict.fromkeys(segments))
 
 
@@ -72,23 +123,38 @@ def _overlaps(first: tuple[int, int], second: tuple[int, int]) -> bool:
     return first[0] < second[1] and second[0] < first[1]
 
 
-def _deterministic_negotiation_kind(data: Mapping[str, object]) -> NegotiationKind | None:
+def _deterministic_negotiation_kind(
+    data: Mapping[str, object], *, prompt: str | None = None
+) -> NegotiationKind | None:
     """Detect the sample's target/feasibility triggers without relying on a model verdict.
 
-    Overlapping segments conflict only when their rates differ: the same rate covering an hour
-    twice is harmless and the vendor does not open a negotiation for it. The feasibility rule is
-    the vendor's: an outage strictly longer than four hours with a rate strictly above 2 Mbps.
+    Overlapping segments conflict only when their rates differ and they belong to the same target
+    owner (one site entry); the same rate covering an hour twice is harmless and the vendor does
+    not open a negotiation for it. Two site lists may name different rates for the same window --
+    the request targets different sites, not one ambiguous rate. The feasibility rule is the
+    vendor's and stays global: an outage strictly longer than four hours with a rate strictly
+    above 2 Mbps.
+
+    Args:
+        data: validated caller parameters of the Task-T.
+        prompt: rendered Task-T prompt; when it carries labelled site entries, the overlap check
+            is scoped to each entry. ``None`` keeps the historical global check.
     """
     segments = _target_segments(data)
-    for index, first in enumerate(segments):
-        for second in segments[index + 1 :]:
-            if first[2] != second[2] and _overlaps(first[:2], second[:2]):
-                return NegotiationKind.TARGET
+    groups = _site_target_groups(prompt) if prompt else []
+    for group in groups or [segments]:
+        for index, first in enumerate(group):
+            for second in group[index + 1 :]:
+                if first[2] != second[2] and _overlaps(first[:2], second[:2]):
+                    return NegotiationKind.TARGET
 
     background = data.get("backgroundEvent")
     if isinstance(background, str):
         hours = energy_rules.outage_duration_hours(background)
-        if energy_rules.is_outage_infeasible(hours, (segment[2] for segment in segments)):
+        rates = [segment[2] for segment in segments]
+        if groups:
+            rates.extend(segment[2] for group in groups for segment in group)
+        if energy_rules.is_outage_infeasible(hours, rates):
             return NegotiationKind.FEASIBILITY
     return None
 
@@ -172,7 +238,7 @@ class RanDataTaskTPrecheck:
         # carries a target that genuinely overlaps.
         checked = _conflict_data(data, prompt) if prompt else data
         if prompt:
-            kind = _deterministic_negotiation_kind(checked)
+            kind = _deterministic_negotiation_kind(checked, prompt=prompt)
             if kind is not None:
                 return PrecheckFinding(
                     kind=kind,

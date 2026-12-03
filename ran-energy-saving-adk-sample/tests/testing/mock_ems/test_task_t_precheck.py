@@ -211,3 +211,74 @@ def test_the_vendor_target_notation_drives_the_conflict_check() -> None:
     )
 
     assert kind is NegotiationKind.TARGET
+
+
+#: The case 29 shape: two site lists name different rates for the same outage window.
+_CROSS_SITE_PROMPT = (
+    "## Task Context\n"
+    '- Site list 1: ["LNR_KPI_7745"], Time-segmented rate guarantee target: '
+    "{08:00-18:00, 15Mbps}, Background event: power outage from 08:00 to 18:00.\n"
+    '- Site list 2: ["NES_27A_321071"], Time-segmented rate guarantee target: '
+    "{08:00-18:00, 2Mbps}, Background event: power outage from 08:00 to 18:00.\n"
+)
+
+
+def test_cross_site_overlapping_windows_are_not_a_target_conflict() -> None:
+    """Different sites may carry different rates for the same window; the vendor rule is by site."""
+    finding = RanDataTaskTPrecheck()(
+        _filled(
+            operationType="Modify",
+            region="A2ATestRegion",
+            guaranteedThroughputTarget="{08:00-18:00,15Mbps}, {08:00-18:00,2Mbps}",
+            backgroundEvent="power outage from 08:00 to 18:00",
+        ),
+        TASK_PARAM_SCHEMA,
+        prompt=_CROSS_SITE_PROMPT,
+    )
+
+    assert finding is not None
+    assert finding.kind is NegotiationKind.FEASIBILITY
+
+
+def test_overlapping_windows_within_one_site_still_open_a_target_negotiation() -> None:
+    """The site scope must not hide a real overlap inside one site entry."""
+    prompt = (
+        "## Task Context\n"
+        '- Site list 1: ["LNR_KPI_7745"], Time-segmented rate guarantee target: '
+        "{08:00-12:00, 10Mbps}, {10:00-18:00, 5Mbps}, "
+        "Background event: power outage from 08:00 to 10:00.\n"
+    )
+
+    finding = RanDataTaskTPrecheck()(
+        _filled(
+            operationType="Modify",
+            region="Region A",
+            guaranteedThroughputTarget="{08:00-12:00,10Mbps}, {10:00-18:00,5Mbps}",
+            backgroundEvent="power outage from 08:00 to 10:00",
+        ),
+        TASK_PARAM_SCHEMA,
+        prompt=prompt,
+    )
+
+    assert finding is not None
+    assert finding.kind is NegotiationKind.TARGET
+
+
+def test_the_chinese_site_labels_scope_the_overlap_check() -> None:
+    prompt = (
+        "## 任务上下文\n"
+        '- 站点列表 1：["LNR_KPI_7745"]，分时段速率保障目标：{08:00-18:00, 15Mbps}，'
+        "背景事件：08:00 至 18:00 停电。\n"
+        '- 站点列表 2：["NES_27A_321071"]，分时段速率保障目标：{08:00-18:00, 2Mbps}，'
+        "背景事件：08:00 至 18:00 停电。\n"
+    )
+
+    kind = _deterministic_negotiation_kind(
+        {
+            "guaranteedThroughputTarget": "{08:00-18:00,15Mbps}, {08:00-18:00,2Mbps}",
+            "backgroundEvent": "08:00 至 18:00 停电",
+        },
+        prompt=prompt,
+    )
+
+    assert kind is NegotiationKind.FEASIBILITY
