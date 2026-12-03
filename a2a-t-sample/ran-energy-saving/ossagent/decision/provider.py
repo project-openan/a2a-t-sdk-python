@@ -634,7 +634,14 @@ class AdkDecisionProvider:
             ),
         )
         if final_event is None:
-            return self._fallback_or_raise("The ADK agent produced no final response.")
+            # An empty generation can arrive as no event at all. Give the model the same single
+            # corrective turn an unparseable answer gets before failing the decision.
+            final_event = await self._run_turn(
+                session_id,
+                _decision_retry_prompt("the model returned no response"),
+            )
+            if final_event is None:
+                return self._fallback_or_raise("The ADK agent produced no final response.")
 
         parsed = _decision_from_event(final_event)
         decision = parsed.decision
