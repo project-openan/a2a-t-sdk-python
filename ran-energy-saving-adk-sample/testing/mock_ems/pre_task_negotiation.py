@@ -88,6 +88,13 @@ from testing.mock_ems.negotiation_policy import (
     SampleProposal,
     decide,
 )
+from testing.mock_ems.request_trace import (
+    emit_validation_span,
+    stage_span,
+)
+from testing.mock_ems.request_trace import (
+    now as trace_now,
+)
 
 #: Caller parameter schema of the Negotiation-T validation steps.
 #:
@@ -375,7 +382,7 @@ class PreTaskNegotiationHandler:
                 )
             )
         try:
-            filled = await self._call(
+            filled = await self._validate(
                 self._prompt_server.validate_task_prompt_and_data_filling,
                 prompt,
                 self._task_schema,
@@ -431,7 +438,7 @@ class PreTaskNegotiationHandler:
             return NegotiationOutcome.short(build_error_message(context_id, "The request carries no Task-T prompt."))
         verified = False
         try:
-            filled = await self._call(
+            filled = await self._validate(
                 self._prompt_server.validate_task_prompt_and_data_filling,
                 prompt,
                 self._task_schema,
@@ -564,7 +571,7 @@ class PreTaskNegotiationHandler:
                 build_error_message(context_id, "The accept message carries no Negotiation-T content.")
             )
         try:
-            await self._call(
+            await self._validate(
                 self._prompt_server.validate_accept_prompt_and_data_filling,
                 prompt,
                 session,
@@ -581,7 +588,7 @@ class PreTaskNegotiationHandler:
                 build_error_message(context_id, "The accept message carries no agreed Task-T prompt.")
             )
         try:
-            await self._call(
+            await self._validate(
                 self._prompt_server.validate_task_prompt_and_data_filling,
                 task_prompt,
                 self._task_schema,
@@ -628,7 +635,7 @@ class PreTaskNegotiationHandler:
         prompt = negotiation_prompt_from_metadata(metadata)
         if isinstance(template_uri, str) and prompt.strip():
             try:
-                await self._call(validator, prompt, session, NEGOTIATION_PARAM_SCHEMA, template_uri, stage=stage)
+                await self._validate(validator, prompt, session, NEGOTIATION_PARAM_SCHEMA, template_uri, stage=stage)
             except (A2ATError, ValueError) as exc:
                 self._logger.warning("terminal negotiation message failed validation: %s", exc)
         self._logger.info(
@@ -653,7 +660,7 @@ class PreTaskNegotiationHandler:
                 build_error_message(context_id, "The counter proposal carries no Negotiation-T content.")
             )
         try:
-            await self._call(
+            await self._validate(
                 self._prompt_server.validate_propose_prompt_and_data_filling,
                 prompt,
                 session,
@@ -721,6 +728,7 @@ class PreTaskNegotiationHandler:
             Span(
                 run_id=trace.run_id or "",
                 span_id=producer_span_id("negsrv"),
+                parent_span_id=stage_span("negotiation"),
                 context_id=context_id or trace.context_id,
                 task_id=trace.task_id,
                 phase=PHASE_NEGOTIATION,
@@ -859,6 +867,35 @@ class PreTaskNegotiationHandler:
         with trace_stage(stage):
             return await asyncio.to_thread(function, *args)
 
+    async def _validate(
+        self,
+        function: Callable[..., _ResultT],
+        *args: object,
+        stage: str,
+    ) -> _ResultT:
+        """Run one validation call and record its result under the Validation stage."""
+        title = "Task-T validation" if stage.startswith("task_t") else "Negotiation-T validation"
+        started = trace_now()
+        try:
+            result = await self._call(function, *args, stage=stage)
+        except Exception as exc:  # noqa: BLE001 - record the failure and re-raise unchanged
+            emit_validation_span(
+                stage=stage,
+                title=title,
+                status="error",
+                duration_ms=(trace_now() - started) * 1000.0,
+                error_codes=_validation_error_codes(exc),
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            raise
+        emit_validation_span(
+            stage=stage,
+            title=title,
+            status="ok",
+            duration_ms=(trace_now() - started) * 1000.0,
+        )
+        return result
+
     def _rewrite_task_prompt(self, context: RequestContext, prompt: str) -> None:
         """Replace the request body with the agreed Task-T prompt.
 
@@ -871,6 +908,21 @@ class PreTaskNegotiationHandler:
         message.ClearField("parts")
         message.parts.add(text=prompt)
         message.metadata[TASK_T_EXTENSION_URI] = prompt
+
+
+def _validation_error_codes(exc: BaseException) -> list[str]:
+    """Return the structured error codes carried by one validation failure."""
+    codes: list[str] = []
+    errors = getattr(exc, "errors", None)
+    if isinstance(errors, (list, tuple)):
+        for error in errors:
+            code = getattr(error, "code_str", "") or getattr(error, "code", "")
+            if code:
+                codes.append(str(code))
+    code = getattr(exc, "code_str", "") or getattr(exc, "code", "")
+    if code:
+        codes.append(str(code))
+    return codes
 
 
 def _missing_slot_names(errors: Sequence[SlotValidationError]) -> tuple[str, ...]:

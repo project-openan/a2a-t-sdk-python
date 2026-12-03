@@ -58,6 +58,19 @@ from shared.trace import PHASE_EXECUTION, Span, current_trace, emit_span, trace_
 from shared.trace_propagation import annotate_run_id, current_run_id
 
 from testing.mock_ems.pre_task_negotiation import NegotiationOutcome
+from testing.mock_ems.pure_a2a import is_standard_a2a_request
+from testing.mock_ems.request_trace import (
+    TracedEventQueue,
+    begin_request,
+    emit_question_span,
+    finish_request,
+    request_detail,
+    reset_request_trace,
+    stage_span,
+)
+from testing.mock_ems.request_trace import (
+    now as trace_now,
+)
 from testing.mock_ems.server_agent_spec import ServerAgentFactory
 
 
@@ -382,6 +395,7 @@ def _emit_execution_span(context: RequestContext, task_id: str) -> str:
         Span(
             run_id=_run_id(context),
             span_id=span_id,
+            parent_span_id=stage_span("execution"),
             context_id=context.context_id,
             task_id=task_id,
             phase=PHASE_EXECUTION,
@@ -1063,64 +1077,122 @@ class NegotiationAgentExecutor(AgentExecutor):
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         """Run the pre-task handler, then short-circuit or delegate to the graph executor.
 
+        Every inbound message owns one trace subtree: the ``Inbound message`` root, lazily created
+        ``Negotiation`` / ``Validation`` / ``Execution`` stages, and a closing ``Request finished``
+        child. The spans are exported through the normal trace sink (the Web UI in-process, the
+        Langfuse exporter per run).
+
         Args:
             context: inbound A2A request context.
             event_queue: A2A event queue of this request.
         """
+        run_id = self._resolve_run_id(context) or ""
+        metadata = _metadata(context)
+        message = context.message
+        detail = request_detail(
+            protocol="pure" if is_standard_a2a_request(context) else "a2a-t",
+            metadata=metadata,
+            message_id=str(message.message_id or "") if message is not None else None,
+            template_uri=str(metadata.get(TEMPLATE_URI_METADATA_KEY) or "") or None,
+            run_id=run_id,
+            context_id=context.context_id,
+            task_id=context.task_id,
+        )
+        started = trace_now()
+        status = "ok"
+        outcome_name = "execute"
+        error: str | None = None
         with trace_scope(
-            run_id=self._resolve_run_id(context),
+            run_id=run_id or None,
             role="server",
             context_id=context.context_id,
             stage="server_execution_agent",
         ):
-            outcome = await self._handler.handle(context)
-            if outcome.input_required_task is not None:
-                # Pure A2A negotiation: the Task is non-terminal. Enqueue it and a status update so
-                # a standard A2A client receives the question text and metadata (a bare Task event
-                # would be normalized to its state only).
-                task = outcome.input_required_task
-                await event_queue.enqueue_event(task)
-                updater = TaskUpdater(event_queue, task.id, task.context_id)
-                status_message = task.status.message if task.status.HasField("message") else None
-                await updater.update_status(
-                    TaskState.TASK_STATE_INPUT_REQUIRED,
-                    message=status_message,
+            trace, token = begin_request(context, run_id=run_id, detail=detail)
+            traced_queue = TracedEventQueue(event_queue)
+            try:
+                outcome_name = await self._dispatch(context, traced_queue)
+            except asyncio.CancelledError:
+                status = "cancelled"
+                outcome_name = "cancelled"
+                raise
+            except Exception as exc:  # noqa: BLE001 - record the error and re-raise unchanged
+                status = "error"
+                error = f"{type(exc).__name__}: {exc}"
+                raise
+            finally:
+                finish_request(
+                    trace,
+                    status=status,
+                    outcome=outcome_name,
+                    duration_ms=(trace_now() - started) * 1000.0,
+                    error=error,
                 )
-                return
-            if outcome.short_circuit:
-                if outcome.terminal_task is not None:
-                    await event_queue.enqueue_event(outcome.terminal_task)
-                    return
-                if outcome.message is None:
-                    raise ValueError(
-                        "The pre-task handler short-circuited without a message or a terminal task"
-                    )
-                await event_queue.enqueue_event(outcome.message)
-                return
-            if outcome.task_request is None:
-                raise ValueError("The pre-task handler approved execution without a request context")
-            if outcome.modify_prompt is not None:
-                execute_modify = getattr(self._inner, "execute_modify", None)
-                if execute_modify is None:
-                    raise ValueError("The inner executor does not support modifying a Task")
-                await execute_modify(
-                    outcome.task_request,
-                    event_queue,
-                    prompt=outcome.modify_prompt,
-                    params=outcome.modify_params,
+                reset_request_trace(token)
+
+    async def _dispatch(self, context: RequestContext, event_queue: EventQueue) -> str:
+        """Route one request outcome and return the request-level outcome name."""
+        outcome = await self._handler.handle(context)
+        if outcome.input_required_task is not None:
+            # Pure A2A negotiation: the Task is non-terminal. Enqueue it and a status update so
+            # a standard A2A client receives the question text and metadata (a bare Task event
+            # would be normalized to its state only).
+            task = outcome.input_required_task
+            pure = metadata_to_dict(task.metadata).get("pure")
+            pure_map = pure if isinstance(pure, Mapping) else {}
+            emit_question_span(
+                text="".join(str(part.text or "") for part in task.status.message.parts),
+                round_number=pure_map.get("round") if isinstance(pure_map.get("round"), int) else None,
+                max_rounds=(
+                    pure_map.get("maxRounds")
+                    if isinstance(pure_map.get("maxRounds"), int)
+                    else None
+                ),
+                phase=pure_map.get("phase") if isinstance(pure_map.get("phase"), str) else None,
+            )
+            await event_queue.enqueue_event(task)
+            updater = TaskUpdater(event_queue, task.id, task.context_id)
+            status_message = task.status.message if task.status.HasField("message") else None
+            await updater.update_status(
+                TaskState.TASK_STATE_INPUT_REQUIRED,
+                message=status_message,
+            )
+            return "input_required"
+        if outcome.short_circuit:
+            if outcome.terminal_task is not None:
+                await event_queue.enqueue_event(outcome.terminal_task)
+                return "rejected"
+            if outcome.message is None:
+                raise ValueError(
+                    "The pre-task handler short-circuited without a message or a terminal task"
                 )
-                return
-            if outcome.resume_prompt is not None:
-                execute_resumed = getattr(self._inner, "execute_resumed", None)
-                if execute_resumed is None:
-                    raise ValueError("The inner executor does not support resuming a Task")
-                await execute_resumed(
-                    outcome.task_request,
-                    event_queue,
-                    prompt=outcome.resume_prompt,
-                )
-                return
-            await self._inner.execute(outcome.task_request, event_queue)
+            await event_queue.enqueue_event(outcome.message)
+            return "short_circuit"
+        if outcome.task_request is None:
+            raise ValueError("The pre-task handler approved execution without a request context")
+        if outcome.modify_prompt is not None:
+            execute_modify = getattr(self._inner, "execute_modify", None)
+            if execute_modify is None:
+                raise ValueError("The inner executor does not support modifying a Task")
+            await execute_modify(
+                outcome.task_request,
+                event_queue,
+                prompt=outcome.modify_prompt,
+                params=outcome.modify_params,
+            )
+            return "modify"
+        if outcome.resume_prompt is not None:
+            execute_resumed = getattr(self._inner, "execute_resumed", None)
+            if execute_resumed is None:
+                raise ValueError("The inner executor does not support resuming a Task")
+            await execute_resumed(
+                outcome.task_request,
+                event_queue,
+                prompt=outcome.resume_prompt,
+            )
+            return "resume"
+        await self._inner.execute(outcome.task_request, event_queue)
+        return "execute"
 
     def _resolve_run_id(self, context: RequestContext) -> str | None:
         """Return the client run id from the header or the legacy message metadata.
