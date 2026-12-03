@@ -1,5 +1,6 @@
 /* Tester console: catalog-driven case selection, staged execution and diffs. */
 
+import { matchesCaseQuery } from "./catalog_query.js";
 import {
   applyDataI18n,
   compareLabels,
@@ -168,9 +169,8 @@ function populateFilters() {
 
 function filteredCatalog() {
   const filters = state.filters;
-  const query = filters.query.trim().toLowerCase();
   return state.catalog.filter((item) => {
-    if (query && !String(item.id).includes(query) && !item.name.toLowerCase().includes(query)) return false;
+    if (!matchesCaseQuery(filters.query, item.id, item.name)) return false;
     if (filters.dimension && item.dimension !== filters.dimension) return false;
     if (filters.operation && item.operation !== filters.operation) return false;
     if (filters.validate) {
