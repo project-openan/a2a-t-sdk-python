@@ -124,17 +124,6 @@ ADK（认知边界）
 
 **为什么这是“深度”**：两个 agent 有明确的输入/输出契约；session 有持久化、作用域、保留期与进程级共享；纠错与兜底在确定性代码闭环；运行时边界、资源释放、插件、错误语义、结构化输出、确定性测试都接上了。这些是 ADK 的运行时契约，不是“调一次模型 API”。
 
-### 3.1 本轮已落地的运行时加固（2026-12-03）
-
-| 加固 | 效果 |
-| --- | --- |
-| 进程级共享决策 `SessionService` | 消除 per-run 的 SQLite 构造与 schema DDL；session 仍按 run 隔离 |
-| `RunConfig(max_llm_calls=...)` | 决策/意图 invocation 有确定的模型调用上限 |
-| `aclosing` | 提前停止观察时确定性关闭 ADK 与 A2A 流 |
-| sweep 保护活跃 run | 天级长任务的决策审计不会被保留期误删 |
-| 纯 A2A 跳过展示用意图读取 | 不构造该协议永远不用的 ADK app/runner/model |
-
-这些改动不改变协议行为；`App`/`Runner` 仍按 run 构造，因为 `App` 绑定 `root_agent` 与模型，共享 `App` 等于共享模型，与按 run 配置和测试注入冲突。真正的重复成本在 `SessionService`，因此只共享它。
 
 ---
 

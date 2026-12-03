@@ -6,16 +6,19 @@ import asyncio
 import json
 import sqlite3
 import time
+from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from a2a_t.core.metadata import NegotiationContext, NegotiationPerformative
+from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.adk.sessions.sqlite_session_service import SqliteSessionService
 from google.genai import types
 from ossagent.business.scenario import SCENARIO_INFORMATION, get_scenario
 from ossagent.decision.decision_model import DECISION_INSTRUCTION, build_decision_model
+from ossagent.decision.policy import ClientPolicy
 from ossagent.decision.principles import load_principles
 from ossagent.decision.provider import (
     CLIENT_APP_NAME,
@@ -28,13 +31,14 @@ from ossagent.decision.provider import (
     ManualDecisionProvider,
     NegotiationDecisionProvider,
     _decision_retry_prompt,
+    build_decision_instruction,
     build_decision_prompt,
     build_manual_answer_prompt,
     decision_session_prefix,
     sweep_stale_sessions,
 )
 from ossagent.runtime.pure_client_flow import pure_proposal_view
-from shared.models import NegotiationDecision, NegotiationProposeView
+from shared.models import DecisionBasis, NegotiationDecision, NegotiationProposeView
 
 from tests.support.adk_fake_model import (
     DECISION_MODEL_NAME,
@@ -64,6 +68,20 @@ class _RecordingRunner:
 
     def run_async(self, **kwargs: Any) -> Any:
         self.run_configs.append(kwargs.get("run_config"))
+        return self._runner.run_async(**kwargs)
+
+
+class _PromptRecordingRunner:
+    """Runner double recording the user prompt of every turn; delegates the call."""
+
+    def __init__(self, runner: Any) -> None:
+        self._runner = runner
+        self.prompts: list[str] = []
+
+    def run_async(self, **kwargs: Any) -> Any:
+        message = kwargs.get("new_message")
+        parts = getattr(message, "parts", None) or ()
+        self.prompts.append("".join(getattr(part, "text", None) or "" for part in parts))
         return self._runner.run_async(**kwargs)
 
 
@@ -1010,6 +1028,138 @@ async def test_a_decision_turn_bounds_the_model_calls_of_one_invocation() -> Non
 
     assert recorder.run_configs
     assert {config.max_llm_calls for config in recorder.run_configs} == {3}
+
+
+_STATIC_BLOCK_MARKERS = (
+    "Original user request:",
+    "Current dispatched Task-T",
+    "Conversation context",
+    "Client decision basis",
+    "Client acceptance policy",
+)
+
+
+def _basis() -> DecisionBasis:
+    return DecisionBasis(
+        principles="Shared principles text.",
+        principles_version="v1",
+        client_conditions="Case condition text.",
+    )
+
+
+def test_the_instruction_carries_every_static_block_once() -> None:
+    """Per-run facts belong in the instruction, which is not part of the replayed history."""
+    instruction = build_decision_instruction(
+        "OUTPUT CONTRACT",
+        user_request="Start energy saving in Region A.",
+        current_task_t="operationType: Create",
+        conversation_context="user: earlier request",
+        decision_basis=_basis(),
+        policy=ClientPolicy(min_throughput_mbps=2.0),
+    )
+
+    assert instruction.startswith("OUTPUT CONTRACT")
+    for marker in _STATIC_BLOCK_MARKERS:
+        assert instruction.count(marker) == 1
+
+
+async def test_the_decision_prompt_omits_the_blocks_the_instruction_now_carries() -> None:
+    """The same principles must not be repeated in every event of the session history."""
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
+    provider.set_user_request("Start energy saving in Region A.")
+    provider.set_conversation_context("user: earlier request")
+    provider.set_decision_basis(_basis())
+    provider.set_current_task_t("operationType: Create")
+    agent = provider.runner.app.root_agent
+    assert agent is not None
+    instruction = getattr(agent, "instruction")
+    assert callable(instruction)
+    rendered: str = instruction(None)
+    for marker in _STATIC_BLOCK_MARKERS:
+        assert marker in rendered
+    recorder = _PromptRecordingRunner(provider.runner)
+    provider._runner = cast(Any, recorder)
+
+    await provider.respond(_view(), _session())
+
+    prompt = recorder.prompts[0]
+    for marker in _STATIC_BLOCK_MARKERS:
+        assert marker not in prompt
+    assert "Proposal content:" in prompt
+
+
+async def test_adk_sends_the_dynamic_instruction_and_not_a_history_copy() -> None:
+    """The mechanism must reach the model: system instruction yes, replayed contents no."""
+    captured: list[tuple[str, str]] = []
+
+    class _InstructionRecordingModel(FakeLlm):
+        async def generate_content_async(
+            self,
+            llm_request: LlmRequest,
+            stream: bool = False,
+        ) -> AsyncGenerator[LlmResponse, None]:
+            contents = "\n".join(
+                part.text or ""
+                for content in llm_request.contents
+                for part in (content.parts or ())
+            )
+            captured.append((str(llm_request.config.system_instruction or ""), contents))
+            async for response in super().generate_content_async(llm_request, stream):
+                yield response
+
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=_InstructionRecordingModel(),
+    )
+    provider.set_user_request("Start energy saving in Region A.")
+    provider.set_decision_basis(_basis())
+
+    await provider.respond(_view(), _session())
+
+    system_instruction, contents = captured[0]
+    assert "Shared principles text." in system_instruction
+    assert "Original user request:" in system_instruction
+    assert "Shared principles text." not in contents
+
+
+async def test_the_legacy_prompt_mode_keeps_the_blocks_in_the_prompt() -> None:
+    """The rollback switch must restore the previous prompt byte for byte."""
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=build_fake_model(),
+        static_blocks_in_instruction=False,
+    )
+    provider.set_user_request("Start energy saving in Region A.")
+    provider.set_conversation_context("user: earlier request")
+    provider.set_decision_basis(_basis())
+    provider.set_current_task_t("operationType: Create")
+    agent = provider.runner.app.root_agent
+    assert agent is not None
+    assert getattr(agent, "instruction") == DECISION_INSTRUCTION
+    recorder = _PromptRecordingRunner(provider.runner)
+    provider._runner = cast(Any, recorder)
+
+    await provider.respond(_view(), _session())
+
+    prompt = recorder.prompts[0]
+    for marker in _STATIC_BLOCK_MARKERS:
+        assert marker in prompt
+
+
+async def test_the_manual_answer_prompt_omits_the_moved_blocks() -> None:
+    """Manual-answer structuring reuses the same instruction, so it must not repeat them."""
+    provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
+    provider.set_user_request("Start energy saving in Region A.")
+    provider.set_conversation_context("user: earlier request")
+    recorder = _PromptRecordingRunner(provider.runner)
+    provider._runner = cast(Any, recorder)
+
+    await provider.structure_answer(_view(), _session(), "Yes, accept the proposal.")
+
+    prompt = recorder.prompts[0]
+    assert "Original user request:" not in prompt
+    assert "Conversation context" not in prompt
+    assert "Engineer's manual answer:" in prompt
 
 
 async def test_user_request_is_task_local_on_a_shared_provider() -> None:
