@@ -85,7 +85,12 @@ async def test_a_pure_scenario_completes_end_to_end(scenario: str) -> None:
             await runtime.aclose()
 
     assert result.final_state == FINAL_STATE_TASK_COMPLETED
+    # The client run ends when the report arrives; the server Task itself stays WORKING for the
+    # multi-day energy-saving window, exactly like the live EMS.
     assert any(
+        event.get("state") == "TASK_STATE_WORKING" for event in result.events
+    )
+    assert not any(
         event.get("state") == "TASK_STATE_COMPLETED" for event in result.events
     )
 
@@ -152,7 +157,12 @@ async def test_a_pure_send_request_answers_the_input_required_round() -> None:
         finally:
             await runtime.aclose()
 
-    assert result.final_state == FINAL_STATE_TASK_COMPLETED
+    # A non-streaming send only observes the reply that carries the Task; the server keeps it
+    # WORKING, so the client correctly reports an incomplete observation rather than a completion.
+    assert result.final_state == FINAL_STATE_INCOMPLETE
+    assert any(
+        event.get("state") == "TASK_STATE_WORKING" for event in result.events
+    )
     assert any(
         event.get("state") == "TASK_STATE_INPUT_REQUIRED"
         and isinstance(event.get("metadata"), dict)

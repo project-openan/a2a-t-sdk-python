@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 from a2a.server.agent_execution.agent_executor import AgentExecutor
 from a2a.server.agent_execution.context import RequestContext
 from a2a.server.context import ServerCallContext, UnauthenticatedUser
@@ -257,8 +258,18 @@ def test_build_server_agent_restores_the_existing_plan(
     ran_data.reset()
 
 
+@pytest.mark.parametrize(
+    ("complete_on_report", "expected_state", "expected_metric"),
+    [
+        (False, TaskState.TASK_STATE_WORKING, 'state="working"'),
+        (True, TaskState.TASK_STATE_COMPLETED, 'state="completed"'),
+    ],
+)
 async def test_langgraph_executor_publishes_task_artifacts_and_report(
     offline_config: SampleConfig,
+    complete_on_report: bool,
+    expected_state: TaskState,
+    expected_metric: str,
 ) -> None:
     ran_data.reset()
     reset_metrics()
@@ -266,7 +277,9 @@ async def test_langgraph_executor_publishes_task_artifacts_and_report(
         negotiation={"id": CONTEXT_ID, "round": 2, "maxRounds": 3, "performative": "ACCEPT"}
     )
     executor = LangGraphTaskExecutor(
-        agent_factory=build_server_agent, config=offline_config
+        agent_factory=build_server_agent,
+        config=offline_config,
+        complete_on_report=complete_on_report,
     )
     queue = RecordingEventQueue()
 
@@ -275,7 +288,7 @@ async def test_langgraph_executor_publishes_task_artifacts_and_report(
     finally:
         ran_data.reset()
 
-    assert 'a2at_server_tasks_total{state="completed"} 1' in render_prometheus()
+    assert f"a2at_server_tasks_total{{{expected_metric}}} 1" in render_prometheus()
 
     tasks = [event for event in queue.events if isinstance(event, Task)]
     artifacts = [event for event in queue.events if isinstance(event, TaskArtifactUpdateEvent)]
@@ -283,7 +296,7 @@ async def test_langgraph_executor_publishes_task_artifacts_and_report(
         event
         for event in queue.events
         if isinstance(event, TaskStatusUpdateEvent)
-        and event.status.state == TaskState.TASK_STATE_COMPLETED
+        and event.status.state == expected_state
     ]
     tool_artifacts = [
         event for event in artifacts if event.artifact.name == TOOL_ARTIFACT_NAME

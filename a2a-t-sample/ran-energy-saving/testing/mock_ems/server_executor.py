@@ -43,8 +43,6 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 from protocol.messages import (
-    SAMPLE_PHASE_BASELINE,
-    SAMPLE_PHASE_METADATA_KEY,
     SAMPLE_RUN_ID_METADATA_KEY,
     TASK_TEMPLATE_URI,
     format_rate_percent,
@@ -108,8 +106,16 @@ DATA_COLLECTION_COMPLETED_TEXT: Final[str] = (
     "Data collection completed: baseline ready. Preparing optimization suggestions."
 )
 
-#: Final text of a completed Task.
+#: Final text used only when a caller explicitly asks the mock to complete the Task.
 FINAL_TASK_TEXT: Final[str] = "RAN energy-saving task completed."
+
+#: Status published after the report when the Task stays in its real long-running state.
+#: A live EMS keeps the energy-saving Task ``WORKING`` for the whole window (days to weeks); it
+#: reports the plan and the report without closing the Task.
+LONG_RUNNING_TASK_TEXT: Final[str] = (
+    "The energy-saving plan is active; the Task remains WORKING for the energy-saving window "
+    "and can be modified."
+)
 
 #: Business task label used by every progress notification of the reference demo.
 TASK_LABEL: Final[str] = "Multi-RAT Intelligent Network Energy Saving"
@@ -178,11 +184,6 @@ APPLY_TOOL_NAME: Final[str] = "apply_energy_saving_plan"
 #: Tool that updates the existing plan of a Modify Task in place.
 MODIFY_TOOL_NAME: Final[str] = "modify_energy_saving_plan"
 
-#: Status published after the baseline report, keeping the Task ``WORKING`` for the Modify follow-up.
-BASELINE_HOLD_TEXT: Final[str] = (
-    "Baseline plan applied; the task remains on duty and can be modified."
-)
-
 #: Status published when a validated Modify Task-T starts regenerating the strategy.
 MODIFY_STARTED_TEXT: Final[str] = (
     "Target modified; the energy-saving strategy is being regenerated."
@@ -248,12 +249,6 @@ def _run_id(context: RequestContext) -> str:
 #: artifacts of the Task remain the durable fallback when the server restarts.
 _TASK_PLANS: dict[str, dict[str, object]] = {}
 _TASK_PLANS_LOCK = threading.Lock()
-
-
-def _sample_phase(context: RequestContext) -> str | None:
-    """Return the sample-only two-phase marker of the inbound message, when present."""
-    value = _metadata(context).get(SAMPLE_PHASE_METADATA_KEY)
-    return value if isinstance(value, str) else None
 
 
 def _remember_task_plan(task_id: str, plan: Mapping[str, object]) -> None:
@@ -528,6 +523,7 @@ class LangGraphTaskExecutor(AgentExecutor):
         agent_factory: ServerAgentFactory,
         config: SampleConfig | None = None,
         pure: bool | PureResolver = False,
+        complete_on_report: bool = False,
     ) -> None:
         """Create one executor.
 
@@ -538,10 +534,14 @@ class LangGraphTaskExecutor(AgentExecutor):
             pure: whether the request uses the standard A2A lifecycle instead of the A2A-T
                 extension. A boolean serves one protocol; a callable decides per request, which is
                 what lets one server accept both forms.
+            complete_on_report: publish ``COMPLETED`` once the report is ready. The default keeps
+                the Task ``WORKING``, matching a live EMS whose energy-saving Task runs for days or
+                weeks; the immediate completion is only for tests that need a terminal state.
         """
         self._config = config
         self._agent_factory = agent_factory
         self._pure = pure
+        self._complete_on_report = complete_on_report
 
     def _is_pure(self, context: RequestContext) -> bool:
         """Return whether this request uses standard A2A instead of the A2A-T extension."""
@@ -597,7 +597,7 @@ class LangGraphTaskExecutor(AgentExecutor):
             updater,
             task.id,
             _task_prompt(context),
-            hold_open=_sample_phase(context) == SAMPLE_PHASE_BASELINE,
+            complete_on_report=self._complete_on_report,
         )
 
     async def execute_modify(
@@ -647,6 +647,7 @@ class LangGraphTaskExecutor(AgentExecutor):
             prompt,
             operation="Modify",
             existing_plan=prior_plan,
+            complete_on_report=self._complete_on_report,
         )
 
     async def execute_resumed(
@@ -681,7 +682,13 @@ class LangGraphTaskExecutor(AgentExecutor):
             message=updater.new_agent_message([Part(text=DATA_COLLECTION_PROGRESS_TEXT)]),
         )
         _LOGGER.info("task resumed after negotiation; running the planner")
-        await self._execute_task(context, updater, task.id, prompt)
+        await self._execute_task(
+            context,
+            updater,
+            task.id,
+            prompt,
+            complete_on_report=self._complete_on_report,
+        )
 
     async def _announce_execution_start(self, updater: TaskUpdater) -> None:
         """Publish the reference demo's strategy -> task-started status ladder."""
@@ -705,12 +712,13 @@ class LangGraphTaskExecutor(AgentExecutor):
         *,
         operation: str = "Create",
         existing_plan: Mapping[str, object] | None = None,
-        hold_open: bool = False,
+        complete_on_report: bool = False,
     ) -> None:
         """Run the planner and map every failure to a terminal Task state.
 
-        ``hold_open`` publishes the baseline report but leaves the Task ``WORKING`` so the next
-        Task-T can continue it with a real Modify follow-up.
+        By default the successful path publishes the report and leaves the Task ``WORKING``: a
+        live EMS keeps the energy-saving Task open for its multi-day window. ``complete_on_report``
+        is the test-only shortcut that closes it as ``COMPLETED`` instead.
         """
         execution_span_id = _emit_execution_span(context, task_id)
         negotiation_context = _negotiation_context(context)
@@ -730,7 +738,7 @@ class LangGraphTaskExecutor(AgentExecutor):
                     prompt=prompt,
                     operation=operation,
                     existing_plan=existing_plan,
-                    hold_open=hold_open,
+                    complete_on_report=complete_on_report,
                 )
             except asyncio.CancelledError:
                 _LOGGER.info("task cancelled")
@@ -772,7 +780,7 @@ class LangGraphTaskExecutor(AgentExecutor):
         prompt: str,
         operation: str = "Create",
         existing_plan: Mapping[str, object] | None = None,
-        hold_open: bool = False,
+        complete_on_report: bool = False,
     ) -> None:
         """Run the graph, publishing one artifact per tool result and the final report."""
         factory_kwargs: dict[str, object] = {}
@@ -944,24 +952,27 @@ class LangGraphTaskExecutor(AgentExecutor):
             append=False if prior_report_id else None,
             last_chunk=True,
         )
-        if hold_open:
-            # The baseline report is published, but the Task stays WORKING so the Modify follow-up
-            # can continue the same A2A Task.
-            _LOGGER.info("task baseline report ready; keeping the Task WORKING for Modify")
+        if complete_on_report:
+            final_message = updater.new_agent_message(
+                [Part(text=FINAL_TASK_TEXT)], metadata=metadata
+            )
+            _LOGGER.info("task completed: %s", summary[:120])
+            SERVER_TASKS_TOTAL.inc({"state": "completed"})
             await updater.update_status(
-                TaskState.TASK_STATE_WORKING,
-                message=updater.new_agent_message([Part(text=BASELINE_HOLD_TEXT)]),
+                TaskState.TASK_STATE_COMPLETED,
+                message=final_message,
                 metadata=metadata,
             )
             return
-        final_message = updater.new_agent_message(
-            [Part(text=FINAL_TASK_TEXT)], metadata=metadata
-        )
-        _LOGGER.info("task completed: %s", summary[:120])
-        SERVER_TASKS_TOTAL.inc({"state": "completed"})
+        # Real EMS behaviour: the plan/report is published, but the energy-saving Task stays
+        # WORKING for the whole execution window (days to weeks). Completing it here would make
+        # the sample's Modify follow-ups impossible and would invent a terminal state the live
+        # system has not produced.
+        _LOGGER.info("task report ready; keeping the Task WORKING: %s", summary[:120])
+        SERVER_TASKS_TOTAL.inc({"state": "working"})
         await updater.update_status(
-            TaskState.TASK_STATE_COMPLETED,
-            message=final_message,
+            TaskState.TASK_STATE_WORKING,
+            message=updater.new_agent_message([Part(text=LONG_RUNNING_TASK_TEXT)]),
             metadata=metadata,
         )
 
@@ -1101,6 +1112,7 @@ def build_negotiation_executor(
     agent_factory: ServerAgentFactory,
     config: SampleConfig | None = None,
     pure: bool | PureResolver = False,
+    complete_on_report: bool = False,
 ) -> NegotiationAgentExecutor:
     """Build the outer executor with the LangGraph executor inside.
 
@@ -1111,6 +1123,8 @@ def build_negotiation_executor(
         pure: whether a request uses standard A2A; a callable decides per request when one server
             serves both forms, which keeps final artifacts free of A2A-T metadata only for those
             requests.
+        complete_on_report: close the Task as ``COMPLETED`` after the report instead of keeping it
+            ``WORKING``. Defaults to the live EMS behaviour; tests may opt into completion.
     """
     return NegotiationAgentExecutor(
         handler=handler,
@@ -1118,5 +1132,6 @@ def build_negotiation_executor(
             agent_factory=agent_factory,
             config=config,
             pure=pure,
+            complete_on_report=complete_on_report,
         ),
     )

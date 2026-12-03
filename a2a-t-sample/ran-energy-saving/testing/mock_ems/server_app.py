@@ -338,6 +338,7 @@ def build_server_runtime(
     logger: logging.Logger | None = None,
     protocol_mode: str = PROTOCOL_A2A_T,
     pure_policy: PureTargetPolicy | None = None,
+    complete_on_report: bool = False,
 ) -> ServerRuntime:
     """Assemble the full server runtime.
 
@@ -355,6 +356,8 @@ def build_server_runtime(
             both forms in one agent, deciding per request from the Task-T extension.
         pure_policy: business policy of the pure target negotiation; when omitted, a policy with
             no configured baseline target is used (tests may inject one).
+        complete_on_report: publish ``COMPLETED`` after the report instead of keeping the Task
+            ``WORKING``. Defaults to the live EMS behaviour; tests may opt into completion.
 
     Returns:
         The assembled runtime, including the Starlette app.
@@ -416,6 +419,7 @@ def build_server_runtime(
         agent_factory=agent_factory,
         config=resolved_config,
         pure=pure_for_executor,
+        complete_on_report=complete_on_report,
     )
     task_store: TaskStore = (
         SqliteTaskStore(resolved_config.task_db_path) if resolved_config.task_db_path else InMemoryTaskStore()
