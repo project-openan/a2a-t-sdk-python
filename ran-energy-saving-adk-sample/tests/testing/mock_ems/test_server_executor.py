@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
@@ -21,6 +21,7 @@ from a2a.types import (
     Task,
     TaskArtifactUpdateEvent,
     TaskState,
+    TaskStatus,
     TaskStatusUpdateEvent,
 )
 from a2a_t.core.errors.catalog import ErrorCatalog
@@ -131,6 +132,8 @@ def _make_context(
     sample: dict[str, object] | None = None,
     context_id: str = CONTEXT_ID,
     add_label_part: bool = True,
+    headers: Mapping[str, str] | None = None,
+    current_task: Task | None = None,
 ) -> RequestContext:
     message = Message(message_id="message-1", role=Role.ROLE_USER, context_id=context_id)
     if add_label_part:
@@ -143,11 +146,11 @@ def _make_context(
         message.metadata[SAMPLE_PROPOSAL_METADATA_KEY] = sample  # ty: ignore[invalid-assignment]
     request = SendMessageRequest(message=message)
     call_context = ServerCallContext(
-        state={},
+        state={"headers": dict(headers or {})},
         user=UnauthenticatedUser(),
         requested_extensions={TASK_T_EXTENSION_URI},
     )
-    return RequestContext(call_context=call_context, request=request)
+    return RequestContext(call_context=call_context, request=request, task=current_task)
 
 
 def test_the_executor_resolves_standard_a2a_per_request() -> None:
@@ -169,19 +172,21 @@ def test_the_executor_resolves_standard_a2a_per_request() -> None:
     assert executor._is_pure(untagged) is True
 
 
-def test_the_server_resolves_the_run_id_from_the_correlation_header() -> None:
-    """The wire carries X-A2AT-Run-Id; message metadata is no longer required."""
+def test_the_server_resolves_the_run_id_from_the_request_header() -> None:
+    """The current request's header is authoritative; a stale ambient value never overrides it."""
     executor = NegotiationAgentExecutor(
         handler=cast(Any, object()),
         inner=RecordingExecutor(),
     )
-    context = _make_context()
+    context = _make_context(headers={"x-a2at-run-id": "header-run"})
 
-    with propagated_trace(run_id="header-run"):
+    # The server executes follow-ups inside the A2A task created by the first request; that
+    # task's ContextVar still names the first run. It must not win over this request's header.
+    with propagated_trace(run_id="stale-run"):
         assert executor._resolve_run_id(context) == "header-run"
 
-    # A follow-up without the header keeps the same run through the sticky context map.
-    assert executor._resolve_run_id(context) == "header-run"
+    # A request without the header keeps the last resolved run through the sticky context map.
+    assert executor._resolve_run_id(_make_context()) == "header-run"
 
 
 async def test_executor_short_circuits_without_calling_the_inner_executor() -> None:
@@ -196,6 +201,56 @@ async def test_executor_short_circuits_without_calling_the_inner_executor() -> N
 
     assert queue.events == [message]
     assert inner.contexts == []
+
+
+async def test_a_task_scoped_outcome_updates_the_existing_task() -> None:
+    """A follow-up must answer with a Task event; a bare Message would fail the whole Task."""
+    message = Message(message_id="question", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
+    message.parts.add(text="The requested outage is infeasible.")
+    task = Task(
+        id="task-1",
+        context_id=CONTEXT_ID,
+        status=TaskStatus(state=TaskState.TASK_STATE_WORKING),
+    )
+    gate = FixedGate(NegotiationOutcome.task_input_required(message))
+    inner = RecordingExecutor()
+    executor = NegotiationAgentExecutor(handler=cast(PreTaskNegotiationHandler, gate), inner=inner)
+    queue = RecordingEventQueue()
+
+    await executor.execute(_make_context(current_task=task), queue)
+
+    assert len(queue.events) == 1
+    event = queue.events[0]
+    assert isinstance(event, TaskStatusUpdateEvent)
+    assert event.task_id == task.id
+    assert event.status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+    assert event.status.message.parts[0].text == "The requested outage is infeasible."
+    assert inner.contexts == []
+
+
+async def test_a_plain_short_message_on_an_existing_task_becomes_a_working_status() -> None:
+    """Defense in depth: no short-circuit path may enqueue a Message in task mode."""
+    message = Message(message_id="error", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
+    message.parts.add(text="The Task is not modifiable.")
+    task = Task(
+        id="task-2",
+        context_id=CONTEXT_ID,
+        status=TaskStatus(state=TaskState.TASK_STATE_WORKING),
+    )
+    gate = FixedGate(NegotiationOutcome.short(message))
+    executor = NegotiationAgentExecutor(
+        handler=cast(PreTaskNegotiationHandler, gate),
+        inner=RecordingExecutor(),
+    )
+    queue = RecordingEventQueue()
+
+    await executor.execute(_make_context(current_task=task), queue)
+
+    assert len(queue.events) == 1
+    event = queue.events[0]
+    assert isinstance(event, TaskStatusUpdateEvent)
+    assert event.status.state == TaskState.TASK_STATE_WORKING
+    assert event.status.message.parts[0].text == "The Task is not modifiable."
 
 
 async def test_executor_delegates_the_gate_approved_request() -> None:

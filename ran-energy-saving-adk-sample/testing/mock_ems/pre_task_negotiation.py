@@ -12,6 +12,10 @@ a reliable signal because ``RequestContext`` generates one in its constructor):
 * client counter-``Propose``: validate it, let the deterministic policy decide the next proposal or
   the abort, then emit the standalone Negotiation-T message and create no Task.
 
+It also handles follow-ups on an existing Task: a Modify Task-T is validated and applied in place,
+and a Task-T that still needs a negotiation opens the same negotiation on the Task
+(``INPUT_REQUIRED`` + Negotiation-T), never as a standalone ``Message``.
+
 The handler owns protocol flow only. Two deployment hooks keep business rules out of it:
 :class:`TaskTPrecheck` decides whether a validated Task-T still needs a negotiation, and the
 injected policy decides the next negotiation step. Every SDK call is synchronous (it may call the
@@ -163,20 +167,44 @@ class NegotiationContentServer(Protocol):
 
 
 @dataclass(frozen=True)
+class _AcceptedTask:
+    """Validated Task-T an ``Accept`` hands to the executor."""
+
+    prompt: str
+    params: dict[str, object]
+
+
+@dataclass(frozen=True)
+class TaskUpdate:
+    """One Task-scoped status update of a follow-up request.
+
+    A request that continues an existing Task may not answer with a standalone ``Message``: the
+    A2A server only accepts ``Task`` / ``TaskStatusUpdateEvent`` / ``TaskArtifactUpdateEvent`` in
+    task mode. ``message`` carries the human-readable status (for example a Negotiation-T proposal
+    or a plain error).
+    """
+
+    state: TaskState
+    message: Message | None = None
+
+
+@dataclass(frozen=True)
 class NegotiationOutcome:
     """Result of one pre-task negotiation invocation.
 
     Attributes:
-        short_circuit: ``True`` when the handler produced a standalone response that must be enqueued
+        short_circuit: ``True`` when the handler produced a response that must be published
             without running the agent.
         message: short-circuit message (plain end/error or negotiation message); ``None`` when
-            execution continues or a terminal Task is returned.
+            execution continues, a Task is returned, or the response is Task-scoped.
         task_request: request context to hand to the deterministic executor; ``None`` on short circuit.
         terminal_task: terminal ``REJECTED`` Task for an unmapped Task-T validation failure; it is
             enqueued as-is, so no agent runs and no Task lifecycle beyond REJECTED is produced.
         input_required_task: non-terminal ``INPUT_REQUIRED`` Task of the pure A2A mode. The outer
             executor enqueues the Task and then a status update carrying its message, so a standard
             A2A client can read the question and continue the Task.
+        task_updates: status updates published on an **existing** Task (a follow-up request). This
+            is the only legal way to answer in task mode; ``message`` must stay ``None``.
         resume_prompt: prompt the pure A2A mode negotiated; the outer executor resumes the existing
             ``INPUT_REQUIRED`` Task with this prompt instead of creating a new Task.
         modify_prompt: validated Task-T prompt of a Modify follow-up; the outer executor updates the
@@ -189,6 +217,7 @@ class NegotiationOutcome:
     task_request: RequestContext | None = None
     terminal_task: Task | None = None
     input_required_task: Task | None = None
+    task_updates: tuple[TaskUpdate, ...] = ()
     resume_prompt: str | None = None
     modify_prompt: str | None = None
     modify_params: Mapping[str, object] | None = None
@@ -202,6 +231,39 @@ class NegotiationOutcome:
     def short(cls, message: Message) -> NegotiationOutcome:
         """Return an outcome that only enqueues the given message."""
         return cls(short_circuit=True, message=message)
+
+    @classmethod
+    def task_status(
+        cls,
+        message: Message | None,
+        *,
+        state: TaskState = TaskState.TASK_STATE_WORKING,
+    ) -> NegotiationOutcome:
+        """Return a status update on the existing Task (task mode)."""
+        return cls(short_circuit=True, task_updates=(TaskUpdate(state, message),))
+
+    @classmethod
+    def task_input_required(cls, message: Message) -> NegotiationOutcome:
+        """Return an ``INPUT_REQUIRED`` status on the existing Task (task-scoped negotiation)."""
+        return cls(
+            short_circuit=True,
+            task_updates=(TaskUpdate(TaskState.TASK_STATE_INPUT_REQUIRED, message),),
+        )
+
+    @classmethod
+    def task_negotiation_end(cls, negotiation_message: Message, end_message: Message) -> NegotiationOutcome:
+        """Publish a terminal negotiation message, then return the Task to ``WORKING``.
+
+        The client ends its negotiation on the ``ABORT`` performative; the second update keeps the
+        existing Task alive instead of leaving it parked at ``INPUT_REQUIRED`` forever.
+        """
+        return cls(
+            short_circuit=True,
+            task_updates=(
+                TaskUpdate(TaskState.TASK_STATE_INPUT_REQUIRED, negotiation_message),
+                TaskUpdate(TaskState.TASK_STATE_WORKING, end_message),
+            ),
+        )
 
     @classmethod
     def rejected(cls, task: Task) -> NegotiationOutcome:
@@ -358,12 +420,19 @@ class PreTaskNegotiationHandler:
         behaviour: the executor re-enqueues the Task and starts no second plan. A real A2A
         continuation whose Task-T renders ``Modify`` is validated and handed to the modification
         path; the client never sends the sample-only ``samplePhase`` marker.
+
+        Every answer to a follow-up is Task-scoped. A bare ``Message`` is only legal while no Task
+        exists, so negotiation triggers, validation failures and state conflicts become
+        ``TaskStatusUpdateEvent`` updates (``INPUT_REQUIRED`` for a negotiation) instead of a
+        standalone message.
         """
         current = context.current_task
         message = context.message
         if current is None:
             return NegotiationOutcome.execution(context)
         metadata = metadata_to_dict(message.metadata) if message is not None else {}
+        if is_negotiation_message(metadata):
+            return await self._handle_task_negotiation(context, metadata)
         prompt = task_prompt_from_metadata(metadata)
         if not prompt.strip():
             # A negotiation/accept follow-up carries Negotiation-T, not Task-T; keep the legacy
@@ -375,7 +444,7 @@ class PreTaskNegotiationHandler:
             return NegotiationOutcome.execution(context)
         missing = missing_extensions(context.requested_extensions, (TASK_T_EXTENSION_URI,))
         if missing:
-            return NegotiationOutcome.short(
+            return NegotiationOutcome.task_status(
                 build_error_message(
                     context.context_id,
                     f"The request does not declare the required A2A extension(s): {', '.join(missing)}.",
@@ -390,11 +459,11 @@ class PreTaskNegotiationHandler:
                 stage="task_t_modify_validation",
             )
         except ContentValidationError as exc:
-            return NegotiationOutcome.short(
+            return NegotiationOutcome.task_status(
                 build_error_message(context.context_id, f"Modify Task-T validation failed: {exc}")
             )
         except (A2ATError, ValueError) as exc:
-            return NegotiationOutcome.short(
+            return NegotiationOutcome.task_status(
                 build_error_message(context.context_id, f"Modify Task-T validation failed: {exc}")
             )
         params = filled.data if isinstance(filled.data, dict) else {}
@@ -404,7 +473,7 @@ class PreTaskNegotiationHandler:
             # Task is not a modification and keeps the legacy no-op.
             return NegotiationOutcome.execution(context)
         if current.status.state != TaskState.TASK_STATE_WORKING:
-            return NegotiationOutcome.short(
+            return NegotiationOutcome.task_status(
                 build_error_message(
                     context.context_id,
                     "The Task is not in a modifiable state; a Modify needs a WORKING Task.",
@@ -412,15 +481,109 @@ class PreTaskNegotiationHandler:
             )
         finding = self._precheck(filled, self._task_schema, prompt=prompt) if self._precheck is not None else None
         if finding is not None:
-            return NegotiationOutcome.short(
-                build_error_message(
-                    context.context_id,
-                    f"The Modify Task-T is not executable: {finding.detail or finding.kind.value}.",
-                )
-            )
+            return await self._task_negotiation_from_finding(context, finding)
         self._rewrite_task_prompt(context, prompt)
         self._logger.info("Modify Task-T validated; handing the existing Task to the executor")
         return NegotiationOutcome.modify(context, prompt, params)
+
+    async def _task_negotiation_from_finding(
+        self,
+        context: RequestContext,
+        finding: PrecheckFinding,
+    ) -> NegotiationOutcome:
+        """Open a negotiation on the existing Task instead of rejecting the Modify.
+
+        A Modify Task-T can be as incomplete or infeasible as an initial one. The A2A-T
+        negotiation model is the same; only the carrier changes: the proposal travels in the
+        existing Task's ``INPUT_REQUIRED`` status, and the client's accept/counter-propose is a
+        follow-up on that Task.
+        """
+        self._logger.info(
+            "Modify Task-T precheck opened a %s negotiation: %s",
+            finding.kind.value,
+            finding.detail or "no detail",
+        )
+        state = NegotiationState(
+            kind=finding.kind,
+            round=1,
+            max_rounds=self._max_rounds,
+            missing_items=finding.missing_items,
+            proposal_text=finding.proposal_text,
+            options=finding.options,
+        )
+        outcome = await self._emit_policy_decision(context.context_id, self._policy(state))
+        return self._task_outcome(outcome, context.context_id)
+
+    async def _handle_task_negotiation(
+        self,
+        context: RequestContext,
+        metadata: Mapping[str, object],
+    ) -> NegotiationOutcome:
+        """Handle a Negotiation-T follow-up on an existing Task.
+
+        This is the task-scoped mirror of :meth:`_handle_negotiation`: the same validation and
+        policy, but every answer is a Task status update. An ``Accept`` whose refilled Task-T is a
+        Modify continues the task; any other outcome keeps the Task alive.
+        """
+        context_id = context.context_id
+        session = parse_negotiation_context(metadata)
+        if session is None:
+            return NegotiationOutcome.task_status(
+                build_error_message(context_id, "The negotiation message carries no valid negotiationContext.")
+            )
+        with log_context(negotiation_id=session.id, round=session.round):
+            self._logger.info("task negotiation message received: %s", session.performative.value)
+            if session.performative is NegotiationPerformative.ACCEPT:
+                accepted = await self._accept_task_prompt(context, metadata, session)
+                if isinstance(accepted, NegotiationOutcome):
+                    return self._task_outcome(accepted, context_id)
+                operation = str(
+                    accepted.params.get("operationType")
+                    or accepted.params.get("operation_type")
+                    or ""
+                )
+                if operation.strip().lower() != SAMPLE_PHASE_MODIFY:
+                    return NegotiationOutcome.task_status(
+                        build_error_message(
+                            context_id,
+                            "The accepted Task-T is not a Modify; the existing Task is unchanged.",
+                        )
+                    )
+                self._rewrite_task_prompt(context, accepted.prompt)
+                self._logger.info(
+                    "task negotiation accepted at round %s; updating the existing Task",
+                    session.round,
+                )
+                return NegotiationOutcome.modify(context, accepted.prompt, accepted.params)
+            if session.performative in (
+                NegotiationPerformative.REJECT,
+                NegotiationPerformative.ABORT,
+            ):
+                result = await self._handle_terminal(context, metadata, session)
+                return self._task_outcome(result, context_id)
+            result = await self._handle_counter_propose(context, metadata, session)
+            return self._task_outcome(result, context_id)
+
+    def _task_outcome(
+        self,
+        outcome: NegotiationOutcome,
+        context_id: str | None,
+    ) -> NegotiationOutcome:
+        """Convert one pre-task outcome into a Task-scoped status update."""
+        if outcome.task_updates:
+            return outcome
+        message = outcome.message
+        if message is None:
+            return NegotiationOutcome.task_status(
+                build_error_message(context_id, "The server could not answer the negotiation.")
+            )
+        normalized = metadata_to_dict(message.metadata)
+        if not is_negotiation_message(normalized):
+            return NegotiationOutcome.task_status(message)
+        session = parse_negotiation_context(normalized)
+        if session is not None and session.performative is NegotiationPerformative.ABORT:
+            return NegotiationOutcome.task_negotiation_end(message, build_end_message(context_id))
+        return NegotiationOutcome.task_input_required(message)
 
     async def _handle_initial_task(self, context: RequestContext, metadata: Mapping[str, object]) -> NegotiationOutcome:
         """Validate the initial Task-T prompt and open a negotiation when it maps to one."""
@@ -563,6 +726,24 @@ class PreTaskNegotiationHandler:
         session: NegotiationContext,
     ) -> NegotiationOutcome:
         """Validate the accept and hand the agreed Task-T prompt to the deterministic executor."""
+        accepted = await self._accept_task_prompt(context, metadata, session)
+        if isinstance(accepted, NegotiationOutcome):
+            return accepted
+        self._rewrite_task_prompt(context, accepted.prompt)
+        self._logger.info("negotiation accepted at round %s; creating the task", session.round)
+        return NegotiationOutcome.execution(context)
+
+    async def _accept_task_prompt(
+        self,
+        context: RequestContext,
+        metadata: Mapping[str, object],
+        session: NegotiationContext,
+    ) -> _AcceptedTask | NegotiationOutcome:
+        """Validate an ``Accept`` and return the agreed Task-T, or the failure response.
+
+        Shared by the pre-task flow (which creates a Task) and the task-scoped flow (which
+        continues an existing one). The caller decides how the accepted Task-T is dispatched.
+        """
         context_id = context.context_id
         prompt = negotiation_prompt_from_metadata(metadata)
         template_uri = metadata.get(TEMPLATE_URI_METADATA_KEY)
@@ -588,7 +769,7 @@ class PreTaskNegotiationHandler:
                 build_error_message(context_id, "The accept message carries no agreed Task-T prompt.")
             )
         try:
-            await self._validate(
+            filled = await self._validate(
                 self._prompt_server.validate_task_prompt_and_data_filling,
                 task_prompt,
                 self._task_schema,
@@ -610,12 +791,12 @@ class PreTaskNegotiationHandler:
                 kind.value,
                 ", ".join(str(error.code) for error in exc.errors),
             )
+            filled = _filled_from_error(exc)
         except (A2ATError, ValueError) as exc:
             return await self._negotiation_failure(context_id, session, f"Accepted Task-T validation failed: {exc}")
 
-        self._rewrite_task_prompt(context, task_prompt)
-        self._logger.info("negotiation accepted at round %s; creating the task", session.round)
-        return NegotiationOutcome.execution(context)
+        params = filled.data if isinstance(filled.data, dict) else {}
+        return _AcceptedTask(prompt=task_prompt, params=dict(params))
 
     async def _handle_terminal(
         self,
