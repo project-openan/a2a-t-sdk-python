@@ -338,6 +338,11 @@ def create_app(
         config.intent_mode if config.intent_mode in SUPPORTED_INTENT_MODES else SUPPORTED_INTENT_MODES[0]
     )
     resolved_intent_review = True if intent_review is None else intent_review
+    # One decision session service per UI process: construction opens SQLite and the first
+    # operation runs the schema script, so paying it per run was pure duplication.
+    from ossagent.decision.provider import DecisionSessions
+
+    decision_sessions = DecisionSessions(config.client_db_path)
 
     async def default_factory(
         resolved_config: SampleConfig,
@@ -367,6 +372,7 @@ def create_app(
             prepared_task_t=prepared_task_t,
             prepared_filled=prepared_filled,
             pure_reply_source=pure_reply_source,
+            decision_sessions=decision_sessions,
         )
 
     resolved_runs_dir = runs_dir or Path(config.runs_dir)

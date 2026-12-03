@@ -18,15 +18,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Collection, Mapping
+from contextlib import aclosing
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Protocol, runtime_checkable
 
 from a2a_t.core.metadata import NegotiationContext
+from google.adk.agents import RunConfig
 from google.adk.apps import App
 from google.adk.events import Event as AdkEvent
 from google.adk.models.base_llm import BaseLlm
@@ -55,10 +58,10 @@ _LOGGER = logging.getLogger("ran_energy_saving.decision_provider")
 #: Sentinel distinguishing "this task never set a value" from an explicit ``None``.
 _UNSET: Final[object] = object()
 
-#: Per-task prompt inputs of the shared decision provider. Concurrent runs share one provider
-#: instance, and ``set_user_request`` used to be plain instance state, so
-#: one request could overwrite the prompt of another. Context variables give every asyncio task its
-#: own value; the instance attributes remain the fallback for callers that set them once.
+#: Per-task prompt inputs of the decision provider. A provider instance lives for one run but is
+#: used from several async tasks; ``set_user_request`` and its siblings used to be plain instance
+#: state, so one task could overwrite the prompt of another. Context variables give every asyncio
+#: task its own value; the instance attributes remain the fallback for callers that set them once.
 _USER_REQUEST: ContextVar[object] = ContextVar("a2at_decision_user_request", default=_UNSET)
 _CONVERSATION_CONTEXT: ContextVar[object] = ContextVar("a2at_decision_conversation_context", default=_UNSET)
 _DECISION_BASIS: ContextVar[object] = ContextVar("a2at_decision_basis", default=_UNSET)
@@ -154,6 +157,11 @@ DECISION_CONSISTENCY_PROMPT: Final[str] = (
 #: How many tool responses one decision turn may consume before the model is asked for the answer.
 DEFAULT_MAX_TOOL_CALLS: Final[int] = 12
 
+#: LLM calls one decision invocation may make. A tool-less agent answers once; three leaves room
+#: for an empty or partial response without letting a pathological model loop to the ADK default
+#: of 500. A tool-bearing agent gets one call per tool response plus its final answer.
+DECISION_MAX_LLM_CALLS: Final[int] = 3
+
 #: Forced user turn sent after the tool budget: the model must answer instead of calling a tool.
 DECISION_TOOL_BUDGET_PROMPT: Final[str] = (
     "You have used the tools enough. Answer now with exactly one NegotiationDecision JSON object "
@@ -196,6 +204,45 @@ def build_session_service(db_path: str | None) -> tuple[BaseSessionService, bool
         return InMemorySessionService(), False
 
 
+@dataclass(frozen=True)
+class DecisionSessionStore:
+    """One built decision session service and whether it survives a restart."""
+
+    service: BaseSessionService
+    durable: bool
+
+
+class DecisionSessions:
+    """Process-level holder of the decision session service.
+
+    Every run used to build its own ``SqliteSessionService``. Construction opens the database
+    synchronously and every instance runs the ``CREATE TABLE IF NOT EXISTS`` script on its first
+    operation, so a tester batch paid that cost once per run against the same file. The holder
+    builds the service once and hands the same instance to every run of the process; sessions stay
+    isolated because their ids carry the run scope. Direct provider construction keeps the old
+    per-instance behavior, which is what unit tests want.
+    """
+
+    def __init__(self, db_path: str | None) -> None:
+        """Create one holder; the service is built on first use."""
+        self._db_path = db_path
+        self._lock = threading.Lock()
+        self._store: DecisionSessionStore | None = None
+
+    def get(self) -> DecisionSessionStore:
+        """Return the shared store, building it on first use."""
+        with self._lock:
+            if self._store is None:
+                service, durable = build_session_service(self._db_path)
+                self._store = DecisionSessionStore(service=service, durable=durable)
+            return self._store
+
+
+def decision_session_prefix(run_id: str) -> str:
+    """Return the session-id prefix that belongs to one run."""
+    return f"ran-client-{run_id}-"
+
+
 def _has_session_tables(db_path: str) -> bool:
     """Whether the client database already holds ADK session tables.
 
@@ -218,6 +265,7 @@ async def sweep_stale_sessions(
     *,
     app_name: str = CLIENT_APP_NAME,
     retention_days: float = DEFAULT_SESSION_RETENTION_DAYS,
+    active_run_ids: Collection[str] = (),
 ) -> int:
     """Delete decision sessions older than the retention window.
 
@@ -227,10 +275,14 @@ async def sweep_stale_sessions(
     two client processes may share one client database: one process must never delete the live
     sessions of the other.
 
+    A long task can stay silent for longer than the retention window, so age alone does not mean
+    abandoned: the sessions of every run still present in the run store are kept.
+
     Args:
         db_path: Absolute SQLite path of the client database, or ``None``.
         app_name: ADK application name owning the sessions.
         retention_days: How long a session is kept after its last update.
+        active_run_ids: Runs that are still running; their sessions are never deleted.
 
     Returns:
         Number of deleted sessions.
@@ -246,9 +298,12 @@ async def sweep_stale_sessions(
     except (OSError, RuntimeError, sqlite3.Error) as exc:
         _LOGGER.warning("decision session sweep skipped: %s", exc)
         return 0
+    active_prefixes = tuple(decision_session_prefix(run_id) for run_id in active_run_ids if run_id)
     deleted = 0
     for session in listing.sessions:
         if session.last_update_time >= cutoff:
+            continue
+        if active_prefixes and session.id.startswith(active_prefixes):
             continue
         try:
             await service.delete_session(app_name=app_name, user_id=session.user_id, session_id=session.id)
@@ -486,6 +541,7 @@ class AdkDecisionProvider:
         policy: ClientPolicy | None = None,
         max_tool_calls: int = DEFAULT_MAX_TOOL_CALLS,
         run_id: str = "",
+        sessions: DecisionSessions | None = None,
     ) -> None:
         """Create one ADK-backed provider.
 
@@ -512,6 +568,9 @@ class AdkDecisionProvider:
             run_id: Client run id. It scopes the ADK session id, so two runs that reuse the same
                 wire negotiation id never share model history. An empty id gives this provider
                 instance a private scope instead of falling back to a process constant.
+            sessions: process-level decision session holder. When supplied, every run of the
+                process shares one session service; when omitted, this provider builds its own
+                (direct construction and unit tests).
 
         Raises:
             ValueError: when neither ``agent`` nor ``agent_factory`` is supplied.
@@ -526,14 +585,18 @@ class AdkDecisionProvider:
         # The trace plugin is attached through the ``App`` (the ``plugins=`` runner argument is
         # deprecated). Nothing in the decision path depends on it.
         app = App(name=app_name, root_agent=agent, plugins=[TracePlugin()])
-        session_service, durable = build_session_service(session_db_path)
+        if sessions is not None:
+            store = sessions.get()
+        else:
+            service, durable = build_session_service(session_db_path)
+            store = DecisionSessionStore(service=service, durable=durable)
         # ``auto_create_session`` replaces the previous "remember which ids I created" set: a
         # durable store may already hold the session (a restarted process), and creating it again
         # raises ``AlreadyExistsError``.
         self._runner = Runner(
             app=app,
             app_name=app_name,
-            session_service=session_service,
+            session_service=store.service,
             auto_create_session=True,
         )
         self._user_id = user_id
@@ -546,9 +609,15 @@ class AdkDecisionProvider:
         self._current_task_t: str | None = None
         self._conversation_context = conversation_context
         self._decision_basis: DecisionBasis | None = None
-        self._durable_sessions = durable
+        self._durable_sessions = store.durable
         self._policy = policy
         self._max_tool_calls = max(1, max_tool_calls)
+        # The invocation-level bound covers the no-tool case the tool budget cannot see: a model
+        # that keeps producing non-final events without ever answering.
+        has_tools = bool(getattr(agent, "tools", None))
+        self._max_llm_calls = (
+            max(DECISION_MAX_LLM_CALLS, self._max_tool_calls + 2) if has_tools else DECISION_MAX_LLM_CALLS
+        )
         self._tool_calls_this_turn = 0
 
     @property
@@ -787,14 +856,15 @@ class AdkDecisionProvider:
         self._tool_calls_this_turn = 0
         final_event: AdkEvent | None = None
         exhausted = False
-        async for event in self._run_turn_events(session_id, text):
-            if _is_tool_response(event):
-                self._tool_calls_this_turn += 1
-                if self._tool_calls_this_turn >= self._max_tool_calls:
-                    exhausted = True
-                    break
-            if event.is_final_response():
-                final_event = event
+        async with aclosing(self._run_turn_events(session_id, text)) as events:
+            async for event in events:
+                if _is_tool_response(event):
+                    self._tool_calls_this_turn += 1
+                    if self._tool_calls_this_turn >= self._max_tool_calls:
+                        exhausted = True
+                        break
+                if event.is_final_response():
+                    final_event = event
         if not exhausted:
             _raise_on_model_error(final_event)
             return final_event
@@ -805,25 +875,27 @@ class AdkDecisionProvider:
         # One forced turn in the same session: the model already has every tool result it asked
         # for, so the only remaining move is the decision itself. A tool response here is ignored
         # rather than looped on; the caller's fallback handles a model that still refuses.
-        async for event in self._run_turn_events(session_id, DECISION_TOOL_BUDGET_PROMPT):
-            if _is_tool_response(event):
-                break
-            if event.is_final_response():
-                final_event = event
+        async with aclosing(self._run_turn_events(session_id, DECISION_TOOL_BUDGET_PROMPT)) as events:
+            async for event in events:
+                if _is_tool_response(event):
+                    break
+                if event.is_final_response():
+                    final_event = event
         _raise_on_model_error(final_event)
         return final_event
 
-    def _run_turn_events(self, session_id: str, text: str) -> AsyncIterator[AdkEvent]:
+    def _run_turn_events(self, session_id: str, text: str) -> AsyncGenerator[AdkEvent, None]:
         """Return the raw ADK event stream of one user turn."""
         return self._runner.run_async(
             user_id=self._user_id,
             session_id=session_id,
             new_message=types.Content(role="user", parts=[types.Part(text=text)]),
+            run_config=RunConfig(max_llm_calls=self._max_llm_calls),
         )
 
     def _session_id(self, negotiation_id: str) -> str:
         """Return the ADK session id of one negotiation session of this run."""
-        return f"ran-client-{self._session_scope}-{negotiation_id}"
+        return f"{decision_session_prefix(self._session_scope)}{negotiation_id}"
 
     def _fallback_or_raise(self, message: str) -> NegotiationDecision:
         """Return the configured fallback decision or raise a provider error."""

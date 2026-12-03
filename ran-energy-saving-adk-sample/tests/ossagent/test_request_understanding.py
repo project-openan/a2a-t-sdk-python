@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
@@ -165,6 +167,34 @@ async def test_the_intent_reader_ignores_a_thought_part() -> None:
 
     assert intent.operation_type == "Create"
     assert intent.region == "Region A"
+
+
+async def test_one_intent_turn_bounds_the_model_calls() -> None:
+    """The intent step is one answer with no correction turn: two calls is the whole budget."""
+    content = types.Content(
+        role="model",
+        parts=[types.Part(text='{"operation_type": "Create", "region": "Region A"}')],
+    )
+    reader = AdkIntentReader(
+        build_request_reader(FixedResponseModel(response=LlmResponse(content=content)))
+    )
+    recorded: list[Any] = []
+    original = reader._runner
+
+    class _Recorder:
+        def run_async(self, **kwargs: Any) -> Any:
+            recorded.append(kwargs.get("run_config"))
+            return original.run_async(**kwargs)
+
+    reader._runner = cast(Any, _Recorder())
+
+    try:
+        await reader.extract(OperatorRequest(text=_TEXT, language="en-US"))
+    finally:
+        reader._runner = original
+
+    assert recorded
+    assert {config.max_llm_calls for config in recorded} == {2}
 
 
 async def test_the_intent_reader_names_the_model_error_code() -> None:

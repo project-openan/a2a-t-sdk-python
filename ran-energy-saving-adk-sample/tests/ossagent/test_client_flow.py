@@ -1913,6 +1913,32 @@ async def test_sse_transport_stops_at_the_first_message() -> None:
     events = await SseClientTransport(client).send(SendMessageRequest(), ClientCallContext())
 
     assert [event["kind"] for event in events] == ["message"]
+
+
+async def test_sse_transport_closes_the_stream_when_it_stops_at_a_stop_event() -> None:
+    """Breaking out of the server stream must release it now, not at garbage collection."""
+    message = Message(message_id="msg-1", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
+    message.parts.add(text=END_MESSAGE_TEXT)
+    closed: list[bool] = []
+
+    class _ClosingClient:
+        async def send_message(
+            self,
+            request: SendMessageRequest,
+            *,
+            context: ClientCallContext,
+        ) -> AsyncIterator[StreamResponse]:
+            del request, context
+            try:
+                yield StreamResponse(message=message)
+                raise AssertionError("the transport must not read past the stop event")
+            finally:
+                closed.append(True)
+
+    events = await SseClientTransport(_ClosingClient()).send(SendMessageRequest(), ClientCallContext())
+
+    assert [event["kind"] for event in events] == ["message"]
+    assert closed == [True]
     # The response body is kept whole for the On-the-wire panel, not rebuilt from the event.
     assert events[0]["wireBody"]["message"]["messageId"] == "msg-1"
 

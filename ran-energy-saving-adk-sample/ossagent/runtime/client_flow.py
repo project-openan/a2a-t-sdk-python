@@ -30,10 +30,11 @@ import math
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, cast
 
 from a2a.client.client import ClientCallContext
 from a2a.types import (
@@ -502,13 +503,19 @@ class SseClientTransport:
     ) -> list[dict[str, object]]:
         """Send one message and consume its stream until a stop point."""
         events: list[dict[str, object]] = []
-        async for stream_response in self._client.send_message(request, context=call_context):
-            event = normalize_event(stream_response)
-            event["wireBody"] = stream_response_body(stream_response)
-            events.append(event)
-            self._emit(event)
-            if is_stop_event(event):
-                break
+        # The SDK declares an AsyncIterator but every implementation is an async generator; the
+        # cast only makes its ``aclose`` visible to the type checker.
+        stream = cast(AsyncGenerator[StreamResponse, None], self._client.send_message(request, context=call_context))
+        # A stop event ends our observation, not the server stream: close it here so the HTTP
+        # response and the SDK's own cleanup do not wait for garbage collection.
+        async with aclosing(stream) as responses:
+            async for stream_response in responses:
+                event = normalize_event(stream_response)
+                event["wireBody"] = stream_response_body(stream_response)
+                events.append(event)
+                self._emit(event)
+                if is_stop_event(event):
+                    break
         _LOGGER.debug("sse phase finished: events=%d", len(events))
         return events
 
@@ -602,8 +609,10 @@ class WebhookClientTransport:
         reply: StreamResponse | None = None
         loop = asyncio.get_running_loop()
         send_started = loop.time()
-        async for stream_response in self._client.send_message(request, context=call_context):
-            reply = stream_response
+        stream = cast(AsyncGenerator[StreamResponse, None], self._client.send_message(request, context=call_context))
+        async with aclosing(stream) as responses:
+            async for stream_response in responses:
+                reply = stream_response
         # The reply is the last event of the phase, so the backstop starts when it lands and the
         # send duration is not charged as silence. Without a reply the send itself is the only
         # reference point.

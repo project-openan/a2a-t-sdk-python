@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import aclosing
 from typing import Any, Final, Protocol
 
+from google.adk.agents import RunConfig
 from google.adk.apps import App
 from google.adk.events import Event as AdkEvent
 from google.adk.runners import Runner
@@ -122,13 +124,17 @@ class AdkIntentReader:
             IntentExtractionError: when the step produces no parseable :class:`BusinessIntent`.
         """
         final_event: AdkEvent | None = None
-        async for event in self._runner.run_async(
+        stream = self._runner.run_async(
             user_id=self._user_id,
             session_id=f"intent-{uuid.uuid4().hex}",
             new_message=types.Content(role="user", parts=[types.Part(text=request.text)]),
-        ):
-            if event.is_final_response():
-                final_event = event
+            # One reading, no correction turn: two calls is the whole budget of this invocation.
+            run_config=RunConfig(max_llm_calls=2),
+        )
+        async with aclosing(stream) as events:
+            async for event in events:
+                if event.is_final_response():
+                    final_event = event
         intent = _intent_from_event(final_event)
         if intent is None:
             raise IntentExtractionError(

@@ -1198,6 +1198,44 @@ async def test_mark_interrupted_sweeps_previous_runs(
     assert stored is not None and stored.status == "interrupted"
 
 
+async def test_session_sweep_protects_the_runs_that_are_still_running(
+    tmp_path: Path,
+    offline_config: SampleConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wiring must hand every running run to the sweep, not just the age threshold."""
+    manager, store, _ = _manager(tmp_path, offline_config)
+    await store.ensure_conversation(conversation_id="conv-active")
+    await store.create_run(
+        ClientRunRecord(
+            run_id="run-active",
+            conversation_id="conv-active",
+            scenario="information",
+            mode="auto",
+            transport="sse",
+            discovery="direct",
+            user_request="long task",
+        )
+    )
+    captured: dict[str, object] = {}
+
+    async def fake_sweep(
+        db_path: str | None,
+        *,
+        retention_days: float,
+        active_run_ids: set[str] | tuple[str, ...] = (),
+    ) -> int:
+        captured["db_path"] = db_path
+        captured["active"] = set(active_run_ids)
+        return 0
+
+    monkeypatch.setattr("ossagent.runtime.service.run_manager.sweep_stale_sessions", fake_sweep)
+
+    await manager.sweep_sessions(force=True)
+
+    assert captured == {"db_path": offline_config.client_db_path, "active": {"run-active"}}
+
+
 async def test_read_detail_exposes_persisted_paths(
     tmp_path: Path,
     offline_config: SampleConfig,
