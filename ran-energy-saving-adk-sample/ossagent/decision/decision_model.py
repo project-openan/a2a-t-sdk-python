@@ -5,8 +5,9 @@ into protocol content. It is an internal component of the OSS Agent, not a stand
 point: no ``root_agent`` is exported, so ``adk run`` / ``adk web`` cannot load it as an agent.
 
 The model comes from :func:`shared.model_factory.build_adk_model`, so it uses the configured
-OpenAI-compatible endpoint. ADK parses the response into :class:`shared.models.NegotiationDecision`,
-so the deterministic client flow never reads free text.
+OpenAI-compatible endpoint. ``output_schema`` asks ADK to request a JSON response conforming to
+:class:`shared.models.NegotiationDecision`; the provider parses and validates the final text,
+because an OpenAI-compatible gateway may ignore ``response_format``.
 
 The model deliberately has no network inventory: the server is the authority for region, site and
 cell names, so a client-side ``unknown_cell`` would be a judgment the client must not make.
