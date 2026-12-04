@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
+import pytest
 from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest
 from ossagent.runtime.pure_client_flow import (
@@ -577,6 +579,24 @@ def test_an_information_question_without_metadata_stays_information() -> None:
     assert propose.parameters is None
 
 
+def test_an_overlap_report_is_a_target_question_not_an_information_request() -> None:
+    """The real EMS reports a broken target as a plain sentence (yellow-zone run 0dad00a4)."""
+    event = {
+        "kind": "message",
+        "context_id": "ctx-1",
+        "text": (
+            "Overlapping time periods in the rate guarantee target prevent determining a unique "
+            "target for the overlap."
+        ),
+    }
+
+    propose, _ = pure_proposal_view(event)
+
+    assert propose.kind == "target"
+    # A target is corrected, not conceded: the plan-less concession fact must not apply.
+    assert propose.parameters is None
+
+
 def _run_state(tmp_path: Path) -> RunState:
     """One in-memory run that applies the same dedupe the Web UI and tester do."""
     run = RunState(run_id="run-pure", scenario="information", mode="auto", transport="sse")
@@ -664,3 +684,21 @@ async def test_an_unanswered_question_records_what_was_asked_and_why() -> None:
     assert detail["question"] == "Please provide the target."
     assert detail["skipReason"] == "the model returned accept and no grounded value is left"
     assert "第 1 轮" in str(detail["reason"])
+
+
+async def test_an_unanswered_question_is_also_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The flow note is full-level trace evidence only; the instance log must state it too."""
+    transport = _FakeTransport([[_input_required(round_number=1)]])
+
+    with caplog.at_level(logging.WARNING, logger="ran_energy_saving.pure_client_flow"):
+        await run_pure_client_flow(
+            transport=transport,  # type: ignore[arg-type]
+            user_request="Save energy.",
+            answer=lambda event: "",
+            trace_sink=lambda span: None,
+        )
+
+    assert "answer_unavailable" in caplog.text
+    assert "round=1" in caplog.text

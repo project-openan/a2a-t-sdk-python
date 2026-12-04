@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ossagent.decision.manual_answer import (
     missing_item_labels,
+    reports_target_conflict,
     requires_operator_decision,
     ungrounded_answer_fields,
 )
@@ -180,6 +181,22 @@ def test_an_information_request_without_a_plan_change_stays_automatic() -> None:
         "Energy saving region is missing.",
     ):
         assert requires_operator_decision(content) is False, content
+
+
+def test_a_target_conflict_is_reported_as_a_target_question() -> None:
+    """The real EMS reports a broken target; the client corrects it instead of supplying a value."""
+    assert reports_target_conflict(
+        "Overlapping time periods in the rate guarantee target prevent determining a unique "
+        "target for the overlap."
+    )
+    assert reports_target_conflict("The time windows overlap between 11:00 and 12:00.")
+    assert reports_target_conflict("速率保证目标的时间段存在重叠，无法确定唯一目标。")
+
+
+def test_an_information_request_is_not_a_target_conflict() -> None:
+    assert reports_target_conflict("Which region?") is False
+    assert reports_target_conflict("Please provide the site name.") is False
+    assert reports_target_conflict(None) is False
 
 
 def test_a_vendor_unavailable_window_requires_the_operator() -> None:

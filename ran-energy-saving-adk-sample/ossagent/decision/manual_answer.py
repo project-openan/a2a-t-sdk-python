@@ -117,6 +117,19 @@ _ALTERNATIVE_OR_QUESTION: Final[re.Pattern[str]] = re.compile(
     re.IGNORECASE,
 )
 
+#: The vendor reports that the value it received does not describe one plan: overlapping windows,
+#: ambiguous segments, a target that is not unique. The client has to correct the target, so this
+#: is a target negotiation, not a request for a value the caller already stated. The real EMS asks
+#: "Overlapping time periods in the rate guarantee target prevent determining a unique target for
+#: the overlap." with no negotiation metadata (yellow-zone run 0dad00a4).
+_TARGET_CONFLICT: Final[re.Pattern[str]] = re.compile(
+    r"\boverlap(?:s|ped|ping)?\b|\bambiguous\b|\bambiguity\b|"
+    r"\bconflict(?:s|ing)?\b|contradict\w*|"
+    r"\bunique\s+target\b|determin(?:e|es|ing)\s+(?:a\s+)?unique\b|"
+    r"重叠|冲突|歧义|矛盾|唯一",
+    re.IGNORECASE,
+)
+
 #: An imperative request to change the plan ("please lower the rate", "shorten the outage").
 #: It changes a target even when the vendor does not phrase it as a question.
 _PLAN_CHANGE_IMPERATIVE: Final[re.Pattern[str]] = re.compile(
@@ -125,6 +138,17 @@ _PLAN_CHANGE_IMPERATIVE: Final[re.Pattern[str]] = re.compile(
     r"(?:降低|提高|缩短|延长|调整)[^。\n]{0,15}(?:速率|带宽|窗口|时长|目标)",
     re.IGNORECASE,
 )
+
+
+def reports_target_conflict(content: str | None) -> bool:
+    """Return whether one vendor question reports a target value that is not a single plan.
+
+    Overlapping windows and ambiguous segments are not missing values: the caller already stated
+    them. The client has to correct the target (split or reorder the segments), which is a target
+    negotiation. Classifying it as information hides the corrected target behind the
+    "a counter is not an answer to an information question" guard.
+    """
+    return isinstance(content, str) and _TARGET_CONFLICT.search(content) is not None
 
 
 def requires_operator_decision(content: str | None) -> bool:
@@ -282,6 +306,7 @@ def missing_item_labels(content: str) -> tuple[str, ...]:
 __all__ = [
     "asks_for_confirmation",
     "missing_item_labels",
+    "reports_target_conflict",
     "requires_operator_decision",
     "ungrounded_answer_fields",
 ]

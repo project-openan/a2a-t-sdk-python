@@ -88,6 +88,18 @@ def test_a_question_that_states_an_alternative_is_left_alone() -> None:
     assert plan_pure_answer(request, question, ClientPolicy()) is None
 
 
+def test_a_target_question_does_not_use_the_rate_plan() -> None:
+    """An overlap needs a corrected target, not a rate from the concession ladder."""
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
+    question = _question(
+        "Overlapping time periods in the rate guarantee target prevent determining a unique "
+        "target for the overlap.",
+        kind="target",
+    )
+
+    assert plan_pure_answer(request, question, ClientPolicy()) is None
+
+
 def test_an_information_question_does_not_use_the_rate_plan() -> None:
     request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
 
