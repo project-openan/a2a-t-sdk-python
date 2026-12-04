@@ -1438,10 +1438,7 @@ def test_the_profiled_catalog_pre_fills_the_vendor_region() -> None:
     from ossagent.business.catalog import DemoRunCatalog
     from web.app import _scenario_request
 
-    catalog = DemoRunCatalog(
-        region="A2ATestRegion",
-        sites=("NRES_XCS_6102937", "LTE_26441_LNR_OCL"),
-    )
+    catalog = DemoRunCatalog(region="A2ATestRegion")
 
     request = _scenario_request(catalog, "night", "en-US")
 

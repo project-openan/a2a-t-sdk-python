@@ -110,36 +110,24 @@ def test_processed_intent_maps_every_business_field() -> None:
     assert intent.conflicts == ("overlapping windows",)
 
 
-@pytest.mark.parametrize(
-    ("language", "expected_region", "expected_sites"),
-    [
-        ("en-US", "A2ATestRegion", ("NES_27A_321071", "LNR_KPI_7745")),
-        ("zh-CN", "A2ATestRegion", ("NES_27A_321071", "LNR_KPI_7745")),
-    ],
-)
-def test_the_vendor_profile_rewrites_the_example_request_once(
-    language: str,
-    expected_region: str,
-    expected_sites: tuple[str, ...],
-) -> None:
+@pytest.mark.parametrize("language", ["en-US", "zh-CN"])
+def test_the_vendor_profile_rewrites_only_the_region(language: str) -> None:
+    """Request sites are operator text; the profile never rewrites them."""
     from ossagent.business.scenario import EXAMPLE_REQUESTS, SCENARIO_FEASIBILITY
 
     neutral = EXAMPLE_REQUESTS[SCENARIO_FEASIBILITY][language]
     old_region = "Region A" if language == "en-US" else "区域 A"
-    old_sites = ("NRES_XCS_6102937", "LTE_26441_LNR_OCL")
 
     profiled = apply_region_profile_text(
         neutral,
         old_region=old_region,
-        region=expected_region,
-        old_sites=old_sites,
-        sites=expected_sites,
-        language=language,
+        region="A2ATestRegion",
     )
 
-    assert expected_region in profiled
-    for old in (old_region, *old_sites):
-        assert old not in profiled
+    assert "A2ATestRegion" in profiled
+    assert old_region not in profiled
+    assert "NRES_XCS_6102937" in profiled
+    assert "LTE_26441_LNR_OCL" in profiled
 
 
 async def test_the_intent_reader_ignores_a_thought_part() -> None:
