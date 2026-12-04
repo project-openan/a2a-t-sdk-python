@@ -1030,10 +1030,9 @@ async def test_a_decision_turn_bounds_the_model_calls_of_one_invocation() -> Non
     assert {config.max_llm_calls for config in recorder.run_configs} == {3}
 
 
-_STATIC_BLOCK_MARKERS = (
+_INSTRUCTION_BLOCK_MARKERS = (
     "Original user request:",
     "Current dispatched Task-T",
-    "Conversation context",
     "Client decision basis",
     "Client acceptance policy",
 )
@@ -1047,27 +1046,28 @@ def _basis() -> DecisionBasis:
     )
 
 
-def test_the_instruction_carries_every_static_block_once() -> None:
+def test_the_instruction_carries_every_per_run_block_once() -> None:
     """Per-run facts belong in the instruction, which is not part of the replayed history."""
     instruction = build_decision_instruction(
         "OUTPUT CONTRACT",
         user_request="Start energy saving in Region A.",
         current_task_t="operationType: Create",
-        conversation_context="user: earlier request",
         decision_basis=_basis(),
         policy=ClientPolicy(min_throughput_mbps=2.0),
     )
 
     assert instruction.startswith("OUTPUT CONTRACT")
-    for marker in _STATIC_BLOCK_MARKERS:
+    for marker in _INSTRUCTION_BLOCK_MARKERS:
         assert instruction.count(marker) == 1
+    # The earlier rounds change every round, so they must not be cached in the instruction.
+    assert "Conversation context" not in instruction
 
 
-async def test_the_decision_prompt_omits_the_blocks_the_instruction_now_carries() -> None:
-    """The same principles must not be repeated in every event of the session history."""
+async def test_the_decision_prompt_keeps_the_conversation_context() -> None:
+    """The per-turn prompt carries the earlier rounds even when the instruction carries the rest."""
     provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
     provider.set_user_request("Start energy saving in Region A.")
-    provider.set_conversation_context("user: earlier request")
+    provider.set_conversation_context("Earlier in this negotiation:\n- The server asked: not feasible")
     provider.set_decision_basis(_basis())
     provider.set_current_task_t("operationType: Create")
     agent = provider.runner.app.root_agent
@@ -1075,16 +1075,19 @@ async def test_the_decision_prompt_omits_the_blocks_the_instruction_now_carries(
     instruction = getattr(agent, "instruction")
     assert callable(instruction)
     rendered: str = instruction(None)
-    for marker in _STATIC_BLOCK_MARKERS:
+    for marker in _INSTRUCTION_BLOCK_MARKERS:
         assert marker in rendered
+    assert "Conversation context" not in rendered
     recorder = _PromptRecordingRunner(provider.runner)
     provider._runner = cast(Any, recorder)
 
-    await provider.respond(_view(), _session())
+    await provider.respond(_view(), _session(2))
 
     prompt = recorder.prompts[0]
-    for marker in _STATIC_BLOCK_MARKERS:
+    for marker in _INSTRUCTION_BLOCK_MARKERS:
         assert marker not in prompt
+    assert "Conversation context (earlier turns):" in prompt
+    assert "Earlier in this negotiation:" in prompt
     assert "Proposal content:" in prompt
 
 
@@ -1142,7 +1145,7 @@ async def test_the_legacy_prompt_mode_keeps_the_blocks_in_the_prompt() -> None:
     await provider.respond(_view(), _session())
 
     prompt = recorder.prompts[0]
-    for marker in _STATIC_BLOCK_MARKERS:
+    for marker in (*_INSTRUCTION_BLOCK_MARKERS, "Conversation context"):
         assert marker in prompt
 
 
