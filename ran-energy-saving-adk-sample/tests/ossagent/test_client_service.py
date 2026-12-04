@@ -53,6 +53,8 @@ class FakeRuntime:
         hold_decision: asyncio.Event | None = None,
         expire_windows: int = 0,
         skip_decision: bool = False,
+        final_state: str = "task_completed",
+        result_error: str = "",
     ) -> None:
         self.manual_provider = None
         self.discovered = SimpleNamespace(url="http://server", agent_card=SimpleNamespace(name="ran"))
@@ -61,6 +63,8 @@ class FakeRuntime:
         self.hold_decision = hold_decision
         self.expire_windows = expire_windows
         self.skip_decision = skip_decision
+        self.final_state = final_state
+        self.result_error = result_error
         self.wait_sink: Callable[[DecisionTimeoutError], None] | None = None
         self.recommendation_sink: Callable[..., None] | None = None
         self.conversation_context: str | None = None
@@ -174,7 +178,8 @@ class FakeRuntime:
         if not self.skip_decision and on_decision_made is not None:
             on_decision_made(decision, propose, session)
         return ClientFlowResult(
-            final_state="task_completed",
+            final_state=self.final_state,
+            error=self.result_error or None,
             decisions=[decision],
             context_id="ctx-1",
             task_id="task-1",
@@ -195,6 +200,8 @@ def _manager(
     hold_decision: asyncio.Event | None = None,
     expire_windows: int = 0,
     skip_decision: bool = False,
+    final_state: str = "task_completed",
+    result_error: str = "",
 ) -> tuple[RunManager, SqliteClientStore, list[FakeRuntime]]:
     store = SqliteClientStore(tmp_path / "client.sqlite3")
     runtimes: list[FakeRuntime] = []
@@ -216,6 +223,8 @@ def _manager(
             hold_decision=hold_decision,
             expire_windows=expire_windows,
             skip_decision=skip_decision,
+            final_state=final_state,
+            result_error=result_error,
         )
         runtimes.append(runtime)
         return runtime
@@ -254,6 +263,27 @@ async def test_live_runs_lists_only_runs_this_process_still_tracks(
     await _finish(manager, running.run_id)
 
     assert manager.live_runs() == []
+
+
+async def test_an_incomplete_run_keeps_the_reason_the_flow_stopped(
+    tmp_path: Path,
+    offline_config: SampleConfig,
+) -> None:
+    """A run that answered nothing must not finish as a reasonless ``incomplete`` (run 0dad00a4)."""
+    reason = "第 1 轮追问没有可用答案（调用方没有可发送的值）；未再作答，下游回执与意图已保留。"
+    manager, _store, _runtimes = _manager(
+        tmp_path,
+        offline_config,
+        final_state=FINAL_STATE_INCOMPLETE,
+        result_error=reason,
+    )
+
+    run = await manager.start("night", "auto", "sse")
+    await _finish(manager, run.run_id)
+
+    assert run.result is not None
+    assert run.result.final_state == FINAL_STATE_INCOMPLETE
+    assert run.error == reason
 
 
 async def test_a_run_correction_reaches_the_client_flow(

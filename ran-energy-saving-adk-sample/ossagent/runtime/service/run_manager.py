@@ -1888,6 +1888,11 @@ class RunManager:
                 run.error = _input_invalid_summary(run)
             elif result.final_state == FINAL_STATE_DECISION_UNGROUNDED:
                 run.error = result.error or "The client decision had no grounded value."
+            elif result.error:
+                # The flow stopped with a reason (an unanswered question, a repeated answer, an
+                # exhausted round budget). An incomplete result without its reason is
+                # undiagnosable from the run record (yellow-zone run 0dad00a4).
+                run.error = result.error
             if self._config.long_task_tracking and _should_watch_long_task(run, result):
                 result = await self._watch_long_task(run, result)
                 run.result = result

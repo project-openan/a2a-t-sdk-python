@@ -29,7 +29,7 @@ from shared.server_intent import parse_server_intent
 from shared.trace import PHASE_NEGOTIATION, PHASE_TASK_PROMPT, TraceRecorder, current_trace
 
 from ossagent.decision.grounding import server_target_rates
-from ossagent.decision.manual_answer import requires_operator_decision
+from ossagent.decision.manual_answer import reports_target_conflict, requires_operator_decision
 from ossagent.runtime.client_flow import (
     ClientFlowResult,
     ClientTransport,
@@ -528,7 +528,14 @@ def pure_proposal_view(
     round_number = _positive_int(pure.get("round"), fallback_round if fallback_round is not None else 1)
     max_rounds = _positive_int(pure.get("maxRounds"), default_max_rounds)
     kind = pure_negotiation_kind(pure)
-    if kind == "information" and requires_operator_decision(text):
+    if kind == "information" and reports_target_conflict(text):
+        # The vendor reports that the target it received is not one plan ("Overlapping time
+        # periods ... prevent determining a unique target"). The client has to correct the
+        # target, not supply a missing value: labelling it information made the guard drop the
+        # corrected target as "a counter is not an answer to an information question"
+        # (yellow-zone run 0dad00a4).
+        kind = "target"
+    elif kind == "information" and requires_operator_decision(text):
         # The vendor's plain-A2A front end does not tag its questions. "Not feasible, please
         # confirm" is a feasibility objection, not a missing-value request: labelling it
         # information would send the decision agent down the wrong rule set.
@@ -542,9 +549,11 @@ def pure_proposal_view(
         template_uri=None,
         context_id=context_id,
     )
-    if kind in ("feasibility", "target") and not server_target_rates(propose):
-        # A plan-less confirmation names nothing to agree to. Mark it so the decision prompt asks
-        # for a concrete value instead of following the "accept the server's alternative" rule.
+    if kind == "feasibility" and not server_target_rates(propose):
+        # A plan-less feasibility objection names nothing to agree to. Mark it so the decision
+        # prompt asks for a concrete concession instead of following the "accept the server's
+        # alternative" rule. A target conflict is corrected, not conceded, so it must not carry
+        # the concession fact.
         propose = propose.model_copy(
             update={"parameters": {"pureConfirmation": True}}
         )
@@ -581,6 +590,15 @@ def _emit_flow_note(
     detail: Mapping[str, object] | None = None,
 ) -> None:
     """Record one client-side flow note so the drawer can explain an unfinished run."""
+    # The row is full-level evidence only, so the default Langfuse export never shows it. Log it
+    # too: an unfinished run must be diagnosable from the instance log alone.
+    reason = detail.get("reason") if isinstance(detail, Mapping) else None
+    _LOGGER.warning(
+        "pure client flow note: %s round=%s reason=%s",
+        kind,
+        round_number,
+        reason or title,
+    )
     if trace_sink is None:
         return
     recorder = TraceRecorder(current_trace().run_id or "", id_prefix="flow-note")

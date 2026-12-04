@@ -276,6 +276,109 @@ async def test_each_round_sees_the_previous_question_and_answer() -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_overlap_report_is_answered_with_the_corrected_target() -> None:
+    """Field run 0dad00a4: the guard dropped this counter and the run ended without a reply."""
+    counter = (
+        "Use non-overlapping windows: 10 Mbit/s from 08:00 to 11:00 and 5 Mbit/s from 11:00 to "
+        "18:00."
+    )
+    target = "{08:00-11:00,10Mbps},{11:00-18:00,5Mbps}"
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="The original windows overlap between 11:00 and 12:00.",
+            counter_proposal=counter,
+            counter_params={"guaranteedThroughputTarget": target},
+            filled_params={"guaranteedThroughputTarget": target},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request(
+        "Because LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion zone experienced a "
+        "power outage from 08:00 to 18:00, the guaranteed bandwidth needs to be modified to "
+        "10 Mbit/s from 08:00 to 12:00 and 5 Mbit/s from 11:00 to 18:00."
+    )
+
+    text = await answer(
+        _event(
+            "Overlapping time periods in the rate guarantee target prevent determining a unique "
+            "target for the overlap."
+        )
+    )
+
+    assert text == counter
+    assert len(provider.calls) == 1
+    assert answer.last_skip_reason == ""
+
+
+@pytest.mark.asyncio
+async def test_an_information_question_keeps_a_counter_that_carries_a_grounded_target() -> None:
+    """A vendor may phrase a broken target as an information question; the correction still travels."""
+    target = "{08:00-11:00,10Mbps},{11:00-18:00,5Mbps}"
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="split the overlapping window",
+            counter_proposal="10Mbps from 08:00 to 11:00 and 5Mbps from 11:00 to 18:00.",
+            counter_params={"guaranteedThroughputTarget": target},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request(
+        "Guarantee 10 Mbit/s from 08:00 to 12:00 and 5 Mbit/s from 11:00 to 18:00."
+    )
+
+    text = await answer(_event("Please correct the guaranteed throughput target."))
+
+    assert text == "10Mbps from 08:00 to 11:00 and 5Mbps from 11:00 to 18:00."
+
+
+@pytest.mark.asyncio
+async def test_an_information_question_still_drops_a_counter_with_an_invented_target() -> None:
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="raise the rate",
+            counter_proposal="Raise the rate to 20Mbps.",
+            counter_params={"guaranteedThroughputTarget": "{08:00-18:00,20Mbps}"},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request("Guarantee 10Mbps from 08:00 to 18:00.")
+
+    text = await answer(_event("Please provide the correct region name."))
+
+    # The counter is dropped; the round falls back to asking for the item the vendor named.
+    assert text == ASK_TEMPLATE.format(item="Region")
+    assert "20Mbps" not in text
+
+
+@pytest.mark.asyncio
+async def test_a_policy_run_reads_a_counter_written_in_mbit_units() -> None:
+    """The model restates the request's ``Mbit/s``; the policy rate check must read it."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="split the overlapping window",
+            counter_proposal="Use 10 Mbit/s from 08:00 to 11:00 and 5 Mbit/s from 11:00 to 18:00.",
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy())
+    answer.set_user_request(
+        "Guarantee 10 Mbit/s from 08:00 to 12:00 and 5 Mbit/s from 11:00 to 18:00."
+    )
+
+    text = await answer(
+        _event(
+            "Overlapping time periods in the rate guarantee target prevent determining a unique "
+            "target for the overlap."
+        )
+    )
+
+    assert text == "Use 10 Mbit/s from 08:00 to 11:00 and 5 Mbit/s from 11:00 to 18:00."
+
+
+@pytest.mark.asyncio
 async def test_the_round_and_budget_follow_the_flow_not_the_vendor() -> None:
     """The vendor numbers no rounds; the prompt must still state the real round and budget."""
     provider = _Provider(
