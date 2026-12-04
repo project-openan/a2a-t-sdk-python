@@ -54,6 +54,23 @@ curl -sk '<A2AT_SAMPLE_EMS_A2A_BASE>/tasks' \
 A task list means the A2A endpoint works. This separates "wrong A2A address" from "business
 error" before a run.
 
+### 1.3 Match the case data to the customer network
+
+The tester corpus and the presentation scenarios ship with example network elements (NEs) and a
+placeholder region, for example `BTS59005G101_246_11_8`, `NRDT_Peru_102_63_21_15`,
+`LTE_81255_Lampsite`, `LTE_RF_1039` and `A2ATestRegion`. Replace them with the NEs and region the
+customer's EMS actually serves before the first run: the EMS rejects unknown sites, and a
+negotiation only happens for sites that exist.
+
+- `testing/corpus/cases/*.yaml`: `user_input`, the expected intent (`Scenario-based energy
+  saving`), `task_t`, and the negotiation rounds all carry the names.
+- `ossagent/business/scenario.py`: the presentation scenarios' default requests and `siteList`.
+- Local `tests/` fixtures that assert the same text must be updated with the cases.
+
+The names are request content only and do not change A2A-T. `A2AT_SAMPLE_EMS_REGION` sets the
+region the local reference server serves in `--ems` mode; the cases carry the region in their own
+request text, so update both to match the live network.
+
 ## 2. `.env` configuration
 
 Start clean before a live attempt: run `python run_demo.py --stop`, then start the target mode. Do

@@ -150,4 +150,4 @@ def test_a_leftover_ems_site_list_does_not_rewrite_the_example_request(tmp_path:
 
     assert "A2ATestRegion" in request
     assert "OTHER_SITE" not in request
-    assert "NRES_XCS_6102937" in request
+    assert "BTS59005G101_246_11_8" in request

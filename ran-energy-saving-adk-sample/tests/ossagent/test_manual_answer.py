@@ -81,8 +81,8 @@ def test_an_explicit_selection_counts_as_an_operator_supplied_value() -> None:
 
 def test_every_item_of_a_list_value_must_be_grounded() -> None:
     assert ungrounded_answer_fields(
-        "The sites are NRES_XCS_6102937.",
-        {"siteList": ["NRES_XCS_6102937", "LTE_26441_LNR_OCL"]},
+        "The sites are BTS59005G101_246_11_8.",
+        {"siteList": ["BTS59005G101_246_11_8", "LTE_81255_Lampsite"]},
     ) == ("siteList",)
 
 

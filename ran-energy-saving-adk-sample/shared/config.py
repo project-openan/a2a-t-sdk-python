@@ -299,8 +299,8 @@ DEFAULT_EMS_POLL_INTERVAL_SECONDS = 30.0
 
 #: The region of the 910 test environment is intentionally not a default. A real-EMS run must
 #: configure it explicitly. The example requests
-#: do name sites the vendor serves (``NRES_XCS_6102937``, ``NES_27A_321071``,
-#: ``LTE_26441_LNR_OCL``, ``LNR_KPI_7745``), because the EMS rejects any other site.
+#: do name sites the vendor serves (``BTS59005G101_246_11_8``, ``NRDT_Peru_102_63_21_15``,
+#: ``LTE_81255_Lampsite``, ``LTE_RF_1039``), because the EMS rejects any other site.
 
 #: Standard vendor EMS surface, used to derive both URLs from ``A2AT_SAMPLE_EMS_HOST``.
 DEFAULT_EMS_SCHEME = "https"

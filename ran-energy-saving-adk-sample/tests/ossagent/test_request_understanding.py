@@ -126,8 +126,8 @@ def test_the_vendor_profile_rewrites_only_the_region(language: str) -> None:
 
     assert "A2ATestRegion" in profiled
     assert old_region not in profiled
-    assert "NRES_XCS_6102937" in profiled
-    assert "LTE_26441_LNR_OCL" in profiled
+    assert "BTS59005G101_246_11_8" in profiled
+    assert "LTE_81255_Lampsite" in profiled
 
 
 async def test_the_intent_reader_ignores_a_thought_part() -> None:

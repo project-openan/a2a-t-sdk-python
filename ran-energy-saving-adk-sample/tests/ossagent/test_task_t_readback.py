@@ -20,7 +20,7 @@ A2ATestRegion
 Maximize energy saving.
 
 ## Task Context
-Site list: ["NES_27A_321071", "NRES_XCS_6102937"],
+Site list: ["NRDT_Peru_102_63_21_15", "BTS59005G101_246_11_8"],
 Time-segmented rate guarantee target: {08:00-12:00, 10Mbps}, Background event: power outage from 08:00 to 12:00.
 
 ## Expected Output
@@ -43,7 +43,7 @@ A2ATestRegion
 在任务上下文条件下最大化节能。
 
 ## 任务上下文
-站点列表：["NES_27A_321071"], 分时段速率保障目标：{08:00-12:00, 10Mbps}, 背景事件：08:00 至 12:00 停电。
+站点列表：["NRDT_Peru_102_63_21_15"], 分时段速率保障目标：{08:00-12:00, 10Mbps}, 背景事件：08:00 至 12:00 停电。
 
 ## 预期输出
 输出意图报告。
@@ -56,7 +56,7 @@ def test_reads_the_english_sections_and_labelled_context() -> None:
     assert fields["operationType"] == "Create"
     assert fields["region"] == "A2ATestRegion"
     assert fields["energySavingGoal"] == "Maximize energy saving."
-    assert fields["siteList"] == "NES_27A_321071, NRES_XCS_6102937"
+    assert fields["siteList"] == "NRDT_Peru_102_63_21_15, BTS59005G101_246_11_8"
     assert fields["guaranteedThroughputTarget"] == "{08:00-12:00,10Mbps}"
     assert fields["backgroundEvent"] == "power outage from 08:00 to 12:00."
 
@@ -67,7 +67,7 @@ def test_reads_the_chinese_sections_and_labelled_context() -> None:
     assert fields["operationType"] == "创建"
     assert fields["region"] == "A2ATestRegion"
     assert fields["energySavingGoal"] == "在任务上下文条件下最大化节能。"
-    assert fields["siteList"] == "NES_27A_321071"
+    assert fields["siteList"] == "NRDT_Peru_102_63_21_15"
     assert fields["guaranteedThroughputTarget"] == "{08:00-12:00,10Mbps}"
     assert fields["backgroundEvent"] == "08:00 至 12:00 停电。"
 
@@ -81,14 +81,14 @@ Modify
 Area: A2ATestRegion
 
 ## Task Context
-Site list 1: ["LNR_KPI_7745", "NES_27A_321071"],
+Site list 1: ["LTE_RF_1039", "NRDT_Peru_102_63_21_15"],
 Time-segmented rate guarantee target: {08:00-12:00, 10Mbps}, {12:00-18:00, 5Mbps},
 Background event: power outage from 08:00 to 18:00.
 """
 
     fields = read_task_t_fields(prompt)
 
-    assert fields["siteList"] == "LNR_KPI_7745, NES_27A_321071"
+    assert fields["siteList"] == "LTE_RF_1039, NRDT_Peru_102_63_21_15"
     assert fields["guaranteedThroughputTarget"] == "{08:00-12:00,10Mbps}, {12:00-18:00,5Mbps}"
 
 

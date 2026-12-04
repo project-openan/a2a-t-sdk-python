@@ -12,7 +12,7 @@ tags:
   - negotiation-a2a
   - negotiation-a2at
 user_input: |-
-  Due to power outages at LNR_KPI_7745 and NES_27A_321071 in the A2ATestRegion area from 08:00 to 10:00 and from 15:00 to 18:00 on the second day, the guaranteed bandwidth for LNR_KPI_7745 and NES_27A_321071 during the power outage period needs to be modified to 15 Mbps.
+  Due to power outages at LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion area from 08:00 to 10:00 and from 15:00 to 18:00 on the second day, the guaranteed bandwidth for LTE_RF_1039 and NRDT_Peru_102_63_21_15 during the power outage period needs to be modified to 15 Mbps.
 expect:
   intent:
     Operation type: Modify
@@ -27,8 +27,8 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - LNR_KPI_7745
-          - NES_27A_321071
+          - LTE_RF_1039
+          - NRDT_Peru_102_63_21_15
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 2Mbps
             Effective time period: 08:00:00-08:59:59&09:00:00-09:59:59
@@ -57,7 +57,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["LNR_KPI_7745", "NES_27A_321071"], Time-segmented rate guarantee target: {08:00-10:00, 15Mbps}, {15:00-18:00, 15Mbps}, Background event: power outage from 08:00 to 10:00 and 15:00 to 18:00.
+        Site list: ["LTE_RF_1039", "NRDT_Peru_102_63_21_15"], Time-segmented rate guarantee target: {08:00-10:00, 15Mbps}, {15:00-18:00, 15Mbps}, Background event: power outage from 08:00 to 10:00 and 15:00 to 18:00.
 
         ## Terminology Explanation
         1. LTE
@@ -118,9 +118,9 @@ expect:
         expected_rounds: 3
         kinds: null
         rounds:
-          - LNR_KPI_7745 and NES_27A_321071 needs 10Mbps.
-          - LNR_KPI_7745 and NES_27A_321071 needs 5Mbps.
-          - LNR_KPI_7745 and NES_27A_321071 needs 2Mbps.
+          - LTE_RF_1039 and NRDT_Peru_102_63_21_15 needs 10Mbps.
+          - LTE_RF_1039 and NRDT_Peru_102_63_21_15 needs 5Mbps.
+          - LTE_RF_1039 and NRDT_Peru_102_63_21_15 needs 2Mbps.
       final_state: null
 assert:
   intent: true

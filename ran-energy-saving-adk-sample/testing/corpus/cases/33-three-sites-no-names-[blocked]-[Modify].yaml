@@ -12,7 +12,7 @@ tags:
 user_input: |-
   Modify the energy-saving plan for 3 sites in A2ATestRegion region. A power outage will occur from 00:00 to 04:00 tomorrow. Set the throughput rate guarantee to 10Mbps during the outage.
 client_conditions: |-
-  The three sites in A2ATestRegion for this request are LTE_26441_LNR_OCL, NRES_XCS_6102937 and LNR_KPI_7745.
+  The three sites in A2ATestRegion for this request are LTE_81255_Lampsite, BTS59005G101_246_11_8 and LTE_RF_1039.
 expect:
   intent:
     Operation type: Modify
@@ -27,9 +27,9 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - LTE_26441_LNR_OCL
-          - NRES_XCS_6102937
-          - LNR_KPI_7745
+          - LTE_81255_Lampsite
+          - BTS59005G101_246_11_8
+          - LTE_RF_1039
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 10Mbps
             Effective time period: 00:00:00-00:59:59&01:00:00-01:59:59&02:00:00-02:59:59&03:00:00-03:59:59
@@ -56,7 +56,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["LTE_26441_LNR_OCL", "NRES_XCS_6102937", "LNR_KPI_7745"], Time-segmented rate guarantee target: {00:00-04:00, 10Mbps}, Background event: power outage from 00:00 to 04:00.
+        Site list: ["LTE_81255_Lampsite", "BTS59005G101_246_11_8", "LTE_RF_1039"], Time-segmented rate guarantee target: {00:00-04:00, 10Mbps}, Background event: power outage from 00:00 to 04:00.
 
         ## Terminology Explanation
         1. LTE
@@ -108,7 +108,7 @@ expect:
         expected_rounds: 1
         kinds: null
         rounds:
-          - The sites are LTE_26441_LNR_OCL、NRES_XCS_6102937 and LNR_KPI_7745 in A2ATestRegion area.
+          - The sites are LTE_81255_Lampsite、BTS59005G101_246_11_8 and LTE_RF_1039 in A2ATestRegion area.
       final_state: null
 assert:
   intent: true
@@ -123,7 +123,7 @@ assert:
     final_state: false
 blocked_followup:
   input: |-
-    Modify the energy-saving plan for LTE_26441_LNR_OCL、NRES_XCS_6102937 and LNR_KPI_7745 in A2ATestRegion region. A power outage will occur from 00:00 to 04:00 tomorrow. Set the throughput rate guarantee to 10Mbps during the outage.
+    Modify the energy-saving plan for LTE_81255_Lampsite、BTS59005G101_246_11_8 and LTE_RF_1039 in A2ATestRegion region. A power outage will occur from 00:00 to 04:00 tomorrow. Set the throughput rate guarantee to 10Mbps during the outage.
 runner:
   scenario: night
   language: en-US

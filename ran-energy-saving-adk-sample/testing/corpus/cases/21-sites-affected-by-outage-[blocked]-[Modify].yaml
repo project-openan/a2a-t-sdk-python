@@ -13,7 +13,7 @@ tags:
 user_input: |-
   Due to a power outage in the A2ATestRegion area from 08:00 to 11:00 tomorrow, the guaranteed bandwidth for sites in this area affected by the power outage needs to be modified to 10 Mbps.
 client_conditions: |-
-  The sites affected by the outage in A2ATestRegion are NRES_XCS_6102937.
+  The sites affected by the outage in A2ATestRegion are BTS59005G101_246_11_8.
 expect:
   intent:
     Operation type: Modify
@@ -28,7 +28,7 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - NRES_XCS_6102937
+          - BTS59005G101_246_11_8
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 10Mbps
             Effective time period: 08:00:00-08:59:59&09:00:00-09:59:59&10:00:00-10:59:59
@@ -55,7 +55,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["NRES_XCS_6102937"], Time-segmented rate guarantee target: {08:00-11:00, 10Mbps}, Background event: power outage from 08:00 to 11:00.
+        Site list: ["BTS59005G101_246_11_8"], Time-segmented rate guarantee target: {08:00-11:00, 10Mbps}, Background event: power outage from 08:00 to 11:00.
 
         ## Terminology Explanation
         1. LTE
@@ -107,7 +107,7 @@ expect:
         expected_rounds: 1
         kinds: null
         rounds:
-          - The site is NRES_XCS_6102937 in A2ATestRegion area.
+          - The site is BTS59005G101_246_11_8 in A2ATestRegion area.
       final_state: null
 assert:
   intent: true
@@ -122,7 +122,7 @@ assert:
     final_state: false
 blocked_followup:
   input: |-
-    Due to a power outage in the A2ATestRegion area from 08:00 to 11:00 tomorrow, the guaranteed bandwidth for NRES_XCS_6102937 in this area affected by the power outage needs to be modified to 10 Mbps.
+    Due to a power outage in the A2ATestRegion area from 08:00 to 11:00 tomorrow, the guaranteed bandwidth for BTS59005G101_246_11_8 in this area affected by the power outage needs to be modified to 10 Mbps.
 runner:
   scenario: night
   language: en-US

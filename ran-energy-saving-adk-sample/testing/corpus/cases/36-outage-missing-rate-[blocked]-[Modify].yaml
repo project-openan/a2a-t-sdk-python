@@ -12,7 +12,7 @@ tags:
   - scenario-based
   - negotiation-a2a
 user_input: |-
-  A power outage will occur from 08:00 to 12:00 tomorrow, affecting NES_27A_321071 and NRES_XCS_6102937 in the A2ATestRegion area. The guaranteed rate targets for NES_27A_321071 and NRES_XCS_6102937 need to be adjusted from 08:00 to 12:00.
+  A power outage will occur from 08:00 to 12:00 tomorrow, affecting NRDT_Peru_102_63_21_15 and BTS59005G101_246_11_8 in the A2ATestRegion area. The guaranteed rate targets for NRDT_Peru_102_63_21_15 and BTS59005G101_246_11_8 need to be adjusted from 08:00 to 12:00.
 client_conditions: |-
   The guaranteed rate the client requires for the outage is 10Mbps.
 expect:
@@ -29,8 +29,8 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - NES_27A_321071
-          - NRES_XCS_6102937
+          - NRDT_Peru_102_63_21_15
+          - BTS59005G101_246_11_8
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 10Mbps
             Effective time period: 08:00:00-08:59:59&09:00:00-09:59:59&10:00:00-10:59:59&11:00:00-11:59:59
@@ -57,7 +57,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["NES_27A_321071", "NRES_XCS_6102937"], Time-segmented rate guarantee target: {08:00-12:00, 10Mbps}, Background event: power outage from 08:00 to 12:00.
+        Site list: ["NRDT_Peru_102_63_21_15", "BTS59005G101_246_11_8"], Time-segmented rate guarantee target: {08:00-12:00, 10Mbps}, Background event: power outage from 08:00 to 12:00.
 
         ## Terminology Explanation
         1. LTE
@@ -109,7 +109,7 @@ expect:
         expected_rounds: 1
         kinds: null
         rounds:
-          - NES_27A_321071 and NRES_XCS_6102937 needs 10Mbps.
+          - NRDT_Peru_102_63_21_15 and BTS59005G101_246_11_8 needs 10Mbps.
       final_state: null
 assert:
   intent: true
@@ -124,7 +124,7 @@ assert:
     final_state: false
 blocked_followup:
   input: |-
-    A power outage will occur from 08:00 to 12:00 tomorrow, affecting NES_27A_321071 and NRES_XCS_6102937 in the A2ATestRegion area. The guaranteed rate targets for NES_27A_321071 and NRES_XCS_6102937 need to be adjusted to 10Mbps from 08:00 to 12:00.
+    A power outage will occur from 08:00 to 12:00 tomorrow, affecting NRDT_Peru_102_63_21_15 and BTS59005G101_246_11_8 in the A2ATestRegion area. The guaranteed rate targets for NRDT_Peru_102_63_21_15 and BTS59005G101_246_11_8 need to be adjusted to 10Mbps from 08:00 to 12:00.
 runner:
   scenario: night
   language: en-US

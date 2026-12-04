@@ -1067,7 +1067,7 @@ async def test_feasibility_scenario_accepts_the_alternative() -> None:
 
     assert result.final_state == FINAL_STATE_TASK_COMPLETED
     assert _client_negotiation_steps(transport.requests) == [("ACCEPT", 1)]
-    assert prompt_client.refill_data[0]["siteList"] == "NRES_XCS_6102937,LTE_26441_LNR_OCL"
+    assert prompt_client.refill_data[0]["siteList"] == "BTS59005G101_246_11_8,LTE_81255_Lampsite"
 
 
 async def test_an_operator_summary_is_sent_verbatim() -> None:
@@ -2679,7 +2679,7 @@ class _RejectingProvider:
 _SITE_INTENT = {
     "operationType": "Modify",
     "region": "A2ATestRegion",
-    "siteList": '["LNR_KPI_7745","NES_27A_321071"]',
+    "siteList": '["LTE_RF_1039","NRDT_Peru_102_63_21_15"]',
     "backgroundEvent": "power outage from 08:00 to 18:00",
     "guaranteedThroughputTarget": "{08:00~18:00,10Mbps}",
 }
