@@ -79,7 +79,7 @@ flowchart LR
 | `server` | 服务端封装，提供 A2A-T 协议报文的校验与协商入口（`A2ATServer`） |
 | `core` | 模板寻址、metadata 模型、校验管线与结构化双语错误模型 |
 | `common/prompt_resources` | 内置提示词资源的打包与加载（`packaged` / `local_file`） |
-| `config` | 基于 `.env` 的配置加载与配置模型 |
+| `config` | 基于 `.env` 文件与操作系统环境变量的配置加载及配置模型 |
 | `llm` | LLM 适配层，默认提供 OpenAI 兼容客户端，支持自定义 LLM 接入 |
 | `prompt` | 提示词资源分析、槽位提取、模板渲染与校验 |
 | `negotiation` | 协商内容模型、生成管线与校验管线 |
@@ -141,7 +141,33 @@ A2AT_LLM_BASE_URL=<OpenAI 兼容地址>
 A2AT_LLM_API_KEY=<你的 API Key>
 ```
 
-全部配置项说明见根目录 `env.example`。
+直接使用 SDK 时，`A2AT_LLM_PROVIDER`、`A2AT_LLM_MODEL`、`A2AT_LLM_API_KEY` 为必需配置。也可以完全不使用 `.env`，改用同名操作系统环境变量。Linux 示例：
+
+```bash
+export A2AT_LLM_PROVIDER=openai
+export A2AT_LLM_MODEL=deepseek-chat
+export A2AT_LLM_BASE_URL=https://api.deepseek.com
+export A2AT_LLM_API_KEY='your-api-key'
+```
+
+```python
+from a2a_t.client.a2at_client import A2ATClient
+
+client = A2ATClient()  # 不传 env_path，也不要求存在 .env 文件
+```
+
+配置优先级为 **`.env` 中已定义的配置项 > 同名操作系统环境变量 > SDK 默认值**。文件中的 `A2AT_LLM_API_KEY=` 是显式空值，不会回退到环境变量；如需读取环境变量，请删除该配置项，或使用 `A2AT_LLM_API_KEY=${LLM_API_KEY}` 插值。显式传入的 `env_path` 必须存在；未传 `env_path` 时允许默认 `package_data/.env` 不存在。
+
+在 Cloud Run 中，可将普通配置注入为环境变量，并通过 Secret Manager 暴露 API Key；应用仍直接构造 `A2ATClient()`，无需传 `env_path`：
+
+```bash
+gcloud run deploy SERVICE \
+  --image=IMAGE_URL \
+  --update-env-vars=A2AT_LLM_PROVIDER=openai,A2AT_LLM_MODEL=MODEL,A2AT_LLM_BASE_URL=https://llm.example.com/v1 \
+  --update-secrets=A2AT_LLM_API_KEY=LLM_API_KEY_SECRET:1
+```
+
+运行服务账号需要 Secret Manager 访问权限。SDK 直接读取注入后的进程环境，不需要 Google Cloud 专用依赖。部署注意事项见[开发指南](docs/zh/开发指南.md)，全部配置项见根目录 `env.example`。
 
 ### 开发与测试
 

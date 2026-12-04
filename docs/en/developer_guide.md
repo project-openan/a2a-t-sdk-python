@@ -311,7 +311,7 @@ pip install a2a-sdk
 
 #### Step2 Configure the LLM
 
-Copy the repository root `env.example` to `package_data/.env` (the SDK's default read location) and configure the following:
+The SDK supports both `.env` files and OS environment variables. For file-based configuration, copy the repository root `env.example` to `package_data/.env` (the SDK's default read location) and configure the following:
 
 ```properties
 A2AT_LANGUAGE=en-US
@@ -324,11 +324,42 @@ A2AT_LLM_BASE_URL=https://api.deepseek.com
 A2AT_LLM_MAX_ATTEMPTS=3
 ```
 
+You can also omit `.env` entirely and set the same names as environment variables, for example on Linux:
+
+```bash
+export A2AT_LLM_PROVIDER=openai
+export A2AT_LLM_MODEL=deepseek-chat
+export A2AT_LLM_BASE_URL=https://api.deepseek.com
+export A2AT_LLM_API_KEY='your-api-key'
+```
+
+Then construct `A2ATClient()` or `A2ATServer()` directly without `env_path`; the default `package_data/.env` file is not required.
+
+Configuration rules:
+
+1. Precedence is **keys defined in `.env` > same-named OS environment variables > SDK defaults**.
+2. `A2AT_LLM_PROVIDER`, `A2AT_LLM_MODEL`, and `A2AT_LLM_API_KEY` are required and must not be empty. Other settings keep their existing defaults unless configured.
+3. A file entry such as `KEY=` is an explicit empty value and does not fall back to the environment. To read a value from the environment, remove the key from the file or use interpolation, for example `A2AT_LLM_API_KEY=${LLM_API_KEY}`.
+4. An explicitly supplied `env_path` must exist, while a missing default file is allowed. Configuration is read when the Client/Server is constructed; after changing environment variables at runtime, reconstruct the instance for the changes to take effect.
+
 > `A2AT_LLM_API_KEY` is the key used to **call the external LLM**; keep it safe
 >
 > The SDK connects to external LLMs through OpenAI-compatible APIs; `A2AT_LLM_PROVIDER` currently supports only `openai`. When connecting to DeepSeek and other OpenAI-compatible services, use `A2AT_LLM_BASE_URL` for the service endpoint and `A2AT_LLM_MODEL` for the model name.
 >
 > Since 1.1.0 the default of `A2AT_PROMPT_SOURCE_TYPE` is `packaged` (it was `local_file` before 1.1.0); see 1.5 for the semantics of the resource sources and the migration path.
+
+**Cloud Run file-less deployment example**
+
+Inject ordinary settings as environment variables and expose the API key from Secret Manager as an environment variable with the same name:
+
+```bash
+gcloud run deploy SERVICE \
+  --image=IMAGE_URL \
+  --update-env-vars=A2AT_LLM_PROVIDER=openai,A2AT_LLM_MODEL=deepseek-chat,A2AT_LLM_BASE_URL=https://api.deepseek.com \
+  --update-secrets=A2AT_LLM_API_KEY=LLM_API_KEY_SECRET:1
+```
+
+The application still constructs `A2ATClient()` or `A2ATServer()` directly. The runtime service account needs the `Secret Manager Secret Accessor` role; pin the secret version and deploy a new revision after rotation. The SDK only reads the process environment injected by Cloud Run and requires no Google Cloud-specific dependency. Do not put a `.env` containing secrets in the image or log merged configuration or the complete environment. If a `.env` is still mounted, its same-named keys take precedence.
 
 #### Step3 Initialize the AgentCard
 
@@ -465,7 +496,7 @@ from a2a_t.client.a2at_client import A2ATClient
 client = A2ATClient(env_path=Path("package_data/.env"))
 ```
 
-Both `A2ATClient` and `A2ATServer` accept `env_path`; when omitted, `package_data/.env` is read by default (the SDK reads configuration from a `.env` file, not from OS environment variables).
+Both `A2ATClient` and `A2ATServer` accept `env_path`. The example above uses an explicit file; for environment-only configuration, use `A2ATClient()` instead. When `env_path` is omitted, the SDK attempts to read the default `package_data/.env`, which may be absent, and merges it with same-named OS environment variables using the precedence described in Step2. An explicitly supplied missing path still raises an error. Configuration is read at construction; later runtime changes do not update an existing instance.
 
 #### Step6 Generate the A2A-T Template Message
 
@@ -1154,7 +1185,7 @@ Notes:
 
 #### Step3 Configure the Resource Source
 
-Edit `package_data/.env` (or the file pointed to by `env_path`) to switch the resource source to local files and specify the root directory:
+Set the following in `package_data/.env` (or the file pointed to by `env_path`), or use same-named OS environment variables, to switch the resource source to local files and specify the root directory:
 
 ```properties
 A2AT_LANGUAGE=en-US
@@ -1166,7 +1197,7 @@ Notes:
 
 1. `A2AT_PROMPT_SOURCE_TYPE` takes `packaged` (default since 1.1.0) or `local_file`; any other value fails at construction with `Unsupported prompt source type`.
 2. In `local_file` mode, the path pointed to by `A2AT_PROMPT_RESOURCE_LOCAL_ROOT_DIR` must exist and be a directory, otherwise assembly fails; when this setting is empty, the built-in resource directory is used by default.
-3. A relative local root directory is resolved against the directory containing the `.env` file; absolute paths are recommended.
+3. When a `.env` is loaded, a relative local root directory is resolved against the directory containing that file; when no `.env` is loaded, it is resolved against the process working directory. Absolute paths are recommended.
 4. In `packaged` mode, a configured local root directory is ignored: the configuration parsing logs a warning.
 
 **templateUri mapping**
@@ -1231,7 +1262,7 @@ Key points:
 
 ### 1.6.2 Configuration
 
-Add to `.env` (the `package_data/.env` or the file pointed to by `env_path`):
+Add the following to `.env` (`package_data/.env` or the file pointed to by `env_path`), or set the same-named OS environment variable:
 
 ```properties
 # Whether to print the complete LLM request and response messages (not truncated). Default false.
@@ -1377,7 +1408,7 @@ After wrapping, the server automatically: records the request handling (extracti
 
 #### Step4 Configure the Data Destination
 
-Observability configuration is read from **OS environment variables** (note the difference from section 1.8, where the business configuration is read from the `.env` file). The SDK completes its initialization automatically on the first observed call. Common settings:
+Observability configuration is read only from **OS environment variables** (the business configuration in section 1.8 supports both `.env` files and OS environment variables, with same-named file keys taking precedence). The SDK completes its initialization automatically on the first observed call. Common settings:
 
 | Environment variable | Default | Description |
 | --- | --- | --- |
@@ -1668,17 +1699,17 @@ config = A2ATObservabilityConfig(
 
 ## 1.8 Configuration Reference
 
-The sample configuration file provided by the SDK is `env.example`; copy it to `package_data/.env` (or pass an explicit `env_path`). Both the A2A-T Client and the A2A-T Server read the `.env` file at construction (OS environment variables are not read). The configuration items are:
+The SDK provides `env.example` as a sample configuration file. Copy it to `package_data/.env`, pass another file through an explicit `env_path`, or omit files entirely and set same-named OS environment variables. The A2A-T Client and Server read configuration at construction with precedence **keys defined in `.env` > same-named OS environment variables > SDK defaults**. A missing default file is allowed when `env_path` is omitted, while an explicit path must exist. A file entry `KEY=` is an explicit empty value and does not fall back to the environment; remove the key or use `${VAR}` interpolation as described in Step2. `A2AT_LLM_PROVIDER`, `A2AT_LLM_MODEL`, and `A2AT_LLM_API_KEY` are required and must not be empty; all other settings are optional. The configuration items are:
 
 | Configuration item                      | Description                                                         |
 | ------------------------------------- | ------------------------------------------------------------ |
 | `A2AT_LANGUAGE`                       | Language of the prompt resources; built-in `zh-CN` and `en-US`, default `en-US`        |
 | `A2AT_PROMPT_SOURCE_TYPE`             | Source of the prompt resources; supports `packaged` (default since 1.1.0) and `local_file` |
-| `A2AT_PROMPT_RESOURCE_LOCAL_ROOT_DIR` | Local prompt resource root directory; required in `local_file` mode, failing fast at assembly when unset or when the path does not exist; only the business content (templates/slots/scenarios of Task-T/Notification-T/Authorization-T plus Negotiation-T templates and negotiation-vocabulary) is read from this root, while LLM prompts and error messages are read only from the built-in resources |
+| `A2AT_PROMPT_RESOURCE_LOCAL_ROOT_DIR` | Custom local prompt resource root directory; in `local_file` mode an empty value uses the built-in resource directory, while an explicitly configured non-empty path must exist and be a directory; only the business content (templates/slots/scenarios of Task-T/Notification-T/Authorization-T plus Negotiation-T templates and negotiation-vocabulary) is read from this root, while LLM prompts and error messages are read only from the built-in resources |
 | `A2AT_INPUT_TEXT_MAX_CHARS`           | Maximum character count of free-text inputs (from-text generation and message validation entry points); oversized inputs fail fast with the error code `input.text_too_long`, default `16384`; structured data that does not involve LLM calls is not limited |
-| `A2AT_LLM_PROVIDER`                   | Supported LLM protocol type; currently only `openai`                        |
-| `A2AT_LLM_MODEL`                      | Model name                                                     |
-| `A2AT_LLM_API_KEY`                    | LLM API key                                                  |
+| `A2AT_LLM_PROVIDER`                   | **Required and non-empty**; supported LLM protocol type, currently only `openai`        |
+| `A2AT_LLM_MODEL`                      | **Required and non-empty**; model name                             |
+| `A2AT_LLM_API_KEY`                    | **Required and non-empty**; LLM API key                          |
 | `A2AT_LLM_BASE_URL`                   | LLM service endpoint (OpenAI-compatible)                            |
 | `A2AT_LLM_MAX_TOKENS`                 | Maximum number of generated tokens for structured completion calls; default `16384` (leaves room for a reasoning model's thinking plus the JSON object); `none`/`null` disables the cap and leaves the provider parameter unset; zero, negative and non-integer values are configuration errors |
 | `A2AT_LLM_TEMPERATURE`                | Sampling temperature, sample value `0`; the provider default is used when empty                   |
