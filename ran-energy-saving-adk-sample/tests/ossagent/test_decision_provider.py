@@ -39,6 +39,7 @@ from ossagent.decision.provider import (
 )
 from ossagent.runtime.pure_client_flow import pure_proposal_view
 from shared.models import DecisionBasis, NegotiationDecision, NegotiationProposeView
+from shared.run_constants import PROTOCOL_PURE
 
 from tests.support.adk_fake_model import (
     DECISION_MODEL_NAME,
@@ -250,6 +251,48 @@ def test_build_decision_prompt_without_a_basis_has_no_basis_section() -> None:
     assert "Client decision basis" not in prompt
     assert "Answer the following A2A-T negotiation proposal." in prompt
     assert "Proposal content:" in prompt
+
+
+def test_build_decision_prompt_names_the_protocol_of_the_hop() -> None:
+    """The same question is not called an A2A-T proposal when it arrives on standard A2A."""
+    pure = build_decision_prompt(
+        _view("feasibility", content="Not feasible, please confirm"),
+        _session(1),
+        protocol=PROTOCOL_PURE,
+    )
+    a2a_t = build_decision_prompt(_view(), _session(1))
+
+    assert "Answer the following standard-A2A negotiation question." in pure
+    assert "Answer the following A2A-T negotiation proposal." not in pure
+    assert "action=counter with counter_proposal" in pure
+    assert "There is no counter action." not in pure
+
+    assert "Answer the following A2A-T negotiation proposal." in a2a_t
+    assert "There is no counter action." in a2a_t
+    assert "action=counter with counter_proposal" not in a2a_t
+
+
+def test_a_plan_less_pure_question_requires_a_concession_step() -> None:
+    """The terse confirmation must not be answered with a refusal."""
+    propose = _view("feasibility", content="Not feasible, please confirm").model_copy(
+        update={"parameters": {"pureConfirmation": True}}
+    )
+
+    prompt = build_decision_prompt(propose, _session(1), protocol=PROTOCOL_PURE)
+
+    assert "The server names no concrete alternative plan." in prompt
+    assert "Concede one step of the client's own; do not reject while a step remains." in prompt
+
+
+def test_the_instruction_carries_the_protocol_reply_channel() -> None:
+    """Business rules stay shared; the reply grammar follows the run's protocol."""
+    pure = build_decision_instruction("OUTPUT CONTRACT", protocol=PROTOCOL_PURE)
+    a2a_t = build_decision_instruction("OUTPUT CONTRACT")
+
+    assert "Reply channel: standard A2A" in pure
+    assert "Reply channel: A2A-T" not in pure
+    assert "Reply channel: A2A-T" in a2a_t
+    assert "Reply channel: standard A2A" not in a2a_t
 
 
 def test_build_decision_prompt_carries_the_client_policy() -> None:

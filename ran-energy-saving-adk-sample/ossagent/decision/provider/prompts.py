@@ -7,6 +7,7 @@ from typing import Final
 
 from a2a_t.core.metadata import NegotiationContext
 from shared.models import DecisionBasis, NegotiationProposeView
+from shared.run_constants import PROTOCOL_A2A_T, PROTOCOL_PURE
 
 from ossagent.decision.manual_answer import missing_item_labels
 from ossagent.decision.policy import MUTABLE_FIELDS, ClientPolicy
@@ -51,6 +52,41 @@ DECISION_CONSISTENCY_PROMPT: Final[str] = (
     "or use reject/abort and omit every field that states a plan."
 )
 
+#: Reply grammar of one A2A-T hop: the protocol has no counter performative.
+_A2A_T_REPLY_BLOCK: Final[str] = (
+    "Reply channel: A2A-T.\n"
+    "- Actions: accept, reject, abort. There is no counter action.\n"
+    "- A concession is an accept: put the changed Task-T values in filled_params and the agreed\n"
+    "  text in confirmed_intent (target) or feasibility_summary (feasibility).\n"
+    "- reject ends the negotiation; abort terminates it. Use them only when no planned step\n"
+    "  remains.\n"
+)
+
+#: Reply grammar of one standard-A2A hop: the answer is free text, not a performative.
+_A2A_REPLY_BLOCK: Final[str] = (
+    "Reply channel: standard A2A (the answer is one plain text message inside the Task).\n"
+    "- A concession or corrected plan is action=counter with counter_proposal set to the sentence\n"
+    "  to send, for example `Lower the guaranteed throughput target to 5Mbps during the outage.`\n"
+    "- action=accept is a plain agreement and is complete only when the question or the earlier\n"
+    "  rounds state the plan. Supplied information goes in filled_params and is rendered as\n"
+    "  sentences.\n"
+    "- action=reject is a refusal sentence; the server is not required to act on it. Use it only\n"
+    "  when no grounded value exists.\n"
+)
+
+
+def _protocol_block(protocol: str) -> str:
+    """Render the reply grammar of the protocol this decision is sent on."""
+    return _A2A_REPLY_BLOCK if protocol == PROTOCOL_PURE else _A2A_T_REPLY_BLOCK
+
+
+def _proposal_title(protocol: str) -> str:
+    """Render the opening line that names the protocol of the question."""
+    if protocol == PROTOCOL_PURE:
+        return "Answer the following standard-A2A negotiation question.\n"
+    return "Answer the following A2A-T negotiation proposal.\n"
+
+
 def _original_request_block(user_request: str | None) -> str:
     """Render the original operator request, or nothing."""
     return f"Original user request:\n{user_request}\n\n" if user_request else ""
@@ -80,6 +116,7 @@ def _conversation_context_block(conversation_context: str | None) -> str:
 def build_decision_instruction(
     base: str,
     *,
+    protocol: str = PROTOCOL_A2A_T,
     user_request: str | None = None,
     current_task_t: str | None = None,
     decision_basis: DecisionBasis | None = None,
@@ -92,9 +129,14 @@ def build_decision_instruction(
     earlier round. The per-turn proposal facts — including the earlier rounds of this negotiation —
     stay in the user prompt: the instruction is built once per model call from run-level state, and
     a block that changes every round must not live there.
+
+    ``protocol`` selects the reply grammar: A2A-T answers with a performative, standard A2A with
+    free text. The decision basis carries the business rule only; how the concession is expressed
+    belongs to the channel this run actually sends on.
     """
     blocks = (
         base.strip(),
+        _protocol_block(protocol).rstrip(),
         _original_request_block(user_request).rstrip(),
         _current_task_t_block(current_task_t).rstrip(),
         _decision_basis_block(decision_basis).rstrip(),
@@ -107,6 +149,7 @@ def build_decision_prompt(
     propose: NegotiationProposeView,
     session: NegotiationContext,
     *,
+    protocol: str = PROTOCOL_A2A_T,
     user_request: str | None = None,
     current_task_t: str | None = None,
     conversation_context: str | None = None,
@@ -134,6 +177,7 @@ def build_decision_prompt(
     acceptance ground.
     """
     static = (
+        f"{_protocol_block(protocol)}"
         f"{_original_request_block(user_request)}"
         f"{_current_task_t_block(current_task_t)}"
         f"{_decision_basis_block(decision_basis)}"
@@ -148,12 +192,13 @@ def build_decision_prompt(
         options = f"Server options for {propose.options.field}: {values}\n\n"
     pure_confirmation = _pure_confirmation(propose)
     pure_fact = (
-        "Standard-A2A confirmation question: yes. It names no alternative plan.\n"
+        "This is a standard-A2A prose question. The server names no concrete alternative plan.\n"
+        "Concede one step of the client's own; do not reject while a step remains.\n"
         if pure_confirmation
         else ""
     )
     return (
-        "Answer the following A2A-T negotiation proposal.\n"
+        f"{_proposal_title(protocol)}"
         f"Negotiation type: {propose.kind}\n"
         f"Round: {session.round} of {session.max_rounds}\n"
         f"Proposal template: {propose.template_uri or 'unknown'}\n"
@@ -216,6 +261,7 @@ def build_manual_answer_prompt(
     session: NegotiationContext,
     answer: str,
     *,
+    protocol: str = PROTOCOL_A2A_T,
     user_request: str | None = None,
     conversation_context: str | None = None,
     include_static_blocks: bool = True,
@@ -227,12 +273,17 @@ def build_manual_answer_prompt(
     ``filled_params`` under the exact Task-T parameter name (the client flow merges them into the
     agreed Task-T on Accept). For target/feasibility it uses an Accept whose
     ``confirmed_intent`` / ``feasibility_summary`` carries the engineer's wording and whose
-    ``filled_params`` carries any new target. A2A-T has no counter performative.
+    ``filled_params`` carries any new target. On standard A2A the revised plan is a ``counter``;
+    A2A-T has no counter performative.
 
     ``include_static_blocks`` mirrors :func:`build_decision_prompt`: dynamic instruction mode
     passes ``False`` because the instruction already carries the request and earlier turns.
     """
-    original = _original_request_block(user_request) if include_static_blocks else ""
+    original = (
+        f"{_protocol_block(protocol)}{_original_request_block(user_request)}"
+        if include_static_blocks
+        else ""
+    )
     history = _conversation_context_block(conversation_context) if include_static_blocks else ""
     required_items = missing_item_labels(propose.content)
     items_block = (
@@ -249,6 +300,13 @@ def build_manual_answer_prompt(
             "the engineer explicitly refuses, use action=reject. Do not use action=counter for an "
             "information proposal."
         )
+    elif protocol == PROTOCOL_PURE:
+        action_rule = (
+            "The engineer is answering a target/feasibility proposal on a standard-A2A free-text "
+            "hop. Use action=counter with the engineer's wording in counter_proposal; a revised "
+            "plan is a counter. Use action=accept only when the engineer agrees to a plan the "
+            "question states. If the engineer refuses, use action=reject."
+        )
     else:
         action_rule = (
             "The engineer is answering a target/feasibility proposal. Use action=accept with the "
@@ -258,7 +316,8 @@ def build_manual_answer_prompt(
             "refuses, use action=reject."
         )
     return (
-        "Structure the engineer's manual answer to an A2A-T negotiation proposal.\n"
+        f"Structure the engineer's manual answer to a "
+        f"{'standard-A2A negotiation question' if protocol == PROTOCOL_PURE else 'A2A-T negotiation proposal'}.\n"
         f"Negotiation type: {propose.kind}\n"
         f"Round: {session.round} of {session.max_rounds}\n"
         f"Proposal template: {propose.template_uri or 'unknown'}\n"

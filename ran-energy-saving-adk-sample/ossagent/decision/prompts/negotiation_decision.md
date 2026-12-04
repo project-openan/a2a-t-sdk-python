@@ -22,8 +22,8 @@ after it:
  "counter_params": null, "confirmed_intent": null, "feasibility_summary": null}
 ```
 
-`action` is one of `accept`, `counter`, `reject`, `abort`. `counter` is only for a standard-A2A
-free-text answer; A2A-T negotiations always use `accept`, `reject` or `abort`.
+`action` is one of `accept`, `counter`, `reject`, `abort`. The reply-channel block below defines
+which of them apply to this negotiation.
 
 `rationale`, `counter_proposal`, `confirmed_intent` and `feasibility_summary` are JSON **strings**.
 `filled_params` and `counter_params` are JSON **objects** mapping exact Task-T parameter names to

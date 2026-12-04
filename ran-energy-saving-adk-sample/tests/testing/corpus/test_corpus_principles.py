@@ -35,7 +35,18 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-12-02.1"
+    assert principles.version == "2026-12-04.1"
+
+
+def test_the_plan_less_objection_is_a_concession_rule() -> None:
+    """A plan-less feasibility objection concedes; the reply grammar lives per protocol."""
+    text = load_principles().text
+
+    assert "Do not reject or abort while a concession step is still available." in text
+    assert "until the ladder or the case-level client conditions leave no step" in text
+    # Protocol grammar is not part of the shared business basis.
+    assert "Standard-A2A terse confirmation" not in text
+    assert "A2A-T has no counter performative" not in text
 
 
 def test_a_requested_version_must_match_the_file(tmp_path: Path) -> None:
