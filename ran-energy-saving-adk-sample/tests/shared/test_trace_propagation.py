@@ -70,6 +70,24 @@ async def test_a_traceparent_is_built_from_the_active_trace_id() -> None:
     assert request.headers[USER_ID_HEADER] == "user-1"
 
 
+async def test_an_explicit_traceparent_is_not_overwritten() -> None:
+    """The transport that owns the call names its span; the hook must not replace it."""
+    explicit = f"00-{'a' * 32}-{'b' * 16}-01"
+    request = httpx.Request(
+        "POST",
+        "http://agent.test/a2a/json/message:send",
+        headers={TRACEPARENT_HEADER: explicit},
+    )
+    with propagated_trace(
+        trace_id=_TRACE_ID,
+        parent_span_id="fedcba9876543210",
+        run_id="run-1",
+    ):
+        await inject_outgoing(request)
+
+    assert request.headers[TRACEPARENT_HEADER] == explicit
+
+
 def test_an_invalid_traceparent_is_not_propagated() -> None:
     assert extract_trace_id({TRACEPARENT_HEADER: "00-not-hex-span-01"}) == ""
     assert extract_trace_id({TRACEPARENT_HEADER: "00-" + "0" * 32 + "-" + "0" * 16 + "-01"}) == ""

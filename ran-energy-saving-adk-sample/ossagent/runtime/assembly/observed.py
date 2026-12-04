@@ -81,11 +81,11 @@ class _SdkObservedTransport:
             _LOGGER.info(
                 "sdk client call: span=%s traceparent=%s",
                 call.span is not None,
-                str(call.headers.get("traceparent", ""))[:20] or "<empty>",
+                str(call.headers.get("traceparent", "")) or "<empty>",
             )
             _LOGGER.info(
                 "vendor traceparent after set: %s",
-                current_vendor_traceparent()[:20] or "<empty>",
+                current_vendor_traceparent() or "<empty>",
             )
             try:
                 return await self._transport.send(request, call_context)
