@@ -1,0 +1,278 @@
+"""Prompt construction of the negotiation decision providers."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Final
+
+from a2a_t.core.metadata import NegotiationContext
+from shared.models import DecisionBasis, NegotiationProposeView
+
+from ossagent.decision.manual_answer import missing_item_labels
+from ossagent.decision.policy import MUTABLE_FIELDS, ClientPolicy
+
+#: Corrective user turn sent once when a live model answers with prose instead of a decision.
+DECISION_RETRY_PROMPT = (
+    "Your previous message did not contain a valid NegotiationDecision JSON object. "
+    "Return exactly one JSON object with the decision fields and nothing else: no reasoning, "
+    "markdown fences, or prose outside the JSON."
+)
+
+#: String fields of a decision. A model sometimes copies ``filled_params`` into one of them; the
+#: parser unwraps a single-value object instead of discarding an otherwise valid decision.
+_STRING_DECISION_FIELDS: Final[tuple[str, ...]] = (
+    "confirmed_intent",
+    "feasibility_summary",
+)
+
+
+def _decision_retry_prompt(problem: str = "") -> str:
+    """Build the corrective turn, naming the invalid field when the parser knows it.
+
+    A generic "no valid JSON" retry is useless for a model that did return JSON but put an object
+    in a string field: the model believes it is correct and repeats the same message. Naming the
+    field and its expected type is what makes the retry actionable.
+    """
+    detail = f" The invalid part was: {problem}." if problem else ""
+    return (
+        f"{DECISION_RETRY_PROMPT}{detail} confirmed_intent, feasibility_summary and "
+        "counter_proposal are JSON strings; filled_params and counter_params are JSON objects "
+        "mapping exact Task-T parameter names to strings."
+    )
+
+
+#: Corrective user turn sent once when a decision contradicts itself (for example ``reject`` with
+#: a filled plan). The model must choose one action; the provider never guesses which field it meant.
+DECISION_CONSISTENCY_PROMPT: Final[str] = (
+    "Your previous decision is self-contradictory: it returned action reject or abort together "
+    "with fields that state an agreed plan (filled_params, counter_proposal, counter_params, "
+    "confirmed_intent or feasibility_summary). Return one consistent NegotiationDecision JSON "
+    "object and nothing else. Either use accept/counter and keep the fields that state the plan, "
+    "or use reject/abort and omit every field that states a plan."
+)
+
+def _original_request_block(user_request: str | None) -> str:
+    """Render the original operator request, or nothing."""
+    return f"Original user request:\n{user_request}\n\n" if user_request else ""
+
+
+def _current_task_t_block(current_task_t: str | None) -> str:
+    """Render the Task-T this run actually dispatched, or nothing."""
+    if not (current_task_t and current_task_t.strip()):
+        return ""
+    return (
+        "Current dispatched Task-T (the Task-T this run actually sent; for a Modify it is the "
+        "corrected form of the request):\n"
+        f"{current_task_t.strip()}\n\n"
+        "Keep the current Task-T's time-window boundaries and entity values when answering "
+        "this proposal unless the proposal explicitly changes them. Do not rebuild the target "
+        "from the original user request when the current Task-T corrected it.\n\n"
+    )
+
+
+def _conversation_context_block(conversation_context: str | None) -> str:
+    """Render the earlier turns of this client conversation, or nothing."""
+    if not (conversation_context and conversation_context.strip()):
+        return ""
+    return f"Conversation context (earlier turns):\n{conversation_context.strip()}\n\n"
+
+
+def build_decision_instruction(
+    base: str,
+    *,
+    user_request: str | None = None,
+    current_task_t: str | None = None,
+    decision_basis: DecisionBasis | None = None,
+    policy: ClientPolicy | None = None,
+) -> str:
+    """Build the agent instruction: the fixed output contract plus the per-run facts.
+
+    These blocks are constant for a run. Putting them in the instruction keeps them out of the
+    session event log, so a multi-round negotiation does not replay the shared principles once per
+    earlier round. The per-turn proposal facts — including the earlier rounds of this negotiation —
+    stay in the user prompt: the instruction is built once per model call from run-level state, and
+    a block that changes every round must not live there.
+    """
+    blocks = (
+        base.strip(),
+        _original_request_block(user_request).rstrip(),
+        _current_task_t_block(current_task_t).rstrip(),
+        _decision_basis_block(decision_basis).rstrip(),
+        _policy_block(policy).rstrip(),
+    )
+    return "\n\n".join(block for block in blocks if block)
+
+
+def build_decision_prompt(
+    propose: NegotiationProposeView,
+    session: NegotiationContext,
+    *,
+    user_request: str | None = None,
+    current_task_t: str | None = None,
+    conversation_context: str | None = None,
+    decision_basis: DecisionBasis | None = None,
+    policy: ClientPolicy | None = None,
+    include_static_blocks: bool = True,
+) -> str:
+    """Build the user message handed to the ADK decision agent for one proposal.
+
+    The prompt carries facts only: the proposal and the server options, plus the per-run facts
+    when ``include_static_blocks`` is true. Negotiation rules live in the decision basis
+    (:mod:`ossagent.decision.principles`) and the output contract lives in the instruction, so a
+    rule is never restated per turn. Dynamic instruction mode moves the per-run facts to the
+    instruction and passes ``include_static_blocks=False``; the legacy prompt mode keeps them here.
+
+    The conversation context stays in this per-turn prompt in both modes: it lists the earlier
+    rounds of the negotiation, which changes on every round. Keeping it in the instruction made a
+    multi-round reply lose its own history, so the model repeated the same answer to the same
+    objection (yellow-zone run 4673925a).
+
+    The original user request matters for target/feasibility proposals: their rendered content
+    states the conflict but not the concrete throughput target, so a model without the request
+    cannot propose a corrected, non-overlapping target and tends to loop through the tools. The
+    decision basis (shared principles plus optional case conditions) is the client's own
+    acceptance ground.
+    """
+    static = (
+        f"{_original_request_block(user_request)}"
+        f"{_current_task_t_block(current_task_t)}"
+        f"{_decision_basis_block(decision_basis)}"
+        f"{_policy_block(policy)}"
+        if include_static_blocks
+        else ""
+    )
+    history = _conversation_context_block(conversation_context)
+    options = ""
+    if propose.options is not None and propose.options.options:
+        values = "; ".join(option.value for option in propose.options.options if option.value)
+        options = f"Server options for {propose.options.field}: {values}\n\n"
+    pure_confirmation = _pure_confirmation(propose)
+    pure_fact = (
+        "Standard-A2A confirmation question: yes. It names no alternative plan.\n"
+        if pure_confirmation
+        else ""
+    )
+    return (
+        "Answer the following A2A-T negotiation proposal.\n"
+        f"Negotiation type: {propose.kind}\n"
+        f"Round: {session.round} of {session.max_rounds}\n"
+        f"Proposal template: {propose.template_uri or 'unknown'}\n"
+        f"{static}"
+        f"{history}"
+        "Proposal content:\n"
+        f"{propose.content}\n\n"
+        f"{options}"
+        f"{pure_fact}"
+    )
+
+
+def _decision_basis_block(basis: DecisionBasis | None) -> str:
+    """Render the optional client decision basis of one tester run, or nothing.
+
+    A run without a basis must keep the historical prompt byte for byte, so the whole section is
+    omitted rather than rendered empty.
+    """
+    if basis is None:
+        return ""
+    principles = basis.principles.strip() or "(none)"
+    conditions = basis.client_conditions.strip() or "(none)"
+    version = basis.principles_version.strip()
+    heading = "Client decision basis (shared negotiation principles"
+    heading += f", version {version})" if version else ")"
+    return (
+        f"{heading}:\n"
+        f"{principles}\n\n"
+        "Case-specific client conditions:\n"
+        f"{conditions}\n\n"
+        "Case-specific client conditions take precedence over the shared negotiation "
+        "principles.\n\n"
+    )
+
+
+def _policy_block(policy: ClientPolicy | None) -> str:
+    """Render the static client acceptance policy of one run.
+
+    The policy never changes during a run. A tool that returns it makes a non-converging model
+    call it again and again, so the values live in the prompt instead.
+    """
+    floor = policy.min_throughput_mbps if policy is not None else None
+    floor_text = f"{floor:g} Mbps" if floor is not None else "none configured"
+    return (
+        "Client acceptance policy:\n"
+        f"- Hard floor on guaranteed throughput: {floor_text}.\n"
+        "- Task-T fields a negotiation may change: "
+        f"{', '.join(MUTABLE_FIELDS)}.\n\n"
+    )
+
+
+def _pure_confirmation(propose: NegotiationProposeView) -> bool:
+    """Return whether the proposal is a plan-less pure-A2A confirmation question."""
+    parameters = propose.parameters
+    return isinstance(parameters, Mapping) and parameters.get("pureConfirmation") is True
+
+
+def build_manual_answer_prompt(
+    propose: NegotiationProposeView,
+    session: NegotiationContext,
+    answer: str,
+    *,
+    user_request: str | None = None,
+    conversation_context: str | None = None,
+    include_static_blocks: bool = True,
+) -> str:
+    """Build the prompt that structures one engineer's manual answer into a decision.
+
+    The engineer's words are the source of truth; the model only maps them onto the proposal's
+    negotiation shape. For an information proposal it must put every supplied value into
+    ``filled_params`` under the exact Task-T parameter name (the client flow merges them into the
+    agreed Task-T on Accept). For target/feasibility it uses an Accept whose
+    ``confirmed_intent`` / ``feasibility_summary`` carries the engineer's wording and whose
+    ``filled_params`` carries any new target. A2A-T has no counter performative.
+
+    ``include_static_blocks`` mirrors :func:`build_decision_prompt`: dynamic instruction mode
+    passes ``False`` because the instruction already carries the request and earlier turns.
+    """
+    original = _original_request_block(user_request) if include_static_blocks else ""
+    history = _conversation_context_block(conversation_context) if include_static_blocks else ""
+    required_items = missing_item_labels(propose.content)
+    items_block = (
+        "Parsed required items:\n" + "\n".join(f"- {item}" for item in required_items) + "\n\n"
+        if required_items
+        else ""
+    )
+    if propose.kind == "information":
+        action_rule = (
+            "The engineer is supplying missing information: use action=accept and put every value "
+            "the engineer supplied into filled_params, keyed by the exact Task-T parameter name "
+            "(for example guaranteedThroughputTarget). Write guaranteedThroughputTarget in the "
+            "Task-T form {HH:MM-HH:MM,NMbps}; a full-period rate becomes {00:00-24:00,NMbps}. If "
+            "the engineer explicitly refuses, use action=reject. Do not use action=counter for an "
+            "information proposal."
+        )
+    else:
+        action_rule = (
+            "The engineer is answering a target/feasibility proposal. Use action=accept with the "
+            "engineer's wording in confirmed_intent for a target proposal or feasibility_summary for "
+            "a feasibility proposal. Put any new guaranteedThroughputTarget in filled_params. There "
+            "is no counter action in A2A-T: a revised plan is still an accept. If the engineer "
+            "refuses, use action=reject."
+        )
+    return (
+        "Structure the engineer's manual answer to an A2A-T negotiation proposal.\n"
+        f"Negotiation type: {propose.kind}\n"
+        f"Round: {session.round} of {session.max_rounds}\n"
+        f"Proposal template: {propose.template_uri or 'unknown'}\n"
+        f"{original}"
+        f"{history}"
+        "Proposal content:\n"
+        f"{propose.content}\n\n"
+        f"{items_block}"
+        "Engineer's manual answer:\n"
+        f"{answer.strip()}\n\n"
+        f"{action_rule}\n"
+        "Use only values the engineer actually supplied; never invent a missing value. "
+        "The Original user request is context only: never copy a value from it into "
+        "filled_params unless the engineer's manual answer above also states that value."
+    )
+
+
