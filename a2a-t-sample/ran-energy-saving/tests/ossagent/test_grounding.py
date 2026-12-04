@@ -149,7 +149,7 @@ def test_a_site_level_filled_without_an_entity_change_is_grounded() -> None:
     only changes the rate must not re-report them as missing.
     """
     filled = {
-        "siteList": '["LNR_KPI_7745","NES_27A_321071"]',
+        "siteList": '["LTE_RF_1039","NRDT_Peru_102_63_21_15"]',
         "backgroundEvent": "power outage from 08:00 to 18:00",
         "guaranteedThroughputTarget": "{08:00~18:00,2Mbps}",
     }

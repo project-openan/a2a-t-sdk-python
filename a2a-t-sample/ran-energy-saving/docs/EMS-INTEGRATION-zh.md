@@ -49,6 +49,21 @@ curl -sk '<A2AT_SAMPLE_EMS_A2A_BASE>/tasks' \
 
 返回任务列表说明 A2A 接口通。这一步能提前区分“A2A 地址错”和“业务报错”。
 
+### 1.3 用例数据要与客户现网一致
+
+tester 语料和 presentation 场景自带一组示例网元（NE）和占位区域，例如
+`BTS59005G101_246_11_8`、`NRDT_Peru_102_63_21_15`、`LTE_81255_Lampsite`、`LTE_RF_1039` 和
+`A2ATestRegion`。第一次对接前要换成客户网管实际服务的网元和区域：网管会拒绝不认识的站点，
+协商也只会在真实存在的站点上发生。
+
+- `testing/corpus/cases/*.yaml`：`user_input`、期望意图（`Scenario-based energy saving`）、
+  `task_t` 和协商轮次里都带这些名字；
+- `ossagent/business/scenario.py`：presentation 场景的默认请求和 `siteList`；
+- 本地 `tests/` 里断言同一段文本的夹具要随用例一起改。
+
+网元名和区域名只是请求内容，不改变 A2A-T 协议。`A2AT_SAMPLE_EMS_REGION` 是 `--ems` 模式下
+本地参考服务端对外声明的区域；用例请求文本里的区域是另一处，两处都要与现网一致。
+
 ## 2. `.env` 配置清单
 
 真机尝试前先干净重启：执行 `python run_demo.py --stop`，再按目标模式启动。不要复用另一套

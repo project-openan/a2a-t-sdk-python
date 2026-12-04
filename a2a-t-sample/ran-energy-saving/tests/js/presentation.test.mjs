@@ -2076,12 +2076,12 @@ assert.equal(compactRegionZh.area, "A2ATestRegion");
 const serverIntent = parseIntent("Start energy saving in the requested area.", {
   region: "A2ATestRegion",
   operationType: "Create",
-  sites: ["NRES_XCS_6102937", "LTE_26441_LNR_OCL"],
+  sites: ["BTS59005G101_246_11_8", "LTE_81255_Lampsite"],
   windows: ["{00:00~06:00,30Mbps}"],
 });
 assert.equal(serverIntent.area, "A2ATestRegion");
 assert.equal(serverIntent.operation, "create");
-assert.deepEqual(serverIntent.sites, ["NRES_XCS_6102937", "LTE_26441_LNR_OCL"]);
+assert.deepEqual(serverIntent.sites, ["BTS59005G101_246_11_8", "LTE_81255_Lampsite"]);
 assert.deepEqual(serverIntent.slots, [{ start: 0, end: 360, rate: 30 }]);
 
 // The wire inspector renders the captured exchange, never a reconstructed request line.

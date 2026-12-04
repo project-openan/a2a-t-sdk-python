@@ -18,7 +18,7 @@ from shared.models import (
 _BASELINE = {
     "operationType": "Modify",
     "region": "A2ATestRegion",
-    "siteList": '["LNR_KPI_7745","NES_27A_321071"]',
+    "siteList": '["LTE_RF_1039","NRDT_Peru_102_63_21_15"]',
     "backgroundEvent": "power outage from 08:00 to 18:00",
     "guaranteedThroughputTarget": "{08:00~18:00,10Mbps}",
 }

@@ -225,9 +225,9 @@ def test_an_mbit_s_target_is_still_read_by_the_precheck() -> None:
 #: The case 29 shape: two site lists name different rates for the same outage window.
 _CROSS_SITE_PROMPT = (
     "## Task Context\n"
-    '- Site list 1: ["LNR_KPI_7745"], Time-segmented rate guarantee target: '
+    '- Site list 1: ["LTE_RF_1039"], Time-segmented rate guarantee target: '
     "{08:00-18:00, 15Mbps}, Background event: power outage from 08:00 to 18:00.\n"
-    '- Site list 2: ["NES_27A_321071"], Time-segmented rate guarantee target: '
+    '- Site list 2: ["NRDT_Peru_102_63_21_15"], Time-segmented rate guarantee target: '
     "{08:00-18:00, 2Mbps}, Background event: power outage from 08:00 to 18:00.\n"
 )
 
@@ -253,7 +253,7 @@ def test_overlapping_windows_within_one_site_still_open_a_target_negotiation() -
     """The site scope must not hide a real overlap inside one site entry."""
     prompt = (
         "## Task Context\n"
-        '- Site list 1: ["LNR_KPI_7745"], Time-segmented rate guarantee target: '
+        '- Site list 1: ["LTE_RF_1039"], Time-segmented rate guarantee target: '
         "{08:00-12:00, 10Mbps}, {10:00-18:00, 5Mbps}, "
         "Background event: power outage from 08:00 to 10:00.\n"
     )
@@ -276,9 +276,9 @@ def test_overlapping_windows_within_one_site_still_open_a_target_negotiation() -
 def test_the_chinese_site_labels_scope_the_overlap_check() -> None:
     prompt = (
         "## 任务上下文\n"
-        '- 站点列表 1：["LNR_KPI_7745"]，分时段速率保障目标：{08:00-18:00, 15Mbps}，'
+        '- 站点列表 1：["LTE_RF_1039"]，分时段速率保障目标：{08:00-18:00, 15Mbps}，'
         "背景事件：08:00 至 18:00 停电。\n"
-        '- 站点列表 2：["NES_27A_321071"]，分时段速率保障目标：{08:00-18:00, 2Mbps}，'
+        '- 站点列表 2：["NRDT_Peru_102_63_21_15"]，分时段速率保障目标：{08:00-18:00, 2Mbps}，'
         "背景事件：08:00 至 18:00 停电。\n"
     )
 

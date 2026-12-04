@@ -58,7 +58,7 @@ A2ATestRegion
 Maximize energy saving under the task context.
 
 ## Task Context
-Site list: ["NES_27A_321071", "NRES_XCS_6102937"], Background event: power outage from 08:00 to 12:00.
+Site list: ["NRDT_Peru_102_63_21_15", "BTS59005G101_246_11_8"], Background event: power outage from 08:00 to 12:00.
 
 ## Expected Output
 Output the intent report.
@@ -246,7 +246,7 @@ async def test_a_site_level_request_without_a_rate_is_still_sent() -> None:
     assert len(transport.requests) == 1
     detail = _detail(_validation_spans(traces)[0])
     assert detail["verdict"] == "passed"
-    assert detail["filled"]["siteList"] == "NES_27A_321071, NRES_XCS_6102937"
+    assert detail["filled"]["siteList"] == "NRDT_Peru_102_63_21_15, BTS59005G101_246_11_8"
     assert detail["filled"]["backgroundEvent"].startswith("power outage")
     assert "guaranteedThroughputTarget" not in detail["filled"]
 

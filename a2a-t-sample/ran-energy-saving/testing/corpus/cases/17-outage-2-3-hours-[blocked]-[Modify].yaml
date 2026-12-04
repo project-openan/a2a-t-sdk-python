@@ -10,7 +10,7 @@ tags:
   - scenario-based
   - negotiation-a2a
 user_input: |-
-  A power outage will occur for 2 or 3 hours on 12:00, affecting LTE_26441_LNR_OCL, NRES_XCS_6102937 in the A2ATestRegion area. The Time-segmented rate guarantee target for LTE_26441_LNR_OCL, NRES_XCS_6102937 needs to be modified to 10Mbps during the power outage period
+  A power outage will occur for 2 or 3 hours on 12:00, affecting LTE_81255_Lampsite, BTS59005G101_246_11_8 in the A2ATestRegion area. The Time-segmented rate guarantee target for LTE_81255_Lampsite, BTS59005G101_246_11_8 needs to be modified to 10Mbps during the power outage period
 client_conditions: |-
   The outage starts at 12:00 and lasts 4 hours; the outage period is 12:00-16:00.
 expect:
@@ -27,8 +27,8 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - LTE_26441_LNR_OCL
-          - NRES_XCS_6102937
+          - LTE_81255_Lampsite
+          - BTS59005G101_246_11_8
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 10Mbps
             Effective time period: 12:00:00-12:59:59&13:00:00-13:59:59&14:00:00-14:59:59&15:00:00-15:59:59
@@ -55,7 +55,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["LTE_26441_LNR_OCL","NRES_XCS_6102937"],Time-segmented rate guarantee target: {12:00-16:00, 10Mbps},Background event: power outage from 12:00 to 16:00.
+        Site list: ["LTE_81255_Lampsite","BTS59005G101_246_11_8"],Time-segmented rate guarantee target: {12:00-16:00, 10Mbps},Background event: power outage from 12:00 to 16:00.
 
         ## Terminology Explanation
         1. LTE
@@ -122,7 +122,7 @@ assert:
     final_state: false
 blocked_followup:
   input: |-
-    A power outage will occur from 12:00 to 16:00 in the A2ATestRegion area. The Time-segmented rate guarantee target for LTE_26441_LNR_OCL, NRES_XCS_6102937 needs to be modified to 10Mbps during the power outage period
+    A power outage will occur from 12:00 to 16:00 in the A2ATestRegion area. The Time-segmented rate guarantee target for LTE_81255_Lampsite, BTS59005G101_246_11_8 needs to be modified to 10Mbps during the power outage period
 runner:
   scenario: night
   language: en-US
