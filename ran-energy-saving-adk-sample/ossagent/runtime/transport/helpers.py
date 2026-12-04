@@ -190,24 +190,27 @@ def _is_input_required(event: Mapping[str, object]) -> bool:
     return event.get("state") == "TASK_STATE_INPUT_REQUIRED"
 
 
-def _is_negotiation_response(payload: Mapping[str, object]) -> bool:
-    """Return whether an outbound payload is a negotiation response (not the initial Task-T)."""
+def _negotiation_performative(payload: Mapping[str, object]) -> str | None:
+    """Return the outbound Negotiation-T performative, ``None`` when the payload is no response."""
     message = payload.get("message")
     if not isinstance(message, Mapping):
-        return False
+        return None
     metadata = message.get("metadata")
     if not isinstance(metadata, Mapping):
-        return False
+        return None
     context = metadata.get(NEGOTIATION_CONTEXT_METADATA_KEY)
     if not isinstance(context, Mapping):
-        return False
+        return None
     performative = context.get("performative")
-    return isinstance(performative, str) and performative.upper() in {
-        "ACCEPT",
-        "PROPOSE",
-        "REJECT",
-        "ABORT",
-    }
+    if not isinstance(performative, str):
+        return None
+    value = performative.upper()
+    return value if value in {"ACCEPT", "PROPOSE", "REJECT", "ABORT"} else None
+
+
+def _is_negotiation_response(payload: Mapping[str, object]) -> bool:
+    """Return whether an outbound payload is a negotiation response (not the initial Task-T)."""
+    return _negotiation_performative(payload) is not None
 
 
 def _frame_error_message(frame: Mapping[str, object]) -> str:

@@ -6,7 +6,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest, TaskPushNotificationConfig
@@ -27,7 +27,7 @@ from ossagent.runtime.transport.helpers import (
     _is_input_required,
     _is_negotiation_event,
     _is_negotiation_metadata,
-    _is_negotiation_response,
+    _negotiation_performative,
     _optional_str,
     _reply_event,
 )
@@ -36,6 +36,15 @@ if TYPE_CHECKING:
     from ossagent.runtime.ems_client import EmsClient
 
 _LOGGER = logging.getLogger("ran_energy_saving.ems_client")
+
+#: Status that proves a sent answer was consumed: the change is applied and the Task keeps
+#: running, so no further negotiation question is pending.
+_WORKING_STATE: Final[str] = "TASK_STATE_WORKING"
+
+
+def _is_task_working(event: Mapping[str, object]) -> bool:
+    """Return whether one event reports the Task as accepted and executing."""
+    return event.get("kind") == "status" and event.get("state") == _WORKING_STATE
 
 
 class EmsWebhookTransport:
@@ -189,7 +198,12 @@ class EmsWebhookTransport:
         if self._protocol == PROTOCOL_A2A_T:
             extension_header = str(call_context.service_parameters.get("A2A-Extensions", "") or "")
         payload = MessageToDict(request)
-        response_mode = _is_negotiation_response(payload)
+        performative = _negotiation_performative(payload)
+        response_mode = performative is not None
+        # A Task-T create opens a conversation; everything that continues one (a negotiation
+        # answer, a Modify of an existing Task, a pure follow-up) may be answered with the Task's
+        # next state, which ends this observation window.
+        follow_up = response_mode or bool(request.message.task_id)
         reply = await self._send_with_stream_conflict_retry(payload, extension_header)
         events: list[dict[str, object]] = []
         reply_event = _reply_event(reply)
@@ -218,6 +232,15 @@ class EmsWebhookTransport:
                 return events
         elif is_stop_event(reply_event):
             return events
+        elif follow_up and _is_task_working(reply_event):
+            # The answer was consumed: the vendor applied the accepted target and the Task is
+            # executing. A further round would be an INPUT_REQUIRED question, not a WORKING
+            # status, so waiting for the silence budget here only delays the handover.
+            _LOGGER.info(
+                "EMS webhook phase ends on %s after a follow-up; returning the events received",
+                _WORKING_STATE,
+            )
+            return events
         # A process-owned run manager keeps polling the Task itself, so it does not need to
         # hold this callback quiet for the whole HTTP budget; it takes over after the shorter
         # silence window. Without a tracker the phase keeps the original idle backstop.
@@ -231,6 +254,13 @@ class EmsWebhookTransport:
         # caller's A2A stream is still attached there is no deadline at all: the caller is reading
         # this phase and must receive the vendor's next question on its own stream.
         deadline = asyncio.get_running_loop().time() + budget
+        _LOGGER.info(
+            "EMS webhook phase waiting: reply_state=%s task_id=%s budget=%.0fs live_sink=%s",
+            reply_event.get("state") or "-",
+            task_id or "-",
+            budget,
+            self._event_sink is not None,
+        )
         while True:
             pushed: dict[str, object]
             if self._attached is not None and not self._attached.is_set():
@@ -272,6 +302,14 @@ class EmsWebhookTransport:
             if self._protocol == PROTOCOL_PURE and _is_input_required(event):
                 return events
             if is_stop_event(event) or is_report_artifact(event) or _is_negotiation_event(event):
+                return events
+            if follow_up and _is_task_working(event):
+                # The vendor applied our answer; the next event, if any, is the Task's progress,
+                # and a further question would arrive as INPUT_REQUIRED.
+                _LOGGER.info(
+                    "EMS webhook phase ends on %s after a follow-up; returning the events received",
+                    _WORKING_STATE,
+                )
                 return events
 
     async def _wait_attached(self) -> dict[str, object] | None:

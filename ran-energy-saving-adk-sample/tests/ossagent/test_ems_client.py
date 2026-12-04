@@ -427,8 +427,12 @@ async def test_webhook_transport_still_delivers_a_new_status_after_the_duplicate
     assert events[-1]["message_id"] == "m-question-2"
 
 
-async def test_webhook_transport_drops_a_replayed_negotiation_status() -> None:
-    """A2A-T rides the same server and the same dual-channel delivery: the twin must not re-ask."""
+async def test_webhook_transport_does_not_read_a_replayed_negotiation_status_after_an_accept() -> None:
+    """A2A-T rides the same server and the same dual-channel delivery: the twin must not re-ask.
+
+    The accept's ``WORKING`` reply now ends the phase before the queued replay is read, so the
+    replay cannot become a new round; the generic push-dedupe tests cover the drop itself.
+    """
     queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
     negotiation = {
         NEGOTIATION_CONTEXT_METADATA_KEY: {
@@ -463,7 +467,7 @@ async def test_webhook_transport_drops_a_replayed_negotiation_status() -> None:
     events = await transport.send(accept, context)
 
     assert [event.get("state") for event in events] == ["TASK_STATE_WORKING"]
-    assert [(source, dropped) for _, source, dropped in client.inbound] == [("webhook", "duplicate")]
+    assert client.inbound == []
 
 
 async def test_webhook_transport_registers_the_push_url_and_returns_a_negotiation_reply() -> None:
@@ -708,6 +712,165 @@ async def test_webhook_transport_hands_a_long_task_to_the_tracker_after_the_sile
 
     assert events[-1]["state"] == "TASK_STATE_SUBMITTED"
     assert time.monotonic() - started < 1.5
+
+
+def _accept_request() -> tuple[SendMessageRequest, ClientCallContext]:
+    """Return a negotiation-answer request (the send that ends a negotiation round)."""
+    request, context = _request()
+    request.message.metadata.update(
+        {
+            NEGOTIATION_CONTEXT_METADATA_KEY: {
+                "id": "neg-1",
+                "round": 1,
+                "maxRounds": 3,
+                "performative": "ACCEPT",
+            }
+        }
+    )
+    return request, context
+
+
+def _working_push() -> dict[str, object]:
+    return {
+        "statusUpdate": {
+            "taskId": "task-1",
+            "contextId": "ctx-1",
+            "status": {"state": "TASK_STATE_WORKING"},
+        }
+    }
+
+
+async def test_a_working_reply_ends_the_phase_right_after_an_accept() -> None:
+    """The vendor applies the accepted target and reports WORKING; waiting 120 s adds nothing."""
+    reply = {
+        "task": {
+            "id": "task-1",
+            "contextId": "ctx-1",
+            "status": {"state": "TASK_STATE_WORKING"},
+        }
+    }
+    client = _FakeWebhookClient(reply)
+    client.config = _config(defer_to_tracker=True, poll_after_silence=5.0, idle_timeout=10.0)
+    transport = EmsWebhookTransport(
+        client,  # ty: ignore[invalid-argument-type]
+        queue=asyncio.Queue(),
+        push_url="http://host:9000/webhook",
+        push_token="push-token",
+        idle_timeout=10.0,
+    )
+
+    started = time.monotonic()
+    events = await asyncio.wait_for(transport.send(*_accept_request()), timeout=2.0)
+
+    assert events[-1]["state"] == "TASK_STATE_WORKING"
+    assert time.monotonic() - started < 1.0
+
+
+async def test_a_pushed_working_status_ends_the_phase_right_after_an_accept() -> None:
+    queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+    client = _FakeWebhookClient({})
+    client.config = _config(defer_to_tracker=True, poll_after_silence=5.0, idle_timeout=10.0)
+    transport = EmsWebhookTransport(
+        client,  # ty: ignore[invalid-argument-type]
+        queue=queue,
+        push_url="http://host:9000/webhook",
+        push_token="push-token",
+        idle_timeout=10.0,
+    )
+
+    async def push_after_the_reply() -> None:
+        await asyncio.sleep(0.05)
+        await queue.put(_working_push())
+
+    pusher = asyncio.create_task(push_after_the_reply())
+    started = time.monotonic()
+    events = await asyncio.wait_for(transport.send(*_accept_request()), timeout=2.0)
+    await pusher
+
+    assert events[-1]["state"] == "TASK_STATE_WORKING"
+    assert time.monotonic() - started < 1.0
+
+
+async def test_a_working_status_reaches_the_live_sink_before_the_phase_returns() -> None:
+    """A run's observer must not wait for the silence budget to see the accepted Task."""
+    queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+    client = _FakeWebhookClient({})
+    transport = EmsWebhookTransport(
+        client,  # ty: ignore[invalid-argument-type]
+        queue=queue,
+        push_url="http://host:9000/webhook",
+        push_token="push-token",
+        idle_timeout=10.0,
+    )
+    seen: list[dict[str, object]] = []
+    transport.set_event_sink(seen.append)
+
+    async def push_after_the_reply() -> None:
+        await asyncio.sleep(0.05)
+        await queue.put(_working_push())
+
+    pusher = asyncio.create_task(push_after_the_reply())
+    await asyncio.wait_for(transport.send(*_accept_request()), timeout=2.0)
+    await pusher
+
+    assert [event.get("state") for event in seen if event.get("state")] == ["TASK_STATE_WORKING"]
+
+
+async def test_an_accept_still_waits_for_a_pushed_proposal() -> None:
+    """The next negotiation round wins over the WORKING shortcut."""
+    queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+    client = _FakeWebhookClient({})
+    transport = EmsWebhookTransport(
+        client,  # ty: ignore[invalid-argument-type]
+        queue=queue,
+        push_url="http://host:9000/webhook",
+        push_token="push-token",
+        idle_timeout=10.0,
+    )
+
+    async def push_after_the_reply() -> None:
+        await asyncio.sleep(0.05)
+        await queue.put(_propose_message("neg-2", "still infeasible"))
+
+    pusher = asyncio.create_task(push_after_the_reply())
+    events = await asyncio.wait_for(transport.send(*_accept_request()), timeout=2.0)
+    await pusher
+
+    metadata = events[-1].get("metadata")
+    assert isinstance(metadata, Mapping)
+    context = metadata.get(NEGOTIATION_CONTEXT_METADATA_KEY)
+    assert isinstance(context, Mapping)
+    assert context.get("performative") == "PROPOSE"
+
+
+async def test_a_create_submitted_reply_still_waits_for_the_negotiation_question() -> None:
+    """The first frame of a create is SUBMITTED; the question may still be pushed afterwards."""
+    queue: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+    client = _FakeWebhookClient(
+        {"task": {"id": "task-1", "contextId": "ctx-1", "status": {"state": "TASK_STATE_SUBMITTED"}}}
+    )
+    transport = EmsWebhookTransport(
+        client,  # ty: ignore[invalid-argument-type]
+        queue=queue,
+        push_url="http://host:9000/webhook",
+        push_token="push-token",
+        idle_timeout=1.0,
+    )
+
+    async def push_after_the_reply() -> None:
+        await asyncio.sleep(0.2)
+        await queue.put(_propose_message("neg-1", "missing information"))
+
+    pusher = asyncio.create_task(push_after_the_reply())
+    events = await asyncio.wait_for(transport.send(*_request()), timeout=2.0)
+    await pusher
+
+    assert [event.get("state") for event in events] == ["TASK_STATE_SUBMITTED", None]
+    metadata = events[-1].get("metadata")
+    assert isinstance(metadata, Mapping)
+    context = metadata.get(NEGOTIATION_CONTEXT_METADATA_KEY)
+    assert isinstance(context, Mapping)
+    assert context.get("performative") == "PROPOSE"
 
 
 async def test_webhook_transport_keeps_waiting_after_a_negotiation_response_reply() -> None:
