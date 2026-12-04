@@ -76,13 +76,6 @@ _VENDOR_SPAN_STARTER: ContextVar[_VendorSpanStarter | None] = ContextVar(
     "a2at_vendor_span_starter", default=None
 )
 
-#: Traceparent of the protocol call span a vendor request should join. The SDK observability
-#: layer creates the CLIENT span above the transport (``a2at_client_call``); the vendor EMS
-#: must name that span in its ``traceparent`` so the peer's SERVER entry span nests under the
-#: CLIENT span. The transport binds it for the duration of one send.
-_VENDOR_TRACEPARENT: ContextVar[str] = ContextVar("a2at_vendor_traceparent", default="")
-
-
 def _is_hex(value: str, length: int) -> bool:
     """Return whether ``value`` is exactly ``length`` lowercase hex digits."""
     return len(value) == length and all(char in "0123456789abcdef" for char in value.lower())
@@ -294,31 +287,6 @@ def set_vendor_span_starter(starter: _VendorSpanStarter | None) -> Token[Any]:
 def reset_vendor_span_starter(token: Token[Any]) -> None:
     """Restore the span factory saved by :func:`set_vendor_span_starter`."""
     _VENDOR_SPAN_STARTER.reset(token)
-
-
-def set_vendor_traceparent(traceparent: str) -> Token[str]:
-    """Bind the protocol call span a vendor request should join; return its reset token."""
-    return _VENDOR_TRACEPARENT.set(traceparent or "")
-
-
-def reset_vendor_traceparent(token: Token[str]) -> None:
-    """Restore the value saved by :func:`set_vendor_traceparent`."""
-    _VENDOR_TRACEPARENT.reset(token)
-
-
-def current_vendor_traceparent() -> str:
-    """Return the bound protocol call traceparent, ``""`` when absent or malformed.
-
-    Only the request that produces the peer's SERVER span uses it: the vendor ``message:send``
-    (or its streaming form). Token, task-list and cancel calls keep naming their own span.
-    """
-    raw = _VENDOR_TRACEPARENT.get().strip()
-    if not raw:
-        return ""
-    trace_id, span_id = extract_traceparent({TRACEPARENT_HEADER: raw})
-    if not trace_id or not span_id:
-        return ""
-    return f"00-{trace_id}-{span_id}-01"
 
 
 @contextmanager
@@ -625,7 +593,6 @@ __all__ = [
     "current_parent_span_id",
     "current_run_id",
     "current_trace_id",
-    "current_vendor_traceparent",
     "current_workflow_trace",
     "current_traceparent",
     "extract_trace_id",
@@ -635,10 +602,8 @@ __all__ = [
     "propagated_trace",
     "reset_active_trace",
     "reset_vendor_span_starter",
-    "reset_vendor_traceparent",
     "set_active_trace",
     "set_vendor_span_starter",
-    "set_vendor_traceparent",
     "span_traceparent",
     "vendor_request_span",
 ]

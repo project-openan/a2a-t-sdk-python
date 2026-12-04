@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -34,9 +36,7 @@ from shared.trace import trace_scope
 from shared.trace_propagation import (
     propagated_trace,
     reset_vendor_span_starter,
-    reset_vendor_traceparent,
     set_vendor_span_starter,
-    set_vendor_traceparent,
 )
 
 TOKEN_URL = "https://ems.example:27417/rest/plat/smapp/v1/sessions"
@@ -1742,11 +1742,31 @@ async def test_the_traceparent_names_the_span_created_for_the_request() -> None:
     assert all(span.ended for span in spans)
 
 
-async def test_a_bound_client_call_traceparent_names_the_message_send() -> None:
-    """The SDK CLIENT span is what the peer should join, so the message send carries its id."""
+class _FakeClientCall:
+    """SDK client-call double: records its parent and rewrites the header to its own span."""
+
+    def __init__(self) -> None:
+        self.parents: list[str] = []
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.span_traceparent = "00-" + "c" * 32 + "-" + "d" * 16 + "-01"
+
+    @contextmanager
+    def __call__(self, operation: str, **kwargs: Any) -> Iterator[None]:
+        headers = kwargs["headers"]
+        self.parents.append(str(headers.get("traceparent", "")))
+        self.calls.append((operation, kwargs))
+        headers["traceparent"] = self.span_traceparent
+        yield
+
+
+async def test_the_message_send_client_span_nests_under_the_business_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The vendor joins the SDK CLIENT span, which itself nests under EMS message:send."""
     seen: list[str] = []
+    spans: list[_RecordedSpan] = []
+    fake = _FakeClientCall()
     run_id = "0123456789abcdef0123456789abcdef"
-    client_traceparent = f"00-{run_id}-{'c' * 16}-01"
 
     def handle(request: httpx.Request) -> httpx.Response:
         if request.method == "PUT":
@@ -1754,46 +1774,67 @@ async def test_a_bound_client_call_traceparent_names_the_message_send() -> None:
         seen.append(request.headers["traceparent"])
         return httpx.Response(200, json={"task": {"id": "task-1"}})
 
+    def starter(name: str, attributes: dict[str, object]) -> _RecordedSpan:
+        span = _RecordedSpan(trace_id=int(run_id, 16), span_id=0x1000 + len(spans))
+        spans.append(span)
+        return span
+
+    monkeypatch.setattr("a2a_t.observability.a2at_client_call", fake)
     client = _client(httpx.MockTransport(handle))
-    token = set_vendor_traceparent(client_traceparent)
+    client.enable_client_call_tracing(config=object(), attributes={"sample.run.id": run_id})
+    token = set_vendor_span_starter(starter)
     try:
         with propagated_trace(run_id=run_id, downstream_trace_id=run_id):
-            await client.send_message({"message": {"messageId": "m1"}})
+            await client.send_message(
+                {"message": {"messageId": "m1", "taskId": "t-1", "contextId": "c-1"}}
+            )
     finally:
-        reset_vendor_traceparent(token)
+        reset_vendor_span_starter(token)
         await client.aclose()
 
-    assert seen == [client_traceparent]
+    business_span = spans[-1]
+    business_traceparent = f"00-{run_id}-{business_span.span_id:016x}-01"
+    assert fake.parents == [business_traceparent]
+    assert fake.calls[0][0] == "SendMessage"
+    assert fake.calls[0][1]["message_id"] == "m1"
+    assert fake.calls[0][1]["task_id"] == "t-1"
+    assert fake.calls[0][1]["context_id"] == "c-1"
+    # The vendor receives the SDK CLIENT span, not the business span.
+    assert seen == [fake.span_traceparent]
 
 
-async def test_a_bound_client_call_traceparent_leaves_other_vendor_calls_alone() -> None:
-    """Token / task calls have no peer server span: they keep naming their own vendor span."""
-    seen: dict[str, str] = {}
+async def test_client_call_tracing_is_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the runtime switch the wire keeps naming the business span."""
+    seen: list[str] = []
+    spans: list[_RecordedSpan] = []
     run_id = "0123456789abcdef0123456789abcdef"
-    client_traceparent = f"00-{run_id}-{'c' * 16}-01"
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("the SDK client call must not open without the switch")
 
     def handle(request: httpx.Request) -> httpx.Response:
-        seen[f"{request.method} {request.url.path}"] = request.headers.get("traceparent", "")
         if request.method == "PUT":
             return httpx.Response(200, json={"accessSession": "token-1", "expires": 1800})
-        if str(request.url).endswith("/tasks"):
-            return httpx.Response(200, json={"tasks": []})
+        seen.append(request.headers["traceparent"])
         return httpx.Response(200, json={"task": {"id": "task-1"}})
 
+    def starter(name: str, attributes: dict[str, object]) -> _RecordedSpan:
+        span = _RecordedSpan(trace_id=int(run_id, 16), span_id=0x1000 + len(spans))
+        spans.append(span)
+        return span
+
+    monkeypatch.setattr("a2a_t.observability.a2at_client_call", fail)
     client = _client(httpx.MockTransport(handle))
-    token = set_vendor_traceparent(client_traceparent)
+    token = set_vendor_span_starter(starter)
     try:
         with propagated_trace(run_id=run_id, downstream_trace_id=run_id):
-            await client.token()
             await client.send_message({"message": {"messageId": "m1"}})
-            await client.list_tasks()
     finally:
-        reset_vendor_traceparent(token)
+        reset_vendor_span_starter(token)
         await client.aclose()
 
-    assert seen["POST /a2a/json/message:send"] == client_traceparent
-    assert seen["PUT /rest/plat/smapp/v1/sessions"] != client_traceparent
-    assert seen["GET /a2a/json/tasks"] != client_traceparent
+    business_span = spans[-1]
+    assert seen == [f"00-{run_id}-{business_span.span_id:016x}-01"]
 
 
 async def test_every_vendor_call_carries_the_run_trace_context() -> None:
