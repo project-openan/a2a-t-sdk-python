@@ -22,6 +22,7 @@ from a2a_t.core.metadata import (
     NegotiationPerformative,
 )
 from a2a_t.core.standard_templates import (
+    FEASIBILITY_NEGOTIATION_ACCEPT_REJECT_URI,
     FEASIBILITY_NEGOTIATION_PROPOSE_URI,
     INFORMATION_NEGOTIATION_ACCEPT_REJECT_URI,
     INFORMATION_NEGOTIATION_PROPOSE_URI,
@@ -181,6 +182,28 @@ def _content_error(code: str, slot_name: str = "region") -> ContentValidationErr
         ErrorCatalog.CONTENT_SEMANTIC_CONFLICT,
         {"section_label": "task_context", "reason": "rejected"},
         errors=[SlotValidationError(slot_name=slot_name, code=code, message="rejected")],
+    )
+
+
+def _feasibility_error(target: str, background: str = "power outage from 00:00 to 18:00") -> ContentValidationError:
+    """A live-validator verdict that the accepted target is still infeasible during the outage."""
+    return ContentValidationError(
+        ErrorCatalog.CONTENT_VALUE_NOT_ALLOWED,
+        {"section_label": "task_context", "actual": target},
+        errors=[
+            SlotValidationError(
+                slot_name="guaranteedThroughputTarget",
+                code="content.value_not_allowed",
+                message="not allowed",
+            )
+        ],
+        params={
+            "operationType": "Create",
+            "region": "Region A",
+            "siteList": "S1",
+            "guaranteedThroughputTarget": target,
+            "backgroundEvent": background,
+        },
     )
 
 
@@ -601,6 +624,38 @@ async def test_a_false_conflict_verdict_does_not_end_a_valid_accept() -> None:
 
     assert outcome.short_circuit is False
     assert outcome.task_request is context
+
+
+_ACCEPTED_FEASIBILITY_PROMPT = (
+    "## Operation Type\nCreate\n\n## Task Object\nRegion A\n\n"
+    "## Task Context\n"
+    'Site list: ["S1"], Time-segmented rate guarantee target: '
+    "{00:00-06:00, 2Mbps}, {06:00-18:00, 5Mbps}, "
+    "Background event: power outage from 00:00 to 18:00.\n\n"
+    "## Expected Output\nOutput the plan.\n"
+)
+
+
+async def test_a_conflicting_accept_continues_the_negotiation_instead_of_ending() -> None:
+    """The vendor keeps asking after an infeasible accept; the mock must do the same."""
+    gate, server = _gate()
+    server.task_error = _feasibility_error("{00:00-06:00,2Mbps}, {06:00-18:00,5Mbps}")
+    message = _negotiation_message(
+        NegotiationPerformative.ACCEPT,
+        round_number=1,
+        template_uri=FEASIBILITY_NEGOTIATION_ACCEPT_REJECT_URI,
+        task_prompt=_ACCEPTED_FEASIBILITY_PROMPT,
+    )
+
+    outcome = await gate.handle(_make_context(message))
+
+    result = _assert_no_task(outcome)
+    metadata = _metadata(result)
+    context = metadata[NEGOTIATION_CONTEXT_METADATA_KEY]
+    assert context["performative"] == NegotiationPerformative.PROPOSE.value
+    assert context["round"] == 2
+    assert metadata[TEMPLATE_URI_METADATA_KEY] == FEASIBILITY_NEGOTIATION_PROPOSE_URI
+    assert server.propose_generations
 
 
 async def test_accept_validation_failure_returns_an_error_without_a_task() -> None:
