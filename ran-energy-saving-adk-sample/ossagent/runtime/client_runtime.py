@@ -58,7 +58,12 @@ from shared.run_constants import (
     SUPPORTED_PROTOCOLS,
 )
 from shared.sdk_env import SdkEnvFile
-from shared.sdk_observability import sdk_observability_config, sdk_trace_enabled, warn_if_sdk_unconfigured
+from shared.sdk_observability import (
+    sample_attributes,
+    sdk_observability_config,
+    sdk_trace_enabled,
+    warn_if_sdk_unconfigured,
+)
 from shared.trace import (
     ActivitySink,
     TraceSink,
@@ -89,7 +94,6 @@ from ossagent.runtime.assembly.intent import (
     _intent_fields,
     _IntentFieldsAwaitable,
 )
-from ossagent.runtime.assembly.observed import _SdkObservedTransport
 from ossagent.runtime.assembly.pure_answer import _announce_pure_proposals, _configure_pure_answer
 from ossagent.runtime.assembly.sdk_env import prepare_client_sdk_env
 from ossagent.runtime.client_flow import (
@@ -820,6 +824,13 @@ async def build_client_runtime(
         # uses the non-streaming ``message:send`` + webhook; the SSE/stream path remains available
         # for contract tests and EMS-compatible local deployments.
         ems_client = EmsClient(EmsConfig.from_config(config))
+        if sdk_trace_enabled(config) and protocol == PROTOCOL_A2A_T:
+            # One SDK CLIENT span per message send, nested under the business request span so
+            # the vendor's SERVER span joins the run's own subtree.
+            ems_client.enable_client_call_tracing(
+                config=sdk_observability_config(config),
+                attributes=sample_attributes(),
+            )
         if transport == TRANSPORT_WEBHOOK:
             # Process-level receiver: the callback port is fixed by the launch script and reused
             # by every run, so a slow EMS push never blocks the next start.
@@ -843,13 +854,6 @@ async def build_client_runtime(
                 protocol=protocol,
                 request_timeout=config.ems_request_timeout,
                 read_after_send=config.ems_read_after_send,
-            )
-        if sdk_trace_enabled(config) and protocol == PROTOCOL_A2A_T:
-            # One SDK CLIENT span per send: the vendor path has no a2a-sdk transport to wrap.
-            flow_transport = _SdkObservedTransport(
-                flow_transport,
-                config=config,
-                operation="SendMessage" if transport == TRANSPORT_WEBHOOK else "SendStreamingMessage",
             )
     else:
         # One budget for both the transport and the per-call context (the SDK applies the context
