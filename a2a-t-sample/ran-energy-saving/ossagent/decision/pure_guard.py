@@ -6,8 +6,10 @@ decision is sanitized before it is rendered:
 
 * a value must appear in the operator's original request or in an affirmative sentence of the
   vendor's question; anything else is dropped instead of being sent as if the operator had typed it;
-* a counter is not an answer to an information question (the vendor asked for a value, not a plan).
-  On a feasibility/confirmation question it must state a concrete rate that concedes: no rate above
+* a counter is not an answer to an information question (the vendor asked for a value, not a plan),
+  unless it carries a corrected target whose rates the request or the question already states: some
+  vendors phrase a broken target ("overlapping time periods") as an information question. On a
+  feasibility/confirmation question a counter must state a concrete rate that concedes: no rate above
   the request's own maximum, and none below the client's floor;
 * a bare "accept" is an answer only when the question itself states a concrete plan. A terse
   vendor sentence such as ``Not feasible, please confirm`` offers nothing to agree to, so the
@@ -23,6 +25,7 @@ The caller renders the sanitized decision with :func:`ossagent.decision.pure.pol
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Final
 
 from shared.models import NegotiationDecision, NegotiationProposeView
@@ -36,8 +39,11 @@ from ossagent.decision.grounding import (
 from ossagent.decision.manual_answer import asks_for_confirmation, ungrounded_answer_fields
 from ossagent.decision.policy import ClientPolicy
 
-#: One plain rate in a value.
-_RATE: Final[re.Pattern[str]] = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*Mbps", re.IGNORECASE)
+#: One plain rate in a value. The vendor writes ``Mbps`` in its own messages but the model often
+#: repeats the request's ``Mbit/s``; both name the same unit and must ground alike.
+_RATE: Final[re.Pattern[str]] = re.compile(
+    r"([0-9]+(?:\.[0-9]+)?)\s*(?:Mbps|Mbit/s|Mbit)\b", re.IGNORECASE
+)
 
 def _asks_for_confirmation(propose: NegotiationProposeView) -> bool:
     """Return whether the proposal asks the client to confirm a plan."""
@@ -47,6 +53,38 @@ def _asks_for_confirmation(propose: NegotiationProposeView) -> bool:
 def _rate_values(text: str) -> list[float]:
     """Return every Mbps value stated in one text, in order."""
     return [float(match.group(1)) for match in _RATE.finditer(text)]
+
+
+def _carried_target(decision: NegotiationDecision) -> str:
+    """Return the throughput target a counter carries, empty when it carries none."""
+    for source in (decision.counter_params, decision.filled_params):
+        if not isinstance(source, Mapping):
+            continue
+        value = source.get("guaranteedThroughputTarget")
+        if isinstance(value, str) and value.strip():
+            return value
+    return ""
+
+
+def _answers_information_with_grounded_target(
+    decision: NegotiationDecision,
+    request_text: str,
+    propose: NegotiationProposeView,
+) -> bool:
+    """Return whether a counter to an information question states a target from a known source.
+
+    A counter is normally a plan while the vendor asked for a value. The real EMS phrases a broken
+    target as an information question ("Overlapping time periods ... prevent determining a unique
+    target"); there the only correct answer is a corrected target. A counter that carries such a
+    target, whose rates the request or the question already states, is that answer. A counter with
+    no target, or with values nobody stated, is still not an answer.
+    """
+    target = _carried_target(decision)
+    rates = set(_rate_values(target))
+    if not rates:
+        return False
+    known = set(_rate_values(request_text)) | set(_rate_values(propose.content))
+    return rates <= known
 
 
 def _counter_problem(
@@ -107,7 +145,12 @@ def sanitize_pure_decision(
             "the client sends no answer"
         ]
     if decision.action == "counter" and propose.kind == "information":
-        return None, ["a counter is not an answer to an information question"]
+        if not _answers_information_with_grounded_target(decision, request_text, propose):
+            return None, ["a counter is not an answer to an information question"]
+        # The vendor reported a target it cannot read as one plan. Correcting it is the answer,
+        # and on this hop a corrected plan is a counter (the reply grammar says so). Dropping it
+        # left the run with no outbound message and no reason (yellow-zone run 0dad00a4).
+        notes.append("the counter corrects the target the question reports")
     if decision.action == "counter":
         counter = decision.counter_proposal
         if isinstance(counter, str) and counter.strip():

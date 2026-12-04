@@ -89,7 +89,9 @@ def plan_pure_answer(
     request carries no value this module can derive, so the caller falls back to the model or to
     the operator.
     """
-    if propose.kind not in ("feasibility", "target"):
+    if propose.kind != "feasibility":
+        # A target question needs a corrected target (non-overlapping segments), not a rate from
+        # the concession ladder: the plan below would answer a different question.
         return None
     if server_target_rates(propose):
         return None
