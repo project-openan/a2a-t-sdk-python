@@ -27,6 +27,7 @@ from shared.models import (
     NegotiationProposeView,
     decision_consistency_problem,
 )
+from shared.run_constants import PROTOCOL_A2A_T
 from shared.trace import trace_scope
 
 from ossagent.decision.manual_answer import asks_for_confirmation
@@ -88,6 +89,7 @@ class AdkDecisionProvider:
         run_id: str = "",
         sessions: DecisionSessions | None = None,
         static_blocks_in_instruction: bool = True,
+        protocol: str = PROTOCOL_A2A_T,
     ) -> None:
         """Create one ADK-backed provider.
 
@@ -122,6 +124,10 @@ class AdkDecisionProvider:
                 instead of every turn's prompt. The instruction is not part of the session event
                 log, so a multi-round negotiation does not replay it. Ignored when ``agent`` is
                 supplied: the provider does not rewrite a caller's agent.
+            protocol: interaction protocol the decision will be sent on (``a2a-t`` or ``pure``).
+                It selects the reply grammar: an A2A-T answer is a performative, a standard-A2A
+                answer is free text. A tester A2A-T row and a pure row share the business basis
+                but never the reply action.
 
         Raises:
             ValueError: when neither ``agent`` nor ``agent_factory`` is supplied.
@@ -172,6 +178,7 @@ class AdkDecisionProvider:
         self._decision_basis: DecisionBasis | None = None
         self._durable_sessions = store.durable
         self._policy = policy
+        self._protocol = protocol
         self._max_tool_calls = max(1, max_tool_calls)
         # The invocation-level bound covers the no-tool case the tool budget cannot see: a model
         # that keeps producing non-final events without ever answering.
@@ -248,6 +255,7 @@ class AdkDecisionProvider:
         """
         return build_decision_instruction(
             self._base_instruction,
+            protocol=self._protocol,
             user_request=self._current_user_request(),
             current_task_t=self._current_dispatched_task_t(),
             decision_basis=self._current_decision_basis(),
@@ -314,6 +322,7 @@ class AdkDecisionProvider:
             build_decision_prompt(
                 propose,
                 session,
+                protocol=self._protocol,
                 user_request=self._current_user_request(),
                 current_task_t=self._current_dispatched_task_t(),
                 conversation_context=conversation_context,
@@ -415,6 +424,7 @@ class AdkDecisionProvider:
                     propose,
                     session,
                     answer,
+                    protocol=self._protocol,
                     user_request=self._current_user_request(),
                     conversation_context=self._current_conversation_context(),
                     include_static_blocks=not self._static_blocks_in_instruction,

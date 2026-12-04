@@ -196,6 +196,7 @@ def _build_adk_decision_provider(
     model: Any | None,
     decision_model_factory: Callable[[Any], Any] | None,
     decision_sessions: DecisionSessions | None = None,
+    protocol: str = PROTOCOL_A2A_T,
 ) -> AdkDecisionProvider:
     """Build one ADK decision provider for automatic decisions or manual-answer structuring."""
     # The traced wrapper keeps the ADK decision turns visible in the trace timeline. The original
@@ -212,6 +213,7 @@ def _build_adk_decision_provider(
         static_blocks_in_instruction=(
             config.decision_instruction_mode == DECISION_INSTRUCTION_MODE_DYNAMIC
         ),
+        protocol=protocol,
     )
 
 
@@ -925,6 +927,7 @@ async def build_client_runtime(
                         model=None,
                         decision_model_factory=decision_model_factory,
                         decision_sessions=decision_sessions,
+                        protocol=PROTOCOL_PURE,
                     )
                 except Exception as exc:  # noqa: BLE001 - optional preview capability
                     _LOGGER.warning("manual answer parsing unavailable: %s", exc)

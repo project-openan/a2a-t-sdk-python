@@ -22,6 +22,7 @@ class _Provider:
         self.decision = decision
         self.calls: list[str] = []
         self.contexts: list[str | None] = []
+        self.sessions: list[NegotiationContext] = []
         self.request_text = ""
         self.decision_basis: DecisionBasis | None = None
 
@@ -30,7 +31,7 @@ class _Provider:
         propose: NegotiationProposeView,
         session: NegotiationContext,
     ) -> NegotiationDecision:
-        del session
+        self.sessions.append(session)
         self.calls.append(propose.content)
         return self.decision
 
@@ -272,6 +273,31 @@ async def test_each_round_sees_the_previous_question_and_answer() -> None:
     assert "Earlier in this negotiation:" in provider.contexts[1]
     assert "Which region? Please confirm the region name." in provider.contexts[1]
     assert first in provider.contexts[1]
+
+
+@pytest.mark.asyncio
+async def test_the_round_and_budget_follow_the_flow_not_the_vendor() -> None:
+    """The vendor numbers no rounds; the prompt must still state the real round and budget."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="accept",
+            rationale="answer",
+            filled_params={"region": "A2ATestRegion"},
+        )
+    )
+    answer = build_auto_pure_answer(
+        provider,
+        ClientPolicy(),
+        apply_client_policy=False,
+        max_rounds=8,
+    )
+    answer.set_user_request("Create an energy saving task for A2ATestRegion.")
+
+    await answer(_event())
+    await answer(_event())
+
+    assert [session.round for session in provider.sessions] == [1, 2]
+    assert provider.sessions[-1].max_rounds == 8
 
 
 @pytest.mark.asyncio

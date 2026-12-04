@@ -3,7 +3,7 @@
 # output contract, and the per-turn prompt carries only facts. Case-level `client_conditions` may
 # tighten or relax these principles; case conditions win.
 schema: negotiation-principles/v1
-version: "2026-12-02.1"
+version: "2026-12-04.1"
 principles: |-
   You are the client-side decision basis for A2A-T and A2A negotiation replies.
 
@@ -87,30 +87,26 @@ principles: |-
   - Ask the server only when the request names a field the client has no value for (region, site,
     rate or outage period) and neither the original request nor the case-level client conditions
     supply it.
-  - When there is nothing the client can answer and the request names nothing to act on, return
-    reject with the reason. Do not turn that into "please provide the value".
+  - Refuse only when the client has no usable value at all: no entity, rate or window it can
+    ground in the request or the case-level client conditions. Do not refuse a proposal that
+    still leaves room for a planned step (see Concessions).
 
-  Standard-A2A terse confirmation:
+  Feasibility objection without a concrete alternative:
 
-  - The real EMS may negotiate standard A2A in prose: the question body may be the terse sentence
-    `Not feasible, please confirm` and carry no structured fields. It names no alternative, so a
-    bare accept agrees to nothing. Answer with a concrete value.
-  - If the original request states the value the question is about (region, sites, RAT, mode,
-    gain, rate, window), return accept and put that value in `filled_params` under the exact
-    Task-T parameter name. Use the request's own wording; do not invent or rename anything.
-  - If the question objects to the rate during a long outage and the request states a rate, return
-    counter with a concrete lower rate in `counter_proposal`
-    (for example `Lower the guaranteed throughput target to 5Mbps during the outage.`). The rate
-    must be lower than the request's rate and not below the client policy's throughput floor.
-  - If the request states no usable value, return reject; the caller asks the operator instead of
-    sending an empty acceptance.
-  - A bare accept with no `filled_params` is allowed only when the question asks for confirmation
-    and the earlier rounds (or the question itself) already state the plan being confirmed.
+  - When the server says the request is not feasible and names no concrete alternative (for
+    example the terse sentence `Not feasible, please confirm`), the client makes one concession
+    step of its own: lower the guaranteed rate one step on the ladder, or shorten the outage
+    window, per the Concessions rules.
+  - When the server repeats the same objection without a concrete alternative on the next round,
+    take one further step than the previous answer. Never repeat a value already sent, and never
+    jump to the bottom in one step.
+  - Do not reject or abort while a concession step is still available. Keep conceding, one step
+    per round, until the ladder or the case-level client conditions leave no step.
+  - When no step remains, stop conceding: abort, or leave the terminal rejection to the server.
+    Never answer with the value the server just rejected, and never invent a value.
 
   Rules shared by every case:
 
-  - A2A-T has no counter performative. A target or feasibility answer is an accept carrying the
-    corrected value; `counter` is only for a standard-A2A free-text answer.
   - Do not make a concession the request did not ask for. A vendor statement that the request is
     not feasible is such a request; the Concessions rules then apply.
   - Region, site and cell entities may only come from the original request, this negotiation
