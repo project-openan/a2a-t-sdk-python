@@ -1,185 +1,183 @@
 # RAN energy saving — A2A-T client for real-EMS integration
 
-This sample is the client side of a RAN energy-saving integration: an ADK agent reads the
-operator's request, the A2A-T SDK produces the Task-T, and the client negotiates
-with the vendor EMS (or with the local reference RAN server) until the Task is accepted and
-executed. Every decision is model-driven; there is no scripted/offline decision mode.
+This sample is the client side of a RAN energy-saving integration. An engineer submits a
+natural-language request in the Web UI; the A2A-T SDK turns the original text into a Task-T;
+the client negotiates with the vendor EMS (or with a local reference server) until the Task is
+accepted and executed. Model calls are used only for reading the request and authoring
+negotiation decisions; performatives, rounds and Task state stay in deterministic code.
 
-The client has one inbound surface: a **Web UI** (presentation) operated by an engineer.
+The sample is an SDK acceptance and integration bed, not a customer-deployed product. It ships
+source and a launcher, not an offline package, backup/upgrade path or permission model.
 
-It also ships a **local RAN reference server** so the client can be exercised without a vendor.
+## 1. Scope
 
-## Scope
+| Use case | Behaviour |
+|---|---|
+| UC1 — different throughput targets | Energy-saving zones are categorized by scenario. Each scenario has its own peak/off-peak hours and target throughput, so each zone gets a different target. |
+| UC2 — service resilience | Regional outages require the affected zones to move to extreme energy saving for the outage period. |
 
-### Scenarios
+Supported:
 
-The scenarios are wireless energy-saving use cases built around creating and modifying
-energy-saving tasks issued in natural language. Two use cases are defined:
+- A2A-T runs (Task-T + Negotiation-T) and standard A2A runs (plain message +
+  `TASK_STATE_INPUT_REQUIRED` continuation) against the same UI;
+- `auto`, `confirm` and `manual` decision modes;
+- webhook or SSE transport, with long-task tracking after the synchronous observation window;
+- catalog-driven acceptance batches in `/tester`, and a read-only `/status` page;
+- a local reference RAN server for pre-lab rehearsal.
 
-- **UC1 — different throughput targets.** Energy-saving zones are categorized by scenario. Each
-  scenario has its own peak and off-peak hours and its own target network throughput, so the
-  energy-saving target differs per zone.
-- **UC2 — service resilience.** Energy transition, infrastructure conditions, climate challenges
-  and geopolitics cause regional power outages. The energy-saving target of the affected zones
-  must be modified to extreme energy saving for the outage period.
+Not supported:
 
-This sample is an SDK acceptance/integration bed, not a customer-deployed product. It ships source
-and a launcher, not an offline package, backup/upgrade or permission model.
+- offline or scripted decision modes in the product; test doubles live only under `tests/support/`;
+- the retired inbound gateway, OSS proxy hop, MIE approval mock and run console;
+- packaging, upgrade, backup or permission models.
+
+## 2. Architecture and key path
 
 ```mermaid
 flowchart LR
     engineer(["Engineer"])
 
-    subgraph ui["OSS Agent — :8080"]
+    subgraph ui["Web UI — web.serve :8080"]
         presentation["Presentation"]
-        agent["OSS Agent core<br/>workflow + negotiation decider"]
-        tester["/tester acceptance console"]
-        presentation --> agent
-        tester --> agent
+        tester["/tester"]
+        status["/status (read-only)"]
+        runtime["OSS Agent runtime<br/>RunManager · client flow<br/>decision model · EMS transport"]
+        store[("client-state.sqlite3<br/>wire.jsonl")]
+        presentation --> runtime
+        tester --> runtime
+        status -.->|reads| store
+        runtime --> store
     end
 
-    ems["RAN Agent<br/>A2A-T / standard A2A"]
-    ref["Mocked RAN Agent<br/>:8000<br/>(optional)"]
+    ems["Vendor EMS<br/>A2A-T / standard A2A"]
+    ref["Reference RAN server<br/>:8000 (optional)"]
 
     engineer --> presentation
-    agent -->|"A2A-T: Task-T + Negotiation-T<br/>or A2A: message + INPUT_REQUIRED"| ems
-    agent -->|"same protocols, pre-lab only"| ref
-    ems -.->|"webhook push by taskId / contextId"| agent
+    runtime -->|"Task-T + Negotiation-T<br/>or message + INPUT_REQUIRED"| ems
+    runtime -->|"same protocols, pre-lab"| ref
+    ems -.->|"webhook by taskId / contextId"| runtime
 ```
 
+One run executes this chain:
 
-## Repository layout
+1. **Request reading** (optional, `A2AT_SAMPLE_INTENT_MODE=processed`): the ADK step reads the
+   original text into business fields for display and approval 1. It never supplies Task-T
+   values. The default `raw` mode skips it, and standard A2A never builds it.
+2. **Task-T generation**: the SDK slot extraction runs on the operator's original text. A
+   `slot.*` failure blocks before a Task-T exists; the generated Task-T is recorded as local
+   passing evidence with no second content-validation call.
+3. **Decision**: for each inbound proposal the decision model returns `accept`, `counter`,
+   `reject` or `abort` plus filled values. In `confirm` mode it only recommends; the engineer's
+   submitted decision is the one sent. In `manual` mode the operator authors it.
+4. **Protocol execution**: deterministic code stamps the performative, echoes the server's
+   round, sends the message and handles the terminal state. A2A-T has no counter performative:
+   a sample-level counter is rendered as Accept for target/feasibility and Reject for
+   information.
+5. **Tracking**: the run follows the Task to its terminal state; with long-task tracking on, it
+   keeps polling after the synchronous window, including after a UI restart.
+
+## 3. Repository layout
 
 | Path | Role |
 |---|---|
-| `ossagent/` | the OSS Agent itself; `composition.py` is its entry module |
-| `ossagent/understanding/` | request understanding: the ADK step reads the operator text into business fields (display and approval 1 only) |
-| `ossagent/decision/` | negotiation decision model: principles, prompts, pure-A2A strategy and its guards |
-| `ossagent/runtime/` | deterministic runtime: A2A/A2A-T flow, EMS transport, discovery, run/service layer and client store |
-| `ossagent/business/` | business assets: scenarios, run catalog, served areas and run specification |
-| `web/` | Web presentation layer of the OSS Agent: run control, `/tester` wiring and `/status` |
-| `testing/mock_ems/` | local reference RAN Agent: server agent, negotiation policy and task execution |
-| `testing/tester/`, `testing/corpus/` | acceptance console and its hand-maintained YAML case corpus |
+| `ossagent/composition.py` | composition root; binds business catalog and decision subsystem to the runtime |
+| `ossagent/understanding/` | ADK request reading; display and approval 1 only |
+| `ossagent/decision/` | decision model, `principles.yaml`, client policy and grounding guards, pure-A2A strategy |
+| `ossagent/runtime/` | deterministic runtime: client flows, EMS client and transports, `RunManager`, SQLite store, metrics |
+| `ossagent/business/` | demo scenarios, region catalog, served areas, `RunSpec` |
+| `web/` | Web presentation, run APIs, wire/trace APIs, `/status` |
+| `testing/tester/` | `/tester` console: batches, staged verdicts, xlsx report |
+| `testing/corpus/` | 100 hand-maintained YAML cases and their contract modules |
+| `testing/mock_ems/` | local reference RAN server: A2A-T + standard A2A, deterministic negotiation |
 | `protocol/` | shared A2A/A2A-T vocabulary only: messages, negotiation kinds, target grammar |
-| `shared/` | configuration, tracing, webhook and other cross-cutting infrastructure |
-| `run_demo.py` | launcher for the UI and the reference server |
+| `shared/` | config, tracing, webhook receiver, model factory, Prometheus metrics |
+| `run_demo.py` | launcher for the Web UI and the reference server |
 
-The product layer is `ossagent/`; everything under `testing/` and `web/` is a demo/testing
-surround. Performatives, rounds and Task lifecycles stay in deterministic runtime code; the
-decision model only authors decisions.
+`protocol/` does not depend on the runtime, and the runtime does not import business assets at
+module import time; `ossagent/composition.py` is the only place that wires them.
 
-## Documentation
+## 4. Quick start
 
-| Document | Purpose |
+Requires Python 3.12+ and the repository virtualenv at `../../.venv` (the commands below assume
+it). Copy `env.example` to `.env` and fill in:
+
+- `ADK_MODEL_*` (required; the sample is live-only) and, when different, `A2AT_LLM_*` for the
+  SDK structured calls;
+- `A2AT_SAMPLE_EMS_*` (A2A endpoint, token endpoint, user/password, served region);
+- `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` when the EMS reaches this host through NAT or a proxy.
+
+```bash
+python run_demo.py --ems --ui --protocol both      # vendor EMS
+python run_demo.py --ui                            # local reference server + UI
+python run_demo.py --stop                          # stop this instance's processes
+python run_demo.py --stop --reclaim-port            # also reclaim this instance's orphaned UI
+```
+
+Open `http://127.0.0.1:8080/`, choose the protocol, enter the request, and inspect
+`runs/<runId>/wire.jsonl` or the UI timeline. `--ems` forces the webhook transport. The delivered
+`env.example` sets `A2AT_SAMPLE_LONG_TASK_TRACKING=1`; the code default is off, so keep it set for
+a real EMS.
+
+### Configuration
+
+Precedence: **CLI argument > shell environment > per-run `.env` (`RUN_DIR/.env`) > source `.env`
+> default**. `run_demo.py` writes the per-run `.env` and starts `web.serve` with it.
+
+`RUN_DIR` (default `%TEMP%/a2at-ran-energy-saving-adk`) holds `pids.json`, process logs and the
+per-run `.env`. `RUNS_DIR` (default `runs/`) holds the SQLite stores, transcripts, metrics and
+one wire directory per run.
+
+| Key group | Effect |
 |---|---|
-| [`docs/TECHNICAL.md`](docs/TECHNICAL.md) | process topology, protocol paths, decision ownership, persistence |
-| [`docs/EMS-INTEGRATION.md`](docs/EMS-INTEGRATION.md) | customer EMS setup, `.env`, interface whitelist, common failures |
-| [`docs/TESTER-ARCHITECTURE.md`](docs/TESTER-ARCHITECTURE.md) | `/tester` batches, corpus and reports |
-| [`docs/TRACE-METRICS.md`](docs/TRACE-METRICS.md) | trace, Langfuse and metrics |
-| [`docs/adk-usage-assessment-capabilities-scenarios-and-selection.md`](docs/adk-usage-assessment-capabilities-scenarios-and-selection.md) | ADK capabilities and scenario fit |
+| `ADK_MODEL_*` / `A2AT_LLM_*` | model endpoint for ADK turns and SDK structured calls; blank `A2AT_LLM_*` derives from `ADK_MODEL_*` |
+| `A2AT_SAMPLE_EMS_*` | vendor A2A surface, token endpoint, credentials, TLS verification, region, wire log |
+| `A2AT_SAMPLE_WEBHOOK_*` | callback receiver bind address, public URL, token, idle timeout |
+| `A2AT_SAMPLE_TRANSPORT` | `sse` for local runs, `webhook` for a real EMS |
+| `A2AT_SAMPLE_LONG_TASK_TRACKING`, `A2AT_SAMPLE_TASK_POLL_INTERVAL_SECONDS` | keep tracking a remote Task; background poll interval (120 s) |
+| `A2AT_SAMPLE_AUTH_TOKEN` / `A2AT_SAMPLE_SERVER_AUTH_TOKEN` | bearer tokens of the UI and the local server |
+| `A2AT_SAMPLE_TRACE_SOURCE`, `A2AT_SAMPLE_TRACE_SPAN_LEVEL` | sample-only trace vs `both` (adds SDK spans); Langfuse export level |
 
-Every document has a `-zh` Chinese pair.
+Webhook address and port, public URL, token, UI port and the per-run trace directory are owned
+by the process that uses them. Do not export them in a shared shell: process environment
+overrides the per-run `.env`. See `docs/EMS-INTEGRATION.md` §2.
 
-## 1. Quick start (real EMS)
-
-1. Copy `env.example` to `.env` and fill in:
-   - `ADK_MODEL_*` (required) and, when different, `A2AT_LLM_*` for the SDK structured calls;
-   - `A2AT_SAMPLE_EMS_*` (A2A surface, token endpoint, user/password, served region and sites);
-   - `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` when the EMS reaches this host through NAT/proxy.
-2. Start the client against the vendor:
-
-```bash
-python run_demo.py --ems --ui --protocol both
-```
-
-A real `--ems` run always uses the webhook transport and requires
-`A2AT_SAMPLE_LONG_TASK_TRACKING=1` in the delivered `.env` template.
-
-3. Open `http://127.0.0.1:8080/`, choose the protocol (A2A-T or standard A2A), enter the
-   operator request, and review the wire capture in `runs/<runId>/wire.jsonl`; use `/tester` for
-   catalog-driven acceptance batches.
-
-### Local reference server
-
-```bash
-python run_demo.py --ui            # local RAN server + UI, direct AgentCard discovery
-python run_demo.py --stop          # stop only this instance's owned processes
-python run_demo.py --stop --reclaim-port  # also reclaim this instance's orphaned Web UI
-```
-
-## 2. What the client does
-
-1. Reads the operator request with the ADK-backed request understanding step (display and
-   approval 1 only).
-2. Lets the SDK produce the Task-T from the operator's **original text**; the sample never
-   rewrites the request or guesses slots.
-3. Runs the SDK slot extraction; a `slot.*` failure blocks before a Task-T exists, and a
-   generated Task-T is recorded as local passing evidence (no second validation call).
-4. Negotiates with the EMS: information / target / feasibility rounds. In automatic mode the OSS
-   Agent decision model produces the reply and the decision. In confirm mode it produces a
-   recommendation (action, rationale and concrete values); the engineer confirms or overrides it,
-   and only that decision is sent.
-5. Sends the accepted request, follows the Task to its terminal state (including long tasks),
-   and publishes the report.
-
-Business approval 1 (`--mode confirm`) is available in the Web UI; confirm mode also shows the
-agent's negotiation recommendation before the engineer confirms. Manual mode stays human-only.
-Execution approval belongs to the vendor EMS; the sample has no local approval/MML mock.
-
-## 3. Tester console
-
-`/tester` runs the case corpus (`testing/corpus/cases`) against the configured endpoint and exports
-an xlsx report with per-stage evidence: Task-T, validation, send, negotiation, accepted, working,
-final. The client always uses the live decision agent; the negotiation replies recorded in each
-case (`expect.protocols.<protocol>.negotiation.rounds`) are expectation references only and are
-never replayed.
-
-```bash
-# Start the UI first, then open /tester.
-python run_demo.py --ems --ui
-```
-
-The acceptance run must target the real EMS; the local reference server is for pre-lab rehearsal
-only.
-
-### Language
-
-The sample has one process-level language: `--language en-US|zh-CN` (also `A2AT_LANGUAGE`). The
-launcher default is `en-US`. It selects the SDK prompt resources, scenario data, presentation,
-`/tester` and `/status`; changing it requires a restart. The tester records the language each batch
-was created in, so opening an older batch after a language change keeps that batch's messages and
-export in their original language, with a notice in the console. Case text, wire/trace evidence
-and protocol error text are never translated.
-
-## 4. Observability
-
-- `/tester` is the acceptance console: catalog-driven batches, per-case evidence and export.
-- Every run writes `runs/<runId>/wire.jsonl` and `runs/<runId>/server-trace.jsonl`.
-- Langfuse export is optional (`LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`); without keys it is a
-  no-op. It never changes a protocol result.
-
-## 5. Configuration
-
-All keys are documented in `env.example`. Precedence:
-CLI arguments > shell environment > per-run `.env` > source `.env` > defaults.
-
-Delivery-critical keys:
-
-| Key | Meaning |
-|---|---|
-| `ADK_MODEL_*` / `A2AT_LLM_*` | model endpoint of the ADK agents and the SDK structured calls |
-| `A2AT_SAMPLE_EMS_*` | vendor A2A surface, token endpoint and served inventory |
-| `A2AT_SAMPLE_WEBHOOK_*` | UI callback receiver and its public URL |
-| `A2AT_SAMPLE_LONG_TASK_TRACKING` | keep tracking a Task after the observation window |
-| `A2AT_SAMPLE_AUTH_TOKEN` / `SERVER_AUTH_TOKEN` | bearer tokens of the UI and the local server |
-
-## 6. Tests
+## 5. Tests
 
 ```bash
 PYTHONPATH=. ../../.venv/Scripts/python.exe -m pytest tests -q
 ../../.venv/Scripts/python.exe -m ruff check ossagent testing web protocol shared tests run_demo.py
 ```
 
-Unit tests replace the model and the SDK structured calls with test-only doubles under
-`tests/support/`; integration and acceptance runs use the configured live endpoint and the real
-EMS. The suite is the only automated gate — CI does not run this sample.
+Unit tests replace ADK models and SDK structured calls with test-only doubles from
+`tests/support/`; integration and acceptance runs use the configured live endpoint. The sample
+is not part of CI, so the local suite is the only automated gate.
+
+## 6. Common changes and troubleshooting
+
+| Task | Where to change |
+|---|---|
+| Add or edit a demo scenario | `ossagent/business/scenario.py` plus its `RunSpec` expectations |
+| Change negotiation rules | `ossagent/decision/principles.yaml` (bump its version) and `decision/prompts/` |
+| Add an acceptance case | `testing/corpus/cases/`; follow the filename contract in `testing/corpus/README.md` |
+| Change vendor framing or transport | `ossagent/runtime/flow/`, `ossagent/runtime/ems_client.py`, `ossagent/runtime/transport/` |
+| Add a configuration key | `shared/config.py`, `env.example`, `run_demo.py`, and the config tests |
+
+| Symptom | First check |
+|---|---|
+| Run blocked before send | `slot.*` code in the run evidence; operator text and model endpoint |
+| Task never finishes | long-task switch, `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL`, inbound records in `wire.jsonl` |
+| Push not attributed | `taskId` / `contextId` binding; unknown identities are not delivered to "the only run" |
+| Run gone after a UI restart | `RunManager.recover_runs()` ran on startup; see `runs/client-state.sqlite3` |
+| Wrong endpoint | startup log `agent discovered`; compare with the configured A2A base |
+
+## 7. Documentation
+
+| Document | Purpose |
+|---|---|
+| [`docs/TECHNICAL.md`](docs/TECHNICAL.md) | process topology, run pipeline, decision ownership, persistence, failure handling |
+| [`docs/EMS-INTEGRATION.md`](docs/EMS-INTEGRATION.md) | customer EMS setup, `.env`, interface whitelist, field failures |
+| [`docs/TESTER-ARCHITECTURE.md`](docs/TESTER-ARCHITECTURE.md) | `/tester` batches, corpus, report sheets |
+| [`docs/TRACE-METRICS.md`](docs/TRACE-METRICS.md) | wire evidence, spans, metrics and Langfuse |
+| [`docs/adk-usage-assessment-capabilities-scenarios-and-selection.md`](docs/adk-usage-assessment-capabilities-scenarios-and-selection.md) | ADK capability assessment and orchestration trade-offs |
+
+Every document has a `-zh` Chinese pair.
