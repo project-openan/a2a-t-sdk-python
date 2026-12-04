@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
-from a2a_t.config.source import DotEnvConfigSource
+from a2a_t.config.source import load_config_values
 from a2a_t.core.errors.input_limit import InputLimitConfig
 
 logger = logging.getLogger(__name__)
@@ -146,7 +146,7 @@ class LlmRuntimeConfig:
 
     @classmethod
     def from_mapping(cls, values: Mapping[str, str] | None) -> "LlmRuntimeConfig":
-        """Build one LLM runtime config from raw ``.env`` values.
+        """Build one LLM runtime config from raw configuration values.
 
         A blank value keeps the default. A non-numeric value logs a warning and falls back to the
         default; an out-of-range value is clamped to the bound with a warning (Java
@@ -193,11 +193,15 @@ class A2ATConfig:
     llm: LlmRuntimeConfig = field(default_factory=LlmRuntimeConfig)
 
     @classmethod
-    def load(cls, env_path: Path) -> A2ATConfig:
-        """Load the complete runtime configuration from a .env file."""
-        values = DotEnvConfigSource.load(env_path)
+    def load(cls, env_path: Path | None = None, *, default_path: Path | None = None) -> A2ATConfig:
+        """Load runtime configuration from .env values and OS environment fallback.
+
+        File values take precedence over same-named environment variables. The default file may be
+        absent, but an explicitly supplied missing path raises ``ConfigFileNotFoundError``.
+        """
+        resolved = load_config_values(env_path, default_path=default_path)
         return cls(
-            prompt=PromptRuntimeConfig.from_mapping(values, base_dir=env_path.parent),
-            input_limits=InputLimitConfig.from_map(values),
-            llm=LlmRuntimeConfig.from_mapping(values),
+            prompt=PromptRuntimeConfig.from_mapping(resolved.values, base_dir=resolved.base_dir),
+            input_limits=InputLimitConfig.from_map(resolved.values),
+            llm=LlmRuntimeConfig.from_mapping(resolved.values),
         )

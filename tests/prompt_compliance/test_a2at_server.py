@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import inspect
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -30,6 +31,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
+from a2a_t.config.errors import ConfigFileNotFoundError
 from a2a_t.core.errors.catalog import ErrorCatalog
 from a2a_t.llm.models import LLMClientConfig
 from a2a_t.server.prompt_compliance.models import PromptComplianceFailure, PromptComplianceResult
@@ -130,7 +132,7 @@ class A2ATServerTest(unittest.TestCase):
                 ),
             )
 
-        load_llm_config.assert_called_once_with(TEST_ENV_PATH)
+        load_llm_config.assert_called_once_with(None, default_path=TEST_ENV_PATH)
         create_llm_client.assert_called_once_with(llm_config.provider, llm_config, logger=logger)
         # The builder receives the observability-wrapped client (spec 2.2 A2ATLLMClientDecorator)
         # whose inner is the factory product.
@@ -189,6 +191,48 @@ class A2ATServerPromptResourceTimingTest(ManagedTempDirTestCase):
             encoding="utf-8",
         )
         return env_path
+
+    def test_constructor_uses_environment_when_default_file_is_missing(self) -> None:
+        from a2a_t.server.a2at_server import A2ATServer
+
+        compliance_builder = FakePromptComplianceBuilder(
+            FakePromptComplianceOrchestrator(PromptComplianceResult(success=True))
+        )
+        llm_client = object()
+        missing_path = self.root / "missing-default.env"
+        environment = {
+            "A2AT_LANGUAGE": "zh-CN",
+            "A2AT_INPUT_TEXT_MAX_CHARS": "222",
+            "A2AT_LLM_PROVIDER": "openai",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-env",
+        }
+
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch("a2a_t.server.a2at_server._default_env_path", return_value=missing_path),
+            patch("a2a_t.server.a2at_server.LLMClientFactory.create", return_value=llm_client) as create_llm_client,
+            patch("a2a_t.server.a2at_server.PromptComplianceOrchestratorBuilder", return_value=compliance_builder),
+        ):
+            server = A2ATServer()
+
+        self.assertEqual(server._config.prompt.language, "zh-CN")
+        self.assertEqual(server._config.input_limits.max_text_chars, 222)
+        llm_config = create_llm_client.call_args.args[1]
+        self.assertEqual(llm_config.model, "env-model")
+        self.assertEqual(llm_config.api_key, "sk-env")
+
+    def test_constructor_still_rejects_an_explicit_missing_file(self) -> None:
+        from a2a_t.server.a2at_server import A2ATServer
+
+        environment = {
+            "A2AT_LLM_PROVIDER": "openai",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-env",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            with self.assertRaises(ConfigFileNotFoundError):
+                A2ATServer(env_path=self.root / "missing-explicit.env")
 
     def test_check_task_prompt_still_fails_at_call_time_when_packaged_prompts_are_missing(self) -> None:
         from a2a_t.common.prompt_resources.packaged_access import PackagedResourceReader

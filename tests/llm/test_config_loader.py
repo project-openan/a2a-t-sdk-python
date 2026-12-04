@@ -17,8 +17,10 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = PROJECT_ROOT / "src"
@@ -31,6 +33,12 @@ from tests.support import ManagedTempDirTestCase
 
 
 class LLMConfigLoaderTest(ManagedTempDirTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        environment_patch = mock.patch.dict(os.environ, {}, clear=True)
+        environment_patch.start()
+        self.addCleanup(environment_patch.stop)
+
     def _write_env(self, body: str) -> Path:
         env_path = self.make_temp_dir("llm_config_loader_env") / ".env"
         env_path.write_text(body, encoding="utf-8")
@@ -99,6 +107,104 @@ class LLMConfigLoaderTest(ManagedTempDirTestCase):
         self.assertFalse(config.detail_log_enabled)
         self.assertIsNone(config.extra_body)
         self.assertEqual(config.timeout_retries, 0)
+
+    def test_load_uses_environment_when_default_file_is_missing(self) -> None:
+        from a2a_t.llm.config_loader import LLMConfigLoader
+
+        missing_path = self.make_temp_dir("llm_config_loader_default_missing") / ".env"
+        environment = {
+            "A2AT_LLM_PROVIDER": "openai",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-env",
+            "A2AT_LLM_BASE_URL": "https://env.example.test/v1",
+            "A2AT_LLM_HISTORY_WINDOW": "7",
+            "A2AT_LLM_MAX_TOKENS": "256",
+            "A2AT_LLM_SSL_VERIFY": "false",
+        }
+
+        with mock.patch.dict(os.environ, environment, clear=True):
+            config = LLMConfigLoader.load(default_path=missing_path)
+
+        self.assertEqual(config.provider, "openai")
+        self.assertEqual(config.model, "env-model")
+        self.assertEqual(config.api_key, "sk-env")
+        self.assertEqual(config.base_url, "https://env.example.test/v1")
+        self.assertEqual(config.history_window, 7)
+        self.assertEqual(config.max_tokens, 256)
+        self.assertFalse(config.ssl_verify)
+
+    def test_load_merges_environment_and_prefers_file_values(self) -> None:
+        from a2a_t.llm.config_loader import LLMConfigLoader
+
+        env_path = self._write_env(
+            "A2AT_LLM_PROVIDER=openai\n"
+            "A2AT_LLM_MODEL=file-model\n"
+        )
+        environment = {
+            "A2AT_LLM_PROVIDER": "other-provider",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-env",
+            "A2AT_LLM_BASE_URL": "https://env.example.test/v1",
+            "A2AT_LLM_HISTORY_WINDOW": "8",
+        }
+
+        with mock.patch.dict(os.environ, environment, clear=True):
+            config = LLMConfigLoader.load(env_path)
+
+        self.assertEqual(config.provider, "openai")
+        self.assertEqual(config.model, "file-model")
+        self.assertEqual(config.api_key, "sk-env")
+        self.assertEqual(config.base_url, "https://env.example.test/v1")
+        self.assertEqual(config.history_window, 8)
+
+    def test_load_empty_file_value_does_not_fall_back_to_environment(self) -> None:
+        from a2a_t.llm.config_loader import LLMConfigLoader
+
+        env_path = self._write_env(
+            "A2AT_LLM_PROVIDER=openai\n"
+            "A2AT_LLM_MODEL=file-model\n"
+            "A2AT_LLM_API_KEY=\n"
+        )
+        environment = {
+            "A2AT_LLM_PROVIDER": "other-provider",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-must-not-leak",
+        }
+
+        with mock.patch.dict(os.environ, environment, clear=True):
+            with self.assertRaises(LLMConfigError) as raised:
+                LLMConfigLoader.load(env_path)
+
+        self.assertIn(".env file or OS environment", str(raised.exception))
+        self.assertNotIn("sk-must-not-leak", str(raised.exception))
+
+    def test_load_preserves_environment_interpolation(self) -> None:
+        from a2a_t.llm.config_loader import LLMConfigLoader
+
+        env_path = self._write_env(
+            "A2AT_LLM_PROVIDER=openai\n"
+            "A2AT_LLM_MODEL=file-model\n"
+            "A2AT_LLM_API_KEY=${A2AT_TEST_LLM_INTERPOLATED_KEY}\n"
+        )
+        with mock.patch.dict(os.environ, {"A2AT_TEST_LLM_INTERPOLATED_KEY": "sk-interpolated"}, clear=True):
+            config = LLMConfigLoader.load(env_path)
+
+        self.assertEqual(config.api_key, "sk-interpolated")
+
+    def test_load_rejects_invalid_environment_values(self) -> None:
+        from a2a_t.llm.config_loader import LLMConfigLoader
+
+        missing_path = self.make_temp_dir("llm_config_loader_invalid_env") / ".env"
+        environment = {
+            "A2AT_LLM_PROVIDER": "openai",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-env",
+            "A2AT_LLM_HISTORY_WINDOW": "not-an-integer",
+        }
+
+        with mock.patch.dict(os.environ, environment, clear=True):
+            with self.assertRaisesRegex(LLMConfigError, "A2AT_LLM_HISTORY_WINDOW"):
+                LLMConfigLoader.load(default_path=missing_path)
 
     def test_load_max_tokens_none_disables_the_cap(self) -> None:
         from a2a_t.llm.config_loader import LLMConfigLoader

@@ -79,7 +79,7 @@ The repository is organized with `uv`; the core code lives under `src/a2a_t`:
 | `server` | Server wrapper providing A2A-T message validation and negotiation entry points (`A2ATServer`) |
 | `core` | Template addressing, metadata models, the validation pipeline, and the structured bilingual error model |
 | `common/prompt_resources` | Bundled prompt resource packaging and loading (`packaged` / `local_file`) |
-| `config` | `.env`-based configuration loading and configuration models |
+| `config` | Configuration loading from `.env` files and OS environment variables, and configuration models |
 | `llm` | LLM adaptation layer with a default OpenAI-compatible client; supports custom LLM integration |
 | `prompt` | Prompt resource analysis, slot extraction, template rendering, and validation |
 | `negotiation` | Negotiation content models, the generation pipeline, and the validation pipeline |
@@ -143,7 +143,33 @@ A2AT_LLM_BASE_URL=<OpenAI-compatible endpoint>
 A2AT_LLM_API_KEY=<your API key>
 ```
 
-See the repository root `env.example` for the full configuration reference.
+For direct SDK use, `A2AT_LLM_PROVIDER`, `A2AT_LLM_MODEL`, and `A2AT_LLM_API_KEY` are required. You can also omit `.env` entirely and provide the same names as OS environment variables. For example, on Linux:
+
+```bash
+export A2AT_LLM_PROVIDER=openai
+export A2AT_LLM_MODEL=deepseek-chat
+export A2AT_LLM_BASE_URL=https://api.deepseek.com
+export A2AT_LLM_API_KEY='your-api-key'
+```
+
+```python
+from a2a_t.client.a2at_client import A2ATClient
+
+client = A2ATClient()  # no env_path and no .env file required
+```
+
+Configuration precedence is **keys defined in `.env` > same-named OS environment variables > SDK defaults**. A file entry such as `A2AT_LLM_API_KEY=` is an explicit empty value and does not fall back to the environment; remove the key or use `A2AT_LLM_API_KEY=${LLM_API_KEY}` interpolation instead. An explicitly supplied `env_path` must exist, while a missing default `package_data/.env` is allowed.
+
+For Cloud Run, inject ordinary settings as environment variables and expose the API key from Secret Manager; the application still constructs `A2ATClient()` without `env_path`:
+
+```bash
+gcloud run deploy SERVICE \
+  --image=IMAGE_URL \
+  --update-env-vars=A2AT_LLM_PROVIDER=openai,A2AT_LLM_MODEL=MODEL,A2AT_LLM_BASE_URL=https://llm.example.com/v1 \
+  --update-secrets=A2AT_LLM_API_KEY=LLM_API_KEY_SECRET:1
+```
+
+The runtime service account needs Secret Manager access. The SDK reads the resulting process environment directly and requires no Google Cloud-specific dependency. See the [Developer Guide](docs/en/developer_guide.md) for deployment notes and the repository root `env.example` for the full configuration reference.
 
 ### Development and Testing
 
