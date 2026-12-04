@@ -45,7 +45,7 @@ A2A-T SDK 对外仅提供两个入口：客户端入口 `A2ATClient`（提示词
    | 字段 | 类型 | 说明                                                                                                                       |
    | ---- | ---- |--------------------------------------------------------------------------------------------------------------------------|
    | slot_name | str | 出错槽位名                                                                                                                    |
-   | code | str | 槽位级错误码，取值来自 1.4 错误码列表，如 `slot.not_provided`、`content.param_missing`、`content.entry_field_missing`、`content.format_error` |
+   | code | str | 槽位级错误码，取值来自 1.5 错误码列表，如 `slot.not_provided`、`content.param_missing`、`content.entry_field_missing`、`content.format_error` |
    | message | str | 人类可读的错误说明，由 SDK 按错误码的消息模板渲染，语言跟随 `A2AT_LANGUAGE`                                                                         |
    | facts | dict[str, str] \| None | 渲染消息所依据的结构化事实值（如 `section_label`、`index`、`field_label`），可为 None                                                          |
 
@@ -1911,7 +1911,279 @@ result.failure =
 PromptComplianceFailure(code='slot.not_provided', message='输入中未提供「任务对象」。', stage='slot_validation')
 ```
 
-## 1.4 错误码列表
+## 1.4 可观测 API
+
+可观测 API（包 `a2a_t.observability`，共 17 个公开导出）将 A2A 交互记录为 OpenTelemetry 调用链、指标与日志，span 命名与 a2a-java 对齐。其运行依赖的 OpenTelemetry 组件为可选依赖，通过 `pip install a2a-t-sdk[observability]` 安装；组件缺失或总开关关闭时，本节所有 API 自动降级为 no-op，观测失败也不会中断业务流程。接入步骤与数据去向配置见开发指南的可观测性集成指引一节，本节为逐 API 参考。
+
+### 1.4.1 配置 —— A2ATObservabilityConfig
+
+**API定义**
+
+```python
+@dataclass
+class A2ATObservabilityConfig: ...
+```
+
+字段取值遵循 **显式传参 > 环境变量 > 默认值** 的解析次序：未设置的字段在构造时解析环境变量回退值，属性访问总能得到具体取值。实例经各接入入口的 `config` 参数传入（`register_client_factory` / `A2ATRequestHandlerDecorator` / `wrap_client` / `a2at_client_call`）。
+
+| 字段 | 类型 | 默认值（环境变量） | 说明 |
+| ---- | ---- | ---- | ---- |
+| enabled | bool \| None | `true`（`A2AT_OBSERVABILITY_ENABLED`） | 总开关；置 `false` 后模块完全透明 |
+| trace_enabled | bool \| None | `true`（`A2AT_TRACE_ENABLED`） | 调用链开关；关闭后指标与日志仍工作 |
+| metric_enabled | bool \| None | `true`（`A2AT_METRIC_ENABLED`） | 指标开关 |
+| log_enabled | bool \| None | `true`（`A2AT_LOG_ENABLED`） | 日志开关 |
+| endpoint | str \| None | `None`（`OTEL_EXPORTER_OTLP_ENDPOINT`） | OTLP 收集端点；`None` 时回落 Console 导出器（联调模式） |
+| protocol | str \| None | `"grpc"`（`A2AT_EXPORTER_PROTOCOL` > `OTEL_EXPORTER_OTLP_PROTOCOL`） | OTLP 上报协议；`"http"` 为 `"http/protobuf"` 的别名；非法值回落 `"grpc"` 并告警 |
+| service_name | str \| None | `None` → 使用处取 `"a2a-t-agent"`（`OTEL_SERVICE_NAME`） | 写入 OTel resource 的服务名 |
+| task_type_regex | str \| None | `None` → 使用处取内置正则 | 从报文正文提取 `task.type` 属性的正则；传空字符串可关闭 |
+| notification_topic_regex | str \| None | `None` → 使用处取内置正则 | 提取 `notification.topic` 属性的正则；传空字符串可关闭 |
+| authorization_policy_operation_type_regex | str \| None | `None` → 使用处取内置正则 | 提取 `authorization.policy.operation.type` 属性的正则；传空字符串可关闭 |
+| extract_request | bool \| None | `false`（`A2AT_EXTRACT_REQUEST`） | 是否把请求报文写入 span 属性（JSON 格式，截断规则同报文日志） |
+| extract_response | bool \| None | `false`（`A2AT_EXTRACT_RESPONSE`） | 是否把响应报文写入 span 属性 |
+| payload_log_enabled | bool \| None | `false`（`A2AT_LOGS_PAYLOAD_ENABLED`） | 是否在结构化日志中输出报文内容 |
+| payload_log_max_length | int \| None | `4096`（`A2AT_LOGS_PAYLOAD_MAX_LENGTH`） | 单条报文内容最大长度（字符），超出部分截断并追加 `[truncated]` 标记 |
+| otlp_headers | Mapping[str, str] \| None | `None`（`OTEL_EXPORTER_OTLP_HEADERS`） | OTLP 上报认证头（如 Bearer 令牌），用于带鉴权的收集器；不参与 `repr`，避免密钥泄漏进日志与异常栈 |
+| parent_context_provider | Callable[[Any], Any] \| None | `None` | 服务端按请求逐次调用的父级解析回调，返回 `Context \| SpanContext \| str \| None`（直接返回 traceparent 字符串亦可）；必须快速、非阻塞；抛异常仅告警，按下一级解析 |
+| payload_redactor | Callable[[str], str] \| None | `None` | 报文脱敏回调；先脱敏、后截断 |
+| event_span_enabled | bool \| None | `true`（`A2AT_EVENT_SPAN_ENABLED`） | 仅控制逐事件 span（`*-event`）；入口 / 协商 / 推送 span 与事件日志不受影响 |
+| span_filter | Callable[[str, Mapping[str, Any]], bool] \| None | `None` | SDK 创建 span 前的过滤器：返回 `False` 跳过该 span；过滤器抛异常仅告警并默认创建；三方 span 不会进入该过滤器 |
+| scope_allowlist | tuple[str, ...] \| None | `None` | 埋点作用域允许清单：清单之外作用域产生的 span 一律丢弃；仅对 SDK 自动安装的 TracerProvider 生效 |
+| sampler | Any \| None | `None` | 透传 OTel `Sampler`，仅对 SDK 自动安装的 TracerProvider 生效；用户自装的 Provider 不会被触碰 |
+| attribute_provider | Callable[[str, Mapping[str, Any]], Mapping[str, Any]] \| None | `None` | 服务端入口 span 的附加属性：以 span 名与属性快照为入参调用，返回映射的键值写入 span；原始 span 对象不会交给业务方；抛异常仅丢失本次附加属性 |
+
+### 1.4.2 初始化与生命周期
+
+**API定义**
+
+```python
+def setup(endpoint: str | None = None, service_name: str | None = None,
+          protocol: str | None = None) -> None
+def is_otel_configured() -> bool
+
+@dataclass
+class OtelStatus:
+    configured: bool
+    reason: str
+    provider_owner: str  # "sdk" | "user" | "none"
+
+def otel_status() -> OtelStatus
+```
+
+| API | 说明 |
+| ---- | ---- |
+| `setup(endpoint, service_name, protocol)` | 显式 OTel 自动配置入口：安装调用链 / 指标 / 日志三类 Provider、OTLP（或 Console）导出器与 resource。传入参数优先于环境变量；`protocol` 取值 `grpc` / `http/protobuf`（别名 `http`），非法值回落 `grpc` 并告警。已配置或进程内已有用户自装 Provider 时跳过（绝不覆盖） |
+| `is_otel_configured()` | 本进程内 SDK 自动配置完成后返回 `True` |
+| `flush(timeout_seconds=5)` | 内部辅助函数——不再导出；进程退出时 OTel 自身的 atexit 冲刷自动上报缓冲记录 |
+| `shutdown()` | 内部辅助函数——不再导出；进程退出时 OTel 自身的 atexit 关闭自动结束 SDK 安装的 Provider |
+| `otel_status()` | 返回自动配置诊断，回答"数据为什么没上去"：`provider_owner` 为 `"none"`（未安装 OpenTelemetry，或尚未配置）、`"user"`（检测到用户自装 Provider，自动配置跳过）或 `"sdk"`（由本 SDK 自动配置） |
+
+**请求样例**
+
+```python
+from a2a_t.observability import otel_status, setup
+
+setup(endpoint="http://collector:4318", service_name="my-agent", protocol="http/protobuf")
+print(otel_status())  # OtelStatus(configured=True, reason='sdk auto-configured', provider_owner='sdk')
+```
+
+### 1.4.3 接入
+
+**API定义**
+
+```python
+def register_client_factory(factory: Any, *, config: A2ATObservabilityConfig | None = None) -> None
+
+class A2ATRequestHandlerDecorator:
+    def __init__(self, inner: Any, *, config: A2ATObservabilityConfig | None = None) -> None: ...
+
+def wrap_client(client: Any, *, config: A2ATObservabilityConfig | None = None) -> Any
+def instrument_httpx(client: Any, *, header_name: str = "traceparent") -> Any
+```
+
+| API | 说明 |
+| ---- | ---- |
+| `register_client_factory(factory, config=None)` | 包装工厂实例的 `create`（实例属性，不改类），之后该工厂创建的所有客户端自动携带观测传输装饰器——客户端 span、指标、日志与 traceparent 注入全自动。幂等：传输已包装的客户端原样返回 |
+| `A2ATRequestHandlerDecorator(inner, config=None)` | `RequestHandler`（`DefaultRequestHandler` / `LegacyRequestHandler`）的结构化包装：创建服务端入口 span（`SendMessage` / `SendStreamingMessage` / `GetTask` 等）、逐事件 span、推送通知 span 与服务端耗时指标。父级解析次序：请求头 `traceparent` → `state["a2at.parent_traceparent"]` 载体 → `parent_context_provider` → 环境上下文 |
+| `wrap_client(client, config=None)` | 为已构造完成的客户端一行补装观测：原地替换其 `_transport` 为观测装饰器并返回客户端本身（可链在构造表达式后）；无 `_transport` 的客户端与已包装的传输原样返回 |
+| `instrument_httpx(client, header_name="traceparent")` | 为 httpx `AsyncClient` 形态的对象追加请求事件钩子，把当前 span 的 W3C `traceparent` 注入其每个出站请求（A2A 与非 A2A 一视同仁）；已有报文头不覆盖、既有事件钩子保留；幂等；返回客户端 |
+
+**请求样例**
+
+```python
+import httpx
+from a2a_t.observability import instrument_httpx, register_client_factory, wrap_client
+
+register_client_factory(factory)                      # 之后创建的客户端自动被观测
+a2a_client = wrap_client(factory.create(agent_card))  # 为已创建的客户端补装观测
+http = instrument_httpx(httpx.AsyncClient())          # 其全部出站请求均携带 traceparent
+```
+
+### 1.4.4 传输无关的客户端调用 —— a2at_client_call
+
+**API定义**
+
+```python
+@dataclass
+class A2ATClientCall:
+    span: Any | None                    # 本次调用的 span；观测关闭时为 None
+    headers: MutableMapping[str, str]   # 请求头 dict，已携带 "traceparent"
+
+def a2at_client_call(
+    operation: str,
+    *,
+    headers: MutableMapping[str, str] | None = None,
+    task_id: str | None = None,
+    context_id: str | None = None,
+    message_id: str | None = None,
+    role: str | None = None,
+    message_metadata: Mapping[str, Any] | None = None,
+    extensions: tuple[str, ...] = (),
+    parts_count: int | None = None,
+    protocol: str | None = None,
+    attributes: Mapping[str, Any] | None = None,
+    config: A2ATObservabilityConfig | None = None,
+) -> AbstractContextManager[A2ATClientCall]
+```
+
+**功能说明**：面向未走官方 a2a-sdk 客户端的协议调用（手写 httpx 传输、厂商 SDK、消息队列等）的上下文管理器：产生与官方客户端同口径的客户端入口 span，并把 `traceparent` 注入随请求发出的 headers，产出 `A2ATClientCall(span, headers)`。
+
+**输入说明**
+
+| 参数 | 类型 | 必填 | 说明 |
+| ---- | ---- | ---- | ---- |
+| operation | str | 是 | span / 操作名（如 `SendMessage`） |
+| headers | MutableMapping[str, str] | 否 | 请求头 dict，原地注入；每次调用传入新建 dict——复用同一 dict 会残留上一次的 `traceparent`，下一次调用会静默变为其子节点 |
+| task_id / context_id / message_id | str | 否 | 写入 span 的各类标识 |
+| role | str | 否 | 写入 span 的消息角色 |
+| message_metadata | Mapping[str, Any] | 否 | 消息 metadata 映射；从中提取 `extension.name`、`negotiation.*` 与正则业务属性（`task.type` 等） |
+| extensions | tuple[str, ...] | 否 | A2A-T 扩展 URI |
+| parts_count | int | 否 | 消息分片数量 |
+| protocol | str | 否 | 传输协议名 |
+| attributes | Mapping[str, Any] | 否 | 额外合并到 span 上的属性 |
+| config | A2ATObservabilityConfig | 否 | 本次调用的配置覆盖 |
+
+**输出说明**
+
+上下文管理器产出 `A2ATClientCall(span, headers)`：`span` 为本次调用的 span（观测关闭时为 `None`），`headers` 为已注入 `traceparent` 的请求头映射。
+
+| 方面 | 行为 |
+| ---- | ---- |
+| 父级解析次序 | headers 中已有 `traceparent`（本次调用加入该链路）→ 当前环境上下文 → 新建根 |
+| 激活 | `with` 块内该 span 为当前 span（防泄漏激活）；跨异步任务边界的传播不作保证 |
+| 退出语义 | 按结果设置状态——成功置 `OK`；代码块抛异常时记录异常并置 `ERROR`；`CancelledError` → `ERROR("cancelled")`；`GeneratorExit` 保持状态未设置——随后结束 span 并记录双份耗时指标 `gen_ai.client.operation.duration` / `a2at.task.request.duration`（`a2at.span.side=client`）；仅关闭调用链时指标照常记录 |
+| 降级 | 未安装 OpenTelemetry、总开关关闭或调用链关闭 → no-op：`call.span` 为 `None` 且 `headers` 原样返回 |
+
+**请求样例**
+
+```python
+import httpx
+from a2a_t.observability import a2at_client_call
+
+with a2at_client_call(
+    "SendMessage",
+    headers={"Authorization": "Bearer ..."},   # 每次调用使用新建 dict
+    task_id="task-42",
+    context_id="ctx-7",
+    protocol="http/json",
+) as call:
+    resp = httpx.post(url, json=payload, headers=call.headers)
+```
+
+### 1.4.5 手动 Span —— A2ATSpan / current_span
+
+**A2ATSpan**
+
+**API定义**
+
+```python
+class A2ATSpan:
+    def __init__(
+        self,
+        name: str,
+        *,
+        kind: str = "INTERNAL",  # INTERNAL / CLIENT / SERVER / PRODUCER / CONSUMER
+        attributes: Mapping[str, str | int | bool] | None = None,
+        context: Any | None = None,
+        parent_traceparent: str | None = None,
+        link_traceparents: tuple[str, ...] = (),
+    ) -> None
+    def set_attribute(self, key: str, value: str | int | bool) -> None
+    def add_link(self, other: A2ATSpan) -> None
+    def add_link_traceparent(self, traceparent: str) -> None
+    @property
+    def traceparent(self) -> str | None
+```
+
+**功能说明**：用户手动创建 span 的上下文管理器；OpenTelemetry 不可用时吸收所有调用（`traceparent` 返回 `None`）。实例单次使用——一个实例只进一个 `with` 块（重复进入抛 `RuntimeError`）。
+
+| 参数 | 类型 | 必填 | 说明 |
+| ---- | ---- | ---- | ---- |
+| name | str | 是 | span 名称 |
+| kind | str | 否 | span 类型，取值 `INTERNAL` / `CLIENT` / `SERVER` / `PRODUCER` / `CONSUMER`（默认 `INTERNAL`）；非法取值抛 `ValueError` |
+| attributes | Mapping[str, str \| int \| bool] | 否 | 创建时写入 span 的属性 |
+| context | Any | 否 | 作为显式父级的 OTel `Context`；与 `parent_traceparent` 互斥（同时传入抛 `ValueError`） |
+| parent_traceparent | str | 否 | 作为父级的 W3C traceparent 字符串（接续约定见下） |
+| link_traceparents | tuple[str, ...] | 否 | 与 span 建立 LINK 关联的 W3C traceparent 字符串（非法项静默忽略） |
+
+成员：`set_attribute(key, value)` 追加属性；`add_link(other)` 关联另一个 `A2ATSpan`；`add_link_traceparent(traceparent)` 按 traceparent 字符串建立关联（非法输入静默忽略、不抛异常）；`traceparent` 属性返回本 span 的 W3C traceparent 字符串（进入 `with` 前或无效时为 `None`）。
+
+接续约定（同步 / 异步）：同步接续传 `parent_traceparent`（新 span 是原环节的子节点）；异步 / 延迟 / 跨进程接续传 `link_traceparents`（新 span 是同一链路的独立分支，与原环节 LINK 关联——保持关联而不会让迟到的环节成为后续无关工作的父级）。
+
+**current_span / A2ATCurrentSpan**
+
+**API定义**
+
+```python
+def current_span() -> A2ATCurrentSpan | None
+```
+
+返回当前活动 span 的读 / 追加视图（可在 `AgentExecutor.execute` 等业务代码中使用），无有效记录中的 span 时返回 `None`——调用方判空即可。`A2ATCurrentSpan` 成员：`set_attribute(key, value)`；属性 `traceparent`、`trace_id`、`span_id`（十六进制字符串，无效时为 `None`）与 `is_valid`。它是视图而非 span 工厂——不能结束 span。
+
+**请求样例**
+
+```python
+from a2a_t.observability import A2ATSpan, current_span
+
+span = current_span()
+if span is not None:                        # 给当前环节补充业务属性
+    span.set_attribute("biz.order_id", order_id)
+
+with A2ATSpan("query-ne-config") as s:      # 手动记录一段业务处理
+    s.set_attribute("ne.name", ne_name)
+    query_ne_config(ne_name)
+```
+
+### 1.4.6 traceparent 互操作
+
+**API定义**
+
+```python
+def inject_traceparent(headers: MutableMapping[str, str], *, context: Any | None = None) -> None
+def extract_trace_context(headers: Mapping[str, str]) -> Context | None
+
+TRACEPARENT_HEADER = "traceparent"
+```
+
+W3C traceparent 报文头传播；函数绝不抛异常，`extract_trace_context` 在缺失或非法输入时返回 `None`。
+
+| API | 说明 |
+| ---- | ---- |
+| `inject_traceparent(headers, context=None)` | 把当前（或指定）上下文的 traceparent 注入 headers 映射；观测关闭时为 no-op |
+| `extract_trace_context(headers)` | 从 headers 提取 OTel `Context`（header 查找不区分大小写）；缺失或非法时为 `None` |
+| `TRACEPARENT_HEADER` | traceparent 报文头名称常量（`"traceparent"`） |
+| `span_context_from_traceparent(traceparent)` | 内部辅助函数——不再导出；改用 `A2ATSpan(parent_traceparent=...)` |
+| `traceparent_from_span_context(span_context)` | 内部辅助函数——不再导出；改用 `A2ATSpan.traceparent` / `A2ATCurrentSpan.traceparent` 属性 |
+| `context_from_traceparent(traceparent)` | 内部辅助函数——不再导出；改用 `A2ATSpan(parent_traceparent=...)` |
+
+### 1.4.7 门面追踪
+
+`trace_facade` 为内部辅助函数——不再导出；手动记录方法耗时请改用 `A2ATSpan` 包装相应方法。
+
+### 1.4.8 Span 属性常量
+
+属性键名为内部常量，详见《开发指南》§1.7。
+
+## 1.5 错误码列表
 
 **错误码分类**：BUSINESS = 调用方可行动的预期业务失败，由 `A2ATBusinessError` 子类携带；INFRA = 基础设施失败，由普通 `A2ATError` 携带。
 
