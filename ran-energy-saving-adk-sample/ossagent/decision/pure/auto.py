@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 from shared.models import DecisionBasis, NegotiationDecision
+from shared.run_constants import PURE_CLIENT_MAX_ROUNDS
 
 from ossagent.decision.grounding import server_target_rates
 from ossagent.decision.manual_answer import missing_item_labels
@@ -85,6 +86,7 @@ class AutoPureAnswer:
         request_text: str = "",
         max_server_asks: int = MAX_SERVER_ASKS,
         apply_client_policy: bool = True,
+        max_rounds: int = PURE_CLIENT_MAX_ROUNDS,
     ) -> None:
         """Create one automatic answer.
 
@@ -96,14 +98,21 @@ class AutoPureAnswer:
             apply_client_policy: Apply the deterministic concession plan and the client floor.
                 A tester agent run passes ``False`` so the agent alone decides, as the A2A-T
                 flow does; grounding and rendering still apply.
+            max_rounds: Round budget of the flow, used when the vendor does not number its
+                rounds. The decision prompt must state the real budget: the client keeps
+                conceding one step per round until it is spent.
         """
         self._provider = provider
         self._policy = policy
         self._request_text = request_text
         self._max_server_asks = max(1, max_server_asks)
         self._apply_client_policy = apply_client_policy
+        self._max_rounds = max(1, max_rounds)
         self._basis_text = ""
         self._server_asks = 0
+        #: Questions this answer has seen. The real EMS does not number its rounds, so this is
+        #: the only source of the round number and it must match the flow's budget.
+        self._rounds = 0
         #: ``(question, answer)`` pairs of this negotiation, as actually sent to the vendor.
         self._history: list[tuple[str, str]] = []
         self._proposal_sink: Callable[..., None] | None = None
@@ -150,7 +159,12 @@ class AutoPureAnswer:
     async def __call__(self, event: Mapping[str, object]) -> str:
         """Return the free-text answer of one pure-A2A question."""
         self.last_skip_reason = ""
-        propose, session = pure_proposal_view(event)
+        self._rounds += 1
+        propose, session = pure_proposal_view(
+            event,
+            default_max_rounds=self._max_rounds,
+            fallback_round=self._rounds,
+        )
         if self._proposal_sink is not None:
             self._proposal_sink(propose, session)
         request_text = self._request_text or _provider_text(self._provider)
@@ -272,6 +286,7 @@ def build_auto_pure_answer(
     request_text: str = "",
     max_server_asks: int = MAX_SERVER_ASKS,
     apply_client_policy: bool = True,
+    max_rounds: int = PURE_CLIENT_MAX_ROUNDS,
 ) -> AutoPureAnswer:
     """Build the automatic pure-A2A answer callback."""
     return AutoPureAnswer(
@@ -280,6 +295,7 @@ def build_auto_pure_answer(
         request_text=request_text,
         max_server_asks=max_server_asks,
         apply_client_policy=apply_client_policy,
+        max_rounds=max_rounds,
     )
 
 

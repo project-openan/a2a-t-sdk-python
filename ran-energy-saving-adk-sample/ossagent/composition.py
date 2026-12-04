@@ -81,6 +81,7 @@ async def build_ossagent_runtime(
                     static_blocks_in_instruction=(
                         config.decision_instruction_mode == DECISION_INSTRUCTION_MODE_DYNAMIC
                     ),
+                    protocol=protocol,
                 )
             pure_answer = PureConfirmationAnswer(
                 mode=mode,
@@ -107,6 +108,7 @@ async def build_ossagent_runtime(
                 static_blocks_in_instruction=(
                     config.decision_instruction_mode == DECISION_INSTRUCTION_MODE_DYNAMIC
                 ),
+                protocol=protocol,
             )
             # A value the client cannot ground is asked of the EMS (which owns the inventory) and
             # refused after three unanswered questions; the pure answer object owns that budget.
