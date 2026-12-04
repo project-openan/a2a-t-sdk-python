@@ -34,7 +34,9 @@ from shared.trace import trace_scope
 from shared.trace_propagation import (
     propagated_trace,
     reset_vendor_span_starter,
+    reset_vendor_traceparent,
     set_vendor_span_starter,
+    set_vendor_traceparent,
 )
 
 TOKEN_URL = "https://ems.example:27417/rest/plat/smapp/v1/sessions"
@@ -1738,6 +1740,60 @@ async def test_the_traceparent_names_the_span_created_for_the_request() -> None:
     send_span = spans[-1]
     assert seen[-1] == f"00-{run_id}-{send_span.span_id:016x}-01"
     assert all(span.ended for span in spans)
+
+
+async def test_a_bound_client_call_traceparent_names_the_message_send() -> None:
+    """The SDK CLIENT span is what the peer should join, so the message send carries its id."""
+    seen: list[str] = []
+    run_id = "0123456789abcdef0123456789abcdef"
+    client_traceparent = f"00-{run_id}-{'c' * 16}-01"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            return httpx.Response(200, json={"accessSession": "token-1", "expires": 1800})
+        seen.append(request.headers["traceparent"])
+        return httpx.Response(200, json={"task": {"id": "task-1"}})
+
+    client = _client(httpx.MockTransport(handle))
+    token = set_vendor_traceparent(client_traceparent)
+    try:
+        with propagated_trace(run_id=run_id, downstream_trace_id=run_id):
+            await client.send_message({"message": {"messageId": "m1"}})
+    finally:
+        reset_vendor_traceparent(token)
+        await client.aclose()
+
+    assert seen == [client_traceparent]
+
+
+async def test_a_bound_client_call_traceparent_leaves_other_vendor_calls_alone() -> None:
+    """Token / task calls have no peer server span: they keep naming their own vendor span."""
+    seen: dict[str, str] = {}
+    run_id = "0123456789abcdef0123456789abcdef"
+    client_traceparent = f"00-{run_id}-{'c' * 16}-01"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen[f"{request.method} {request.url.path}"] = request.headers.get("traceparent", "")
+        if request.method == "PUT":
+            return httpx.Response(200, json={"accessSession": "token-1", "expires": 1800})
+        if str(request.url).endswith("/tasks"):
+            return httpx.Response(200, json={"tasks": []})
+        return httpx.Response(200, json={"task": {"id": "task-1"}})
+
+    client = _client(httpx.MockTransport(handle))
+    token = set_vendor_traceparent(client_traceparent)
+    try:
+        with propagated_trace(run_id=run_id, downstream_trace_id=run_id):
+            await client.token()
+            await client.send_message({"message": {"messageId": "m1"}})
+            await client.list_tasks()
+    finally:
+        reset_vendor_traceparent(token)
+        await client.aclose()
+
+    assert seen["POST /a2a/json/message:send"] == client_traceparent
+    assert seen["PUT /rest/plat/smapp/v1/sessions"] != client_traceparent
+    assert seen["GET /a2a/json/tasks"] != client_traceparent
 
 
 async def test_every_vendor_call_carries_the_run_trace_context() -> None:
