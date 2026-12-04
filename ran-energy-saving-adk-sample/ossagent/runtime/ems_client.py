@@ -261,15 +261,16 @@ class EmsClient:
         transport instead: the peer's SERVER entry span must nest under that protocol span, not
         under the sample's business span. Only the A2A message send/stream uses it.
         """
+        # Temporary debug of the SDK client span / vendor-context join. The business span is
+        # logged even when the bound SDK span wins, so the two candidates can be compared.
+        span_header = span_traceparent(span)
+        _LOGGER.info("ems span traceparent: %s", span_header or "<empty>")
         if prefer_client_call:
             client_call = current_vendor_traceparent()
-            # Temporary debug of the SDK client span / vendor-context join.
             _LOGGER.info("ems client call traceparent: %s", client_call or "<empty>")
             if client_call:
                 _LOGGER.info("EMS call traceparent=%s", client_call)
                 return client_call
-        span_header = span_traceparent(span)
-        _LOGGER.info("ems span traceparent: %s", span_header or "<empty>")
         if span_header:
             _LOGGER.info("EMS call traceparent=%s", span_header)
             return span_header
