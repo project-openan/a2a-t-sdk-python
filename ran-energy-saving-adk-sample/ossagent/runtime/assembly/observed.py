@@ -50,6 +50,7 @@ class _SdkObservedTransport:
         from shared.sdk_observability import sample_attributes
         from shared.trace_propagation import (
             current_traceparent,
+            current_vendor_traceparent,
             reset_vendor_traceparent,
             set_vendor_traceparent,
         )
@@ -74,6 +75,17 @@ class _SdkObservedTransport:
                 set_vendor_traceparent(str(call.headers.get("traceparent", "")))
                 if call.span is not None
                 else None
+            )
+            # Temporary debug of the SDK span / vendor-context join. Remove after the
+            # langfuse attachment is diagnosed.
+            _LOGGER.info(
+                "sdk client call: span=%s traceparent=%s",
+                call.span is not None,
+                str(call.headers.get("traceparent", ""))[:20] or "<empty>",
+            )
+            _LOGGER.info(
+                "vendor traceparent after set: %s",
+                current_vendor_traceparent()[:20] or "<empty>",
             )
             try:
                 return await self._transport.send(request, call_context)
