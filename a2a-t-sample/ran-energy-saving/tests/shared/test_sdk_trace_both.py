@@ -279,6 +279,57 @@ async def test_the_ems_transport_wraps_each_send_in_one_client_span(
     assert captured["message_metadata"] == {"a2at.extension": "Task-T"}
 
 
+@pytest.mark.asyncio
+async def test_the_ems_transport_binds_the_client_span_traceparent_for_the_send(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The vendor must join the SDK CLIENT span; the transport forwards it to the EMS client."""
+    from contextlib import contextmanager
+
+    from shared.trace_propagation import current_vendor_traceparent
+
+    client_span_traceparent = "00-" + "c" * 32 + "-" + "d" * 16 + "-01"
+    seen: list[str] = []
+
+    class _RecordingTransport:
+        async def send(self, request: Any, call_context: Any) -> list[dict[str, object]]:
+            del request, call_context
+            seen.append(current_vendor_traceparent())
+            return []
+
+    def fake_call(operation: str, **kwargs: Any) -> Any:
+        del operation
+        kwargs["headers"]["traceparent"] = client_span_traceparent
+
+        @contextmanager
+        def _cm() -> Any:
+            yield SimpleNamespace(span=object(), headers=kwargs["headers"])
+
+        return _cm()
+
+    monkeypatch.setattr("a2a_t.observability.a2at_client_call", fake_call)
+    monkeypatch.setattr("shared.trace_propagation.current_traceparent", lambda: _TRACEPARENT)
+    transport = client_runtime._SdkObservedTransport(
+        cast(Any, _RecordingTransport()),
+        config=cast(Any, _config(trace_source="both")),
+        operation="SendMessage",
+    )
+    request = SimpleNamespace(
+        message=SimpleNamespace(
+            task_id="task-1",
+            context_id="ctx-1",
+            message_id="msg-1",
+            metadata={},
+        )
+    )
+
+    await transport.send(request, cast(Any, SimpleNamespace()))
+
+    assert seen == [client_span_traceparent]
+    # The binding is call-scoped: the next vendor call must fall back to its own span.
+    assert current_vendor_traceparent() == ""
+
+
 class _SinkInnerTransport(_InnerTransport):
     """Inner transport exposing the live-event hook the wrapper must delegate."""
 

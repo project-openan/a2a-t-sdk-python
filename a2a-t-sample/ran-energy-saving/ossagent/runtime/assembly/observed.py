@@ -48,7 +48,11 @@ class _SdkObservedTransport:
         from a2a_t.observability import a2at_client_call
         from protocol.messages import metadata_to_dict
         from shared.sdk_observability import sample_attributes
-        from shared.trace_propagation import current_traceparent
+        from shared.trace_propagation import (
+            current_traceparent,
+            reset_vendor_traceparent,
+            set_vendor_traceparent,
+        )
 
         message = request.message
         traceparent = current_traceparent()
@@ -62,7 +66,19 @@ class _SdkObservedTransport:
             message_metadata=metadata_to_dict(message.metadata),
             attributes=sample_attributes(),
             config=sdk_observability_config(self._config),
-        ):
-            return await self._transport.send(request, call_context)
+        ) as call:
+            # The vendor must join the SDK CLIENT span (so the peer's SERVER span nests under
+            # it), not the sample's business span. Bind the injected traceparent for this send
+            # only; token / task calls keep naming their own span.
+            token = (
+                set_vendor_traceparent(str(call.headers.get("traceparent", "")))
+                if call.span is not None
+                else None
+            )
+            try:
+                return await self._transport.send(request, call_context)
+            finally:
+                if token is not None:
+                    reset_vendor_traceparent(token)
 
 
