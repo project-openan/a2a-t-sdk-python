@@ -42,6 +42,7 @@ from shared.trace import (
 from shared.trace_propagation import (
     current_downstream_trace_id,
     current_parent_span_id,
+    current_vendor_traceparent,
     span_traceparent,
     vendor_request_span,
 )
@@ -221,6 +222,7 @@ class EmsClient:
         extension_header: str,
         *,
         span: object | None = None,
+        prefer_client_call: bool = False,
     ) -> dict[str, str]:
         """Return the headers of one A2A call."""
         headers = {
@@ -230,18 +232,23 @@ class EmsClient:
             "X-Auth-Token": token,
             "A2A-Version": "1.0",
         }
-        headers.update(self._traceparent_headers(span))
+        headers.update(self._traceparent_headers(span, prefer_client_call=prefer_client_call))
         if extension_header:
             headers["A2A-Extensions"] = extension_header
             headers["X-A2A-Extensions"] = extension_header
         return headers
 
-    def _traceparent_headers(self, span: object | None = None) -> dict[str, str]:
+    def _traceparent_headers(
+        self,
+        span: object | None = None,
+        *,
+        prefer_client_call: bool = False,
+    ) -> dict[str, str]:
         """Return the W3C header of the request span, empty when the call is not traced."""
-        traceparent = self._traceparent(span)
+        traceparent = self._traceparent(span, prefer_client_call=prefer_client_call)
         return {"traceparent": traceparent} if traceparent else {}
 
-    def _traceparent(self, span: object | None = None) -> str:
+    def _traceparent(self, span: object | None = None, *, prefer_client_call: bool = False) -> str:
         """Return the W3C ``traceparent`` correlating this call with the sample run.
 
         The header names the span created for *this* request: the vendor joins its backend trace
@@ -249,7 +256,16 @@ class EmsClient:
         exporter span the run root (or the downstream id's stable parent) is used; only a call
         with no span and no bound parent falls back to a generated id. Empty when the call runs
         outside a traced run.
+
+        ``prefer_client_call`` makes the request name the SDK CLIENT span bound by the observed
+        transport instead: the peer's SERVER entry span must nest under that protocol span, not
+        under the sample's business span. Only the A2A message send/stream uses it.
         """
+        if prefer_client_call:
+            client_call = current_vendor_traceparent()
+            if client_call:
+                _LOGGER.info("EMS call traceparent=%s", client_call)
+                return client_call
         span_header = span_traceparent(span)
         if span_header:
             _LOGGER.info("EMS call traceparent=%s", span_header)
@@ -285,7 +301,7 @@ class EmsClient:
         # The span covers the whole A2A stream exchange. Its id is what the vendor receives in
         # ``traceparent``; a span created after the header was built could not name the request.
         with vendor_request_span("EMS message:stream", attributes={"url": url}) as span:
-            headers = self._headers(token, extension_header, span=span)
+            headers = self._headers(token, extension_header, span=span, prefer_client_call=True)
             self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
             _ems_span(
                 phase=PHASE_DISPATCH,
@@ -415,7 +431,7 @@ class EmsClient:
         # The request span is the parent the vendor's backend joins to; it must exist before
         # the header is built and cover the actual send.
         with vendor_request_span("EMS message:send", attributes={"url": url}) as span:
-            headers = self._headers(token, extension_header, span=span)
+            headers = self._headers(token, extension_header, span=span, prefer_client_call=True)
             headers["Accept"] = "application/json"
             self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
             _ems_span(
