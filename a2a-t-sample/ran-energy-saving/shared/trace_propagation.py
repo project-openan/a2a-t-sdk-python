@@ -411,10 +411,14 @@ def annotate_run_id(
 
 
 async def inject_outgoing(request: httpx.Request) -> None:
-    """An ``httpx`` request hook adding the active trace context to a local A2A call."""
+    """An ``httpx`` request hook adding the active trace context to a local A2A call.
+
+    A transport or SDK decorator may already have named the span that sends the request. That id
+    is the one the peer must join, so an explicit header is never overwritten.
+    """
     try:
         traceparent = current_traceparent()
-        if traceparent:
+        if traceparent and TRACEPARENT_HEADER not in request.headers:
             request.headers[TRACEPARENT_HEADER] = traceparent
         run_id = _RUN_ID.get().strip()
         if run_id:
