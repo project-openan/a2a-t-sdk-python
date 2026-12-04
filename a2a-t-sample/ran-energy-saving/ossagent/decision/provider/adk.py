@@ -244,12 +244,12 @@ class AdkDecisionProvider:
 
         ADK resolves an ``InstructionProvider`` on every model call and does not append it to the
         session events, so the blocks are sent once per call instead of accumulating in history.
+        The earlier rounds of the negotiation are per-turn data and stay in the user prompt.
         """
         return build_decision_instruction(
             self._base_instruction,
             user_request=self._current_user_request(),
             current_task_t=self._current_dispatched_task_t(),
-            conversation_context=self._current_conversation_context(),
             decision_basis=self._current_decision_basis(),
             policy=self._policy,
         )
@@ -300,6 +300,14 @@ class AdkDecisionProvider:
         session_id = self._session_id(propose.negotiation_id)
         # The runner creates the session on first use (``auto_create_session``) and reuses it on
         # later rounds, so the agent still sees the previous proposals of this negotiation.
+        conversation_context = self._current_conversation_context()
+        # Field evidence for a multi-round reply: prove that the earlier rounds actually reach the
+        # per-turn prompt instead of relying on the session event history alone.
+        _LOGGER.debug(
+            "decision round %s conversation context: %s",
+            session.round,
+            (conversation_context or "")[:80],
+        )
 
         final_event = await self._run_turn(
             session_id,
@@ -308,7 +316,7 @@ class AdkDecisionProvider:
                 session,
                 user_request=self._current_user_request(),
                 current_task_t=self._current_dispatched_task_t(),
-                conversation_context=self._current_conversation_context(),
+                conversation_context=conversation_context,
                 decision_basis=self._current_decision_basis(),
                 policy=self._policy,
                 include_static_blocks=not self._static_blocks_in_instruction,

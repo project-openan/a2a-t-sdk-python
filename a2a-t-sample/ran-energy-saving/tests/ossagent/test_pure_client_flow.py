@@ -331,11 +331,13 @@ async def test_an_exhausted_round_budget_records_why_it_stopped() -> None:
         ]
     )
     spans: list[dict[str, object]] = []
+    answers = iter(["10Mbps", "5Mbps", "2Mbps"])
 
     result = await run_pure_client_flow(
         transport=transport,  # type: ignore[arg-type]
         user_request="Create a RAN energy saving task.",
-        answer=lambda event: "Use {00:00~06:00,10Mbps}.",
+        # Each round concedes a further step: a repeated answer stops the loop earlier now.
+        answer=lambda event: next(answers),
         max_rounds=3,
         trace_sink=spans.append,
     )
@@ -596,10 +598,13 @@ async def test_each_sent_pure_message_keeps_its_own_trace_row(tmp_path: Path) ->
         [[_input_required(round_number=1)], [_input_required(round_number=2)], [_completed()]]
     )
 
+    answers = iter(["The area is Region A.", "Keep the area as Region A."])
+
     await run_pure_client_flow(
         transport=transport,  # type: ignore[arg-type]
         user_request="Save energy in Region A from 00:00 to 07:00 at 2 Mbps.",
-        answer=lambda event: "The area is Region A.",
+        # The two answer rounds must differ; an identical repeat now stops before sending.
+        answer=lambda event: next(answers),
         trace_sink=spans.append,
     )
 
@@ -612,6 +617,27 @@ async def test_each_sent_pure_message_keeps_its_own_trace_row(tmp_path: Path) ->
         run.record_trace(span)
     kept = [span for span in run.traces if span["kind"] == "message_sent"]
     assert len(kept) == 3
+
+
+async def test_a_repeated_question_stops_before_resending_the_same_answer() -> None:
+    """A vendor repeating itself must not cost another identical message (run 4673925a)."""
+    transport = _FakeTransport(
+        [[_input_required(round_number=1)], [_input_required(round_number=2)], [_completed()]]
+    )
+    spans: list[dict[str, object]] = []
+
+    result = await run_pure_client_flow(
+        transport=transport,  # type: ignore[arg-type]
+        user_request="Create a RAN energy saving task.",
+        answer=lambda event: "Lower the rate to 5Mbps.",
+        trace_sink=spans.append,
+    )
+
+    assert len(transport.requests) == 2  # the request plus one answer, not the repeated one
+    assert result.error is not None and "重复" in result.error
+    note = next(span for span in spans if span.get("kind") == "answer_repeated")
+    assert note["detail"]["question"] == "Please provide the target."
+    assert note["detail"]["answer"] == "Lower the rate to 5Mbps."
 
 
 async def test_an_unanswered_question_records_what_was_asked_and_why() -> None:
