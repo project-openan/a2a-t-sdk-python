@@ -18,9 +18,8 @@ Ask for these in order; the sample cannot start without them.
 | 4 | **Northbound user + password** | Exchanges for a token | `A2AT_SAMPLE_EMS_TOKEN_USER` / `_VALUE` |
 | 5 | **Reachable callback URL** (the customer network can reach this host) | The EMS pushes Task state asynchronously | `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` |
 | 6 | **Region name** | Region in the request body | `A2AT_SAMPLE_EMS_REGION` |
-| 7 | **Site name list** | Sites in the request body | `A2AT_SAMPLE_EMS_SITES` |
-| 8 | Whether the certificate is self-signed | Decides whether TLS verification is disabled | `A2AT_SAMPLE_EMS_VERIFY_TLS` |
-| 9 | Supported protocol: A2A-T or standard A2A | Decides `--protocol` | command-line flag |
+| 7 | Whether the certificate is self-signed | Decides whether TLS verification is disabled | `A2AT_SAMPLE_EMS_VERIFY_TLS` |
+| 8 | Supported protocol: A2A-T or standard A2A | Decides `--protocol` | command-line flag |
 
 > **#2 and #3 are the two most commonly wrong items.** Many EMS deployments put the A2A endpoint
 > and the authentication endpoint on **different ports** (field deployments commonly use `31127`
@@ -76,9 +75,8 @@ A2AT_SAMPLE_EMS_TOKEN_VALUE=<password>
 # Disable TLS verification for a self-signed certificate; use true for a trusted certificate
 A2AT_SAMPLE_EMS_VERIFY_TLS=false
 
-# Region and sites served by the EMS (they override the scenario defaults in --ems mode)
+# Region served by the EMS (it overrides the scenario default in --ems mode)
 A2AT_SAMPLE_EMS_REGION=<served-region>
-A2AT_SAMPLE_EMS_SITES=<site-a>,<site-b>
 
 # Raw exchange log; keep it on while integrating
 A2AT_SAMPLE_EMS_WIRE_LOG=1
@@ -322,7 +320,6 @@ A2AT_SAMPLE_EMS_TOKEN_USER=<user>
 A2AT_SAMPLE_EMS_TOKEN_VALUE=<password>
 A2AT_SAMPLE_EMS_VERIFY_TLS=false
 A2AT_SAMPLE_EMS_REGION=<region>
-A2AT_SAMPLE_EMS_SITES=<site-a>,<site-b>
 A2AT_SAMPLE_EMS_WIRE_LOG=1
 
 # Callback (must be reachable from the customer network)

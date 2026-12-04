@@ -818,7 +818,6 @@ def _resolved_config() -> SimpleNamespace:
         pure_message_mode="send",
         intent_mode="processed",
         ems_region="A2ATestRegion",
-        ems_sites=["site-a"],
         ems_a2a_base="https://ems.example/a2a/json",
     )
 
@@ -948,7 +947,6 @@ def test_local_both_defaults_to_the_direct_ran_hop(
         local.transport = "sse"
         local.pure_hop = "direct"
         local.ems_region = None
-        local.ems_sites = []
         local.ems_a2a_base = ""
         mp.setattr("shared.config.load_config", lambda **_: local)
 

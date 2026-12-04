@@ -38,7 +38,6 @@ from shared.config import (
     EMS_REQUEST_TIMEOUT_ENV_KEY,
     EMS_SCHEME_ENV_KEY,
     EMS_SEND_TIMEOUT_ENV_KEY,
-    EMS_SITES_ENV_KEY,
     EMS_STATE_POLL_ENV_KEY,
     EMS_TOKEN_PORT_ENV_KEY,
     EMS_TOKEN_URL_ENV_KEY,
@@ -125,7 +124,6 @@ _ENV_KEYS = (
     EMS_IDLE_TIMEOUT_ENV_KEY,
     EMS_REQUEST_TIMEOUT_ENV_KEY,
     EMS_REGION_ENV_KEY,
-    EMS_SITES_ENV_KEY,
     EMS_WIRE_LOG_ENV_KEY,
     LANGFUSE_BASE_URL_ENV_KEY,
     LANGFUSE_CAPTURE_CONTENT_ENV_KEY,
@@ -1099,34 +1097,31 @@ def _ems_env_file(tmp_path: Path, extra: str = "") -> Path:
     return env_file
 
 
-def test_ems_discovery_has_no_implicit_region_or_sites(tmp_path: Path) -> None:
+def test_ems_discovery_has_no_implicit_region(tmp_path: Path) -> None:
     """A real-EMS run must configure its region explicitly; the sample has no built-in value."""
     config = load_config(env_path=_ems_env_file(tmp_path))
 
     assert config.ems_region == ""
-    assert config.ems_sites == ()
 
 
-def test_ems_region_and_sites_can_be_overridden(tmp_path: Path) -> None:
+def test_ems_region_can_be_overridden(tmp_path: Path) -> None:
     config = load_config(
         env_path=_ems_env_file(
             tmp_path,
-            "A2AT_SAMPLE_EMS_REGION=OtherRegion\nA2AT_SAMPLE_EMS_SITES=SITE-A, SITE-B\n",
+            "A2AT_SAMPLE_EMS_REGION=OtherRegion\n",
         )
     )
 
     assert config.ems_region == "OtherRegion"
-    assert config.ems_sites == ("SITE-A", "SITE-B")
 
 
-def test_the_local_demo_keeps_the_neutral_region_and_no_ems_sites(tmp_path: Path) -> None:
+def test_the_local_demo_keeps_the_neutral_region(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("A2AT_SAMPLE_DISCOVERY=direct\n", encoding="utf-8")
 
     config = load_config(env_path=env_file)
 
     assert config.ems_region == ""
-    assert config.ems_sites == ()
 
 
 def test_the_process_environment_wins_over_the_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

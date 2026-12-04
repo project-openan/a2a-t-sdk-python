@@ -217,8 +217,6 @@ EMS_REQUEST_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_EMS_REQUEST_TIMEOUT_SECONDS"
 EMS_SEND_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_EMS_SEND_TIMEOUT_SECONDS"
 #: Region the vendor EMS serves. When set, ``--ems`` overrides the scenario region with it.
 EMS_REGION_ENV_KEY = "A2AT_SAMPLE_EMS_REGION"
-#: Comma-separated site names the vendor EMS serves. ``--ems`` overrides the scenario site list.
-EMS_SITES_ENV_KEY = "A2AT_SAMPLE_EMS_SITES"
 #: Whether the raw EMS exchange is written to ``runs/<runId>/wire.jsonl``.
 EMS_WIRE_LOG_ENV_KEY = "A2AT_SAMPLE_EMS_WIRE_LOG"
 PLANNER_MODEL_ENV_KEY = "A2AT_SAMPLE_PLANNER_MODEL"
@@ -532,12 +530,6 @@ def _env_optional_bool(values: dict[str, str | None], key: str) -> bool | None:
     return _env_bool(values, key, True)
 
 
-def _ems_sites(values: dict[str, str | None], default: tuple[str, ...]) -> tuple[str, ...]:
-    """Resolve the comma-separated site names the vendor EMS serves."""
-    raw_value = _env_value(values, EMS_SITES_ENV_KEY, ",".join(default))
-    return tuple(item.strip() for item in raw_value.split(",") if item.strip())
-
-
 def _webhook_auth_credentials(values: dict[str, str | None]) -> str:
     """Resolve the receiver's Basic-auth credentials (``user:password``), empty when unset."""
     raw_value = _env_value(values, WEBHOOK_AUTH_CREDENTIALS_ENV_KEY, "")
@@ -654,8 +646,6 @@ class SampleConfig:
         ems_poll_interval: seconds between task polls while waiting for a terminal state.
         ems_region: region the vendor EMS serves; when set, ``--ems`` overrides the scenario
             region with it.
-        ems_sites: site names the vendor EMS serves; when set, ``--ems`` replaces the scenario site
-            list with it.
         ems_wire_log: whether the raw EMS exchange is written to ``wire.jsonl``.
         planner_model: LangChain model id of the server's LangGraph planner.
         planner_api_base: OpenAI-compatible endpoint of the planner.
@@ -737,7 +727,6 @@ class SampleConfig:
     ems_send_timeout: float = DEFAULT_EMS_SEND_TIMEOUT_SECONDS
     ems_poll_interval: float = DEFAULT_EMS_POLL_INTERVAL_SECONDS
     ems_region: str = ""
-    ems_sites: tuple[str, ...] = ()
     ems_wire_log: bool = True
     planner_model: str = ""
     planner_api_base: str = ""
@@ -985,7 +974,6 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         ems_request_timeout=_positive_seconds(values, EMS_REQUEST_TIMEOUT_ENV_KEY, DEFAULT_EMS_REQUEST_TIMEOUT_SECONDS),
         ems_send_timeout=_positive_seconds(values, EMS_SEND_TIMEOUT_ENV_KEY, DEFAULT_EMS_SEND_TIMEOUT_SECONDS),
         ems_region=_env_value(values, EMS_REGION_ENV_KEY, "").strip(),
-        ems_sites=_ems_sites(values, ()),
         ems_wire_log=_env_bool(values, EMS_WIRE_LOG_ENV_KEY, True),
         planner_model=_env_value(values, PLANNER_MODEL_ENV_KEY, planner_model_default),
         planner_api_base=_env_value(values, PLANNER_API_BASE_ENV_KEY, adk_model_api_base),
