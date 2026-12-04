@@ -11,7 +11,7 @@ tags:
   - scenario-based
   - negotiation-a2a
 user_input: |-
-  Hi team, critical alarm: a fault occurred in the A2ATestRegion region today, and a power outage for maintenance is scheduled for tomorrow. Sites NRES_XCS_6102937 and LTE_26441_LNR_OCL in this region are scheduled for a power outage from 08:00 to 11:00 tomorrow. During the outage, please modify the rate guarantee goal of these sites to {08:00~11:00, 10Mbps}; keep the rest unchanged.
+  Hi team, critical alarm: a fault occurred in the A2ATestRegion region today, and a power outage for maintenance is scheduled for tomorrow. Sites BTS59005G101_246_11_8 and LTE_81255_Lampsite in this region are scheduled for a power outage from 08:00 to 11:00 tomorrow. During the outage, please modify the rate guarantee goal of these sites to {08:00~11:00, 10Mbps}; keep the rest unchanged.
 expect:
   intent:
     Operation type: Modify
@@ -26,8 +26,8 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - NRES_XCS_6102937
-          - LTE_26441_LNR_OCL
+          - BTS59005G101_246_11_8
+          - LTE_81255_Lampsite
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 10Mbps
             Effective time period: 08:00:00-08:59:59&09:00:00-09:59:59&10:00:00-10:59:59
@@ -54,7 +54,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["NRES_XCS_6102937","LTE_26441_LNR_OCL"],Time-segmented rate guarantee target: {08:00-11:00, 10Mbps},Background event: power outage from 08:00 to 11:00.
+        Site list: ["BTS59005G101_246_11_8","LTE_81255_Lampsite"],Time-segmented rate guarantee target: {08:00-11:00, 10Mbps},Background event: power outage from 08:00 to 11:00.
 
         ## Terminology Explanation
         1. LTE
@@ -106,7 +106,7 @@ expect:
         expected_rounds: 1
         kinds: null
         rounds:
-          - A power outage will occur from 08:00 to 11:00 tomorrow, affecting NRES_XCS_6102937  and LTE_26441_LNR_OCL in the A2ATestRegion area. The Time-segmented rate guarantee target for NRES_XCS_6102937 and LTE_26441_LNR_OCL needs to be modified to 10Mbps from 08:00 to 11:00.
+          - A power outage will occur from 08:00 to 11:00 tomorrow, affecting BTS59005G101_246_11_8  and LTE_81255_Lampsite in the A2ATestRegion area. The Time-segmented rate guarantee target for BTS59005G101_246_11_8 and LTE_81255_Lampsite needs to be modified to 10Mbps from 08:00 to 11:00.
       final_state: null
 assert:
   intent: true

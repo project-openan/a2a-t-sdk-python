@@ -210,11 +210,11 @@ def test_compare_task_t_accepts_the_template_area_label_and_quotes() -> None:
 def test_compare_task_t_accepts_the_runtime_site_context() -> None:
     expected = CASES[32]["expect"]["protocols"]["a2a-t"]["task_t"]
     actual = expected.replace(
-        'Site list: ["LNR_KPI_7745","NES_27A_321071"], '
+        'Site list: ["LTE_RF_1039","NRDT_Peru_102_63_21_15"], '
         "Time-segmented rate guarantee target: {08:00-18:00: 10Mbps}, "
         "Background event: power outage from 08:00 to 18:00.",
         "Outage time: Day 2, 08:00~18:00; Affected site list: "
-        "LNR_KPI_7745, NES_27A_321071; Rate guarantee goal: {08:00~18:00, 10Mbps}.",
+        "LTE_RF_1039, NRDT_Peru_102_63_21_15; Rate guarantee goal: {08:00~18:00, 10Mbps}.",
     )
     assert compare_task_t(expected, actual) == []
 

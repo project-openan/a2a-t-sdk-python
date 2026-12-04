@@ -11,7 +11,7 @@ tags:
   - scenario-based
   - negotiation-a2a
 user_input: |-
-  Due to a power outage at LNR_KPI_7745 and NES_27A_321071 in the A2ATestRegion area from 08:00 to 12:00 tomorrow, LNR_KPI_7745 and NES_27A_321071 should maintain the outage duration while maximizing the rate as much as possible.
+  Due to a power outage at LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion area from 08:00 to 12:00 tomorrow, LTE_RF_1039 and NRDT_Peru_102_63_21_15 should maintain the outage duration while maximizing the rate as much as possible.
 client_conditions: |-
   The maximum guaranteed rate the client accepts for this outage is 10Mbps.
 expect:
@@ -28,8 +28,8 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - LNR_KPI_7745
-          - NES_27A_321071
+          - LTE_RF_1039
+          - NRDT_Peru_102_63_21_15
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 10Mbps
             Effective time period: 08:00:00-08:59:59&09:00:00-09:59:59&10:00:00-10:59:59&11:00:00-11:59:59
@@ -56,7 +56,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["LNR_KPI_7745", "NES_27A_321071"], Time-segmented rate guarantee target: {08:00-12:00,  10Mbps}, Background event: power outage from 08:00 to 12:00.
+        Site list: ["LTE_RF_1039", "NRDT_Peru_102_63_21_15"], Time-segmented rate guarantee target: {08:00-12:00,  10Mbps}, Background event: power outage from 08:00 to 12:00.
 
         ## Terminology Explanation
         1. LTE
@@ -123,7 +123,7 @@ assert:
     final_state: false
 blocked_followup:
   input: |-
-    Due to a power outage at LNR_KPI_7745 and NES_27A_321071 in A2ATestRegion from 08:00 to 12:00 on the 2nd, the throughput requirements for LNR_KPI_7745 and NES_27A_321071 need to be adjusted to 10 Mbps.
+    Due to a power outage at LTE_RF_1039 and NRDT_Peru_102_63_21_15 in A2ATestRegion from 08:00 to 12:00 on the 2nd, the throughput requirements for LTE_RF_1039 and NRDT_Peru_102_63_21_15 need to be adjusted to 10 Mbps.
 runner:
   scenario: night
   language: en-US

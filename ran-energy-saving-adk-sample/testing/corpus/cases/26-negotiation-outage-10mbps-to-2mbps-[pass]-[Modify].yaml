@@ -12,7 +12,7 @@ tags:
   - negotiation-a2a
   - negotiation-a2at
 user_input: |-
-  Due to a power outage from 08:00 to 18:00 on Day 2 affecting LNR_KPI_7745 and NES_27A_321071 in the A2ATestRegion region, modify their guaranteed throughput to 10 Mbps.
+  Due to a power outage from 08:00 to 18:00 on Day 2 affecting LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion region, modify their guaranteed throughput to 10 Mbps.
 expect:
   intent:
     Operation type: Modify
@@ -27,8 +27,8 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - LNR_KPI_7745
-          - NES_27A_321071
+          - LTE_RF_1039
+          - NRDT_Peru_102_63_21_15
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 2Mbps
             Effective time period: 08:00:00-08:59:59&09:00:00-09:59:59&10:00:00-10:59:59&11:00:00-11:59:59&12:00:00-12:59:59&13:00:00-13:59:59&14:00:00-14:59:59&15:00:00-15:59:59&16:00:00-16:59:59&17:00:00-17:59:59
@@ -55,7 +55,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["LNR_KPI_7745","NES_27A_321071"], Time-segmented rate guarantee target: {08:00-18:00, 10Mbps}, Background event: power outage from 08:00 to 18:00.
+        Site list: ["LTE_RF_1039","NRDT_Peru_102_63_21_15"], Time-segmented rate guarantee target: {08:00-18:00, 10Mbps}, Background event: power outage from 08:00 to 18:00.
 
         ## Terminology Explanation
         1. LTE
@@ -116,8 +116,8 @@ expect:
         expected_rounds: 2
         kinds: null
         rounds:
-          - OK, lower LNR_KPI_7745 and NES_27A_321071 to 5Mbps during the outage.
-          - OK, lower LNR_KPI_7745 and NES_27A_321071 to 2Mbps during the outage.
+          - OK, lower LTE_RF_1039 and NRDT_Peru_102_63_21_15 to 5Mbps during the outage.
+          - OK, lower LTE_RF_1039 and NRDT_Peru_102_63_21_15 to 2Mbps during the outage.
       final_state: null
 assert:
   intent: true

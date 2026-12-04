@@ -13,7 +13,7 @@ tags:
 user_input: |-
   The power outage will begin at 3:00 AM tomorrow and last for 3 hours. During the outage, all sites within the A2ATestRegion area must maintain a throughput of 10 Mbps.
 client_conditions: |-
-  The sites affected by the outage in A2ATestRegion are NRES_XCS_6102937.
+  The sites affected by the outage in A2ATestRegion are BTS59005G101_246_11_8.
 expect:
   intent:
     Operation type: Modify
@@ -28,7 +28,7 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - NRES_XCS_6102937
+          - BTS59005G101_246_11_8
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 10Mbps
             Effective time period: 03:00:00-03:59:59&04:00:00-04:59:59&05:00:00-05:59:59
@@ -55,7 +55,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["NRES_XCS_6102937"], Time-segmented rate guarantee target: {03:00-06:00, 10Mbps}, Background event: power outage from 03:00 to 06:00.
+        Site list: ["BTS59005G101_246_11_8"], Time-segmented rate guarantee target: {03:00-06:00, 10Mbps}, Background event: power outage from 03:00 to 06:00.
 
         ## Terminology Explanation
         1. LTE
@@ -107,7 +107,7 @@ expect:
         expected_rounds: 1
         kinds: null
         rounds:
-          - The site is NRES_XCS_6102937 in A2ATestRegion area.
+          - The site is BTS59005G101_246_11_8 in A2ATestRegion area.
       final_state: null
 assert:
   intent: true
@@ -122,7 +122,7 @@ assert:
     final_state: false
 blocked_followup:
   input: |-
-    The power outage will begin at 3:00 AM tomorrow and last for 3 hours. During the outage, the site NRES_XCS_6102937 within the A2ATestRegion area must maintain a throughput of 10 Mbps.
+    The power outage will begin at 3:00 AM tomorrow and last for 3 hours. During the outage, the site BTS59005G101_246_11_8 within the A2ATestRegion area must maintain a throughput of 10 Mbps.
 runner:
   scenario: night
   language: en-US

@@ -1,8 +1,8 @@
 schema: corpus-case/v1
 id: 32
 name:
-  zh: "[negotiation]LTE_26441_LNR_OCL, NRES_XCS_6102937等站点+可行性协商"
-  en: "[negotiation] LTE_26441_LNR_OCL, NRES_XCS_6102937 and other sites plus feasibility negotiation"
+  zh: "[negotiation]LTE_81255_Lampsite, BTS59005G101_246_11_8等站点+可行性协商"
+  en: "[negotiation] LTE_81255_Lampsite, BTS59005G101_246_11_8 and other sites plus feasibility negotiation"
 dimension: "D3 Intent ambiguous"
 operation: Modify
 tags:
@@ -13,9 +13,9 @@ tags:
   - negotiation-a2a
   - negotiation-a2at
 user_input: |-
-  Modify the energy-saving plan for LTE_26441_LNR_OCL, NRES_XCS_6102937, and a few others in A2ATestRegion region. There will be a power outage from 00:00 to 05:00 tomorrow. Set the throughput rate guarantee to 5Mbps during the outage.
+  Modify the energy-saving plan for LTE_81255_Lampsite, BTS59005G101_246_11_8, and a few others in A2ATestRegion region. There will be a power outage from 00:00 to 05:00 tomorrow. Set the throughput rate guarantee to 5Mbps during the outage.
 client_conditions: |-
-  The sites affected by the outage in A2ATestRegion are LTE_26441_LNR_OCL, NRES_XCS_6102937 and LNR_KPI_7745.
+  The sites affected by the outage in A2ATestRegion are LTE_81255_Lampsite, BTS59005G101_246_11_8 and LTE_RF_1039.
 expect:
   intent:
     Operation type: Modify
@@ -30,9 +30,9 @@ expect:
     Guaranteed throughput target by zone: []
     Scenario-based energy saving:
       - Site list:
-          - LTE_26441_LNR_OCL
-          - NRES_XCS_6102937
-          - LNR_KPI_7745
+          - LTE_81255_Lampsite
+          - BTS59005G101_246_11_8
+          - LTE_RF_1039
         Guaranteed throughput target by site:
           - Guaranteed throughput target: 2Mbps
             Effective time period: 00:00:00-00:59:59&01:00:00-01:59:59&02:00:00-02:59:59&03:00:00-03:59:59&04:00:00-04:59:59
@@ -59,7 +59,7 @@ expect:
         ## Task Target
 
         ## Task Context
-        Site list: ["LTE_26441_LNR_OCL", "NRES_XCS_6102937", "LNR_KPI_7745"], Time-segmented rate guarantee target: {00:00-05:00, 5Mbps}, Background event: power outage from 00:00 to 05:00.
+        Site list: ["LTE_81255_Lampsite", "BTS59005G101_246_11_8", "LTE_RF_1039"], Time-segmented rate guarantee target: {00:00-05:00, 5Mbps}, Background event: power outage from 00:00 to 05:00.
 
         ## Terminology Explanation
         1. LTE
@@ -120,8 +120,8 @@ expect:
         expected_rounds: 2
         kinds: null
         rounds:
-          - The sites are LTE_26441_LNR_OCL、NRES_XCS_6102937 and LNR_KPI_7745 in A2ATestRegion area.
-          - LTE_26441_LNR_OCL、NRES_XCS_6102937 and LNR_KPI_7745 needs 2Mbps.
+          - The sites are LTE_81255_Lampsite、BTS59005G101_246_11_8 and LTE_RF_1039 in A2ATestRegion area.
+          - LTE_81255_Lampsite、BTS59005G101_246_11_8 and LTE_RF_1039 needs 2Mbps.
       final_state: null
 assert:
   intent: true
@@ -136,7 +136,7 @@ assert:
     final_state: false
 blocked_followup:
   input: |-
-    Modify the energy-saving plan for LTE_26441_LNR_OCL, NRES_XCS_6102937, and LNR_KPI_7745 in A2ATestRegion region. There will be a power outage from 00:00 to 05:00 tomorrow. Set the throughput rate guarantee to 5Mbps during the outage.
+    Modify the energy-saving plan for LTE_81255_Lampsite, BTS59005G101_246_11_8, and LTE_RF_1039 in A2ATestRegion region. There will be a power outage from 00:00 to 05:00 tomorrow. Set the throughput rate guarantee to 5Mbps during the outage.
 runner:
   scenario: night
   language: en-US
