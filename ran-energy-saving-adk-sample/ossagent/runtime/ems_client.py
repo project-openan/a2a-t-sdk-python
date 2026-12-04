@@ -264,11 +264,12 @@ class EmsClient:
         if prefer_client_call:
             client_call = current_vendor_traceparent()
             # Temporary debug of the SDK client span / vendor-context join.
-            _LOGGER.info("ems client call traceparent: %s", client_call[:20] or "<empty>")
+            _LOGGER.info("ems client call traceparent: %s", client_call or "<empty>")
             if client_call:
                 _LOGGER.info("EMS call traceparent=%s", client_call)
                 return client_call
         span_header = span_traceparent(span)
+        _LOGGER.info("ems span traceparent: %s", span_header or "<empty>")
         if span_header:
             _LOGGER.info("EMS call traceparent=%s", span_header)
             return span_header
@@ -304,6 +305,8 @@ class EmsClient:
         # ``traceparent``; a span created after the header was built could not name the request.
         with vendor_request_span("EMS message:stream", attributes={"url": url}) as span:
             headers = self._headers(token, extension_header, span=span, prefer_client_call=True)
+            # Temporary debug of the wire header / vendor-context join.
+            _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
             self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
             _ems_span(
                 phase=PHASE_DISPATCH,
@@ -435,6 +438,8 @@ class EmsClient:
         with vendor_request_span("EMS message:send", attributes={"url": url}) as span:
             headers = self._headers(token, extension_header, span=span, prefer_client_call=True)
             headers["Accept"] = "application/json"
+            # Temporary debug of the wire header / vendor-context join.
+            _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
             self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
             _ems_span(
                 phase=PHASE_DISPATCH,
