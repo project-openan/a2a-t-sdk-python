@@ -783,8 +783,13 @@ class PreTaskNegotiationHandler:
                 and kind is not NegotiationKind.INFORMATION
                 and bool(find_segments(task_prompt))
             )
-            if not confirmable or self._verified_conflict_kind(exc, task_prompt) is not None:
+            if not confirmable:
                 return await self._negotiation_failure(context_id, session, f"Accepted Task-T validation failed: {exc}")
+            verified_kind = self._verified_conflict_kind(exc, task_prompt)
+            if verified_kind is not None:
+                return await self._continue_after_accepted_conflict(
+                    context_id, session, verified_kind, exc
+                )
             self._logger.warning(
                 "accepted Task-T validation reported a %s conflict (%s) that the sample data does "
                 "not confirm; creating the task",
@@ -1013,6 +1018,37 @@ class PreTaskNegotiationHandler:
         if finding is None or finding.kind is NegotiationKind.INFORMATION:
             return None
         return finding.kind
+
+    async def _continue_after_accepted_conflict(
+        self,
+        context_id: str | None,
+        session: NegotiationContext,
+        kind: NegotiationKind,
+        exc: ContentValidationError,
+    ) -> NegotiationOutcome:
+        """Answer an accept whose agreed Task-T still conflicts with the next round.
+
+        A confirmable conflict in the accepted target is a negotiation state, not an invalid
+        message: the client can still concede (for example 5Mbps -> 2Mbps) or shorten the outage.
+        The policy emits the next PROPOSE, or aborts when the round budget is exhausted. The vendor
+        EMS behaves the same way; only a message the sample cannot confirm is a terminal error.
+        """
+        self._logger.info(
+            "accepted Task-T still conflicts (%s: %s); continuing the negotiation at round %s",
+            kind.value,
+            ", ".join(str(error.code) for error in exc.errors),
+            session.round,
+        )
+        state = NegotiationState(
+            kind=kind,
+            round=session.round,
+            max_rounds=session.max_rounds,
+            inbound=InboundDecision(
+                performative=NegotiationPerformative.ACCEPT,
+                accepted=False,
+            ),
+        )
+        return await self._emit_policy_decision(context_id, self._policy(state))
 
     async def _negotiation_failure(
         self, context_id: str | None, session: NegotiationContext, text: str

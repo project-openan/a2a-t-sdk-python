@@ -111,10 +111,13 @@ class InboundDecision:
     Attributes:
         performative: performative of the inbound message.
         sample_proposal: parsed sample-only counter proposal, when carried.
+        accepted: whether the accepted Task-T passed the server validation. ``None`` when the
+            inbound message is not an accept or the verdict is not relevant yet.
     """
 
     performative: NegotiationPerformative
     sample_proposal: SampleProposal | None = None
+    accepted: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -207,14 +210,16 @@ def decide(
             plan instead of judging feasibility.
 
     Returns:
-        The next action: ``propose`` on the initial failure and on an acceptable counter,
-        ``abort`` when the round budget is exhausted, ``execute`` on accept and ``end`` on
-        reject/abort.
+        The next action: ``propose`` on the initial failure, on an acceptable counter and on an
+        accept whose agreed Task-T still conflicts, ``abort`` when the round budget is exhausted,
+        ``execute`` on a validated accept and ``end`` on reject/abort.
     """
     inbound = state.inbound
     if inbound is None:
         return _initial_decision(state)
     if inbound.performative is NegotiationPerformative.ACCEPT:
+        if inbound.accepted is False:
+            return _accept_rejected_decision(state)
         return PolicyDecision("execute", None, "The client accepted the proposal.")
     if inbound.performative is NegotiationPerformative.REJECT:
         return PolicyDecision("end", None, "The client rejected the proposal; the negotiation ends.")
@@ -333,6 +338,59 @@ def _counter_decision(
             template_uri=PROPOSE_TEMPLATE_URI_BY_KIND[state.kind],
             text=text,
             sample_proposal=sample,
+        ),
+        rationale,
+    )
+
+
+def _accept_rejected_decision(state: NegotiationState) -> PolicyDecision:
+    """Return the next proposal when an accept still carries a conflicting target.
+
+    An accept is final only when the agreed Task-T passes validation. A confirmable conflict in the
+    accepted target is another round of the same negotiation, not an invalid message: the client
+    can still concede (for example 5Mbps -> 2Mbps) or shorten the outage. Only the round budget
+    ends the negotiation. The vendor EMS behaves the same way: it keeps asking until the client
+    answers with a feasible target.
+    """
+    if state.round >= state.max_rounds:
+        return _abort_decision(
+            state,
+            reason="accepted-target-still-conflicts",
+            text=(
+                f"The accepted target still conflicts and the {state.kind.value} negotiation reached "
+                f"the maximum number of rounds ({state.max_rounds}); the RAN energy saving task "
+                "cannot start."
+            ),
+        )
+    next_round = state.round + 1
+    if state.kind is NegotiationKind.FEASIBILITY:
+        text = (
+            "The accepted target is still infeasible: the declared power outage is longer than "
+            "four hours and the guaranteed rate inside the outage is still above 2Mbps. Lower the "
+            "guaranteed rate during the outage to 2Mbps, or shorten the outage window "
+            f"(round {next_round} of {state.max_rounds})."
+        )
+        rationale = "The accepted Task-T still conflicts with the declared outage."
+    elif state.kind is NegotiationKind.TARGET:
+        text = (
+            "The accepted target still contains overlapping time windows, so the guaranteed rate "
+            "for the overlap cannot be determined uniquely. Provide a non-overlapping target "
+            f"(round {next_round} of {state.max_rounds})."
+        )
+        rationale = "The accepted Task-T still contains overlapping time windows."
+    else:
+        text = (
+            "The accepted target does not satisfy the task requirements yet. Revise it and accept "
+            f"again (round {next_round} of {state.max_rounds})."
+        )
+        rationale = "The accepted Task-T still conflicts with the task requirements."
+    return PolicyDecision(
+        "propose",
+        ProposalContent(
+            kind=state.kind,
+            round=next_round,
+            template_uri=PROPOSE_TEMPLATE_URI_BY_KIND[state.kind],
+            text=text,
         ),
         rationale,
     )

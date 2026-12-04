@@ -106,6 +106,36 @@ def test_client_accept_executes_the_task(kind: NegotiationKind) -> None:
     assert decision.content is None
 
 
+def test_an_accept_still_conflicting_advances_the_server_round() -> None:
+    """A confirmable conflict in the agreed Task-T is another round, not an invalid message."""
+    decision = decide(
+        _state(
+            NegotiationKind.FEASIBILITY,
+            inbound=InboundDecision(performative=NegotiationPerformative.ACCEPT, accepted=False),
+        )
+    )
+
+    content = _proposal(decision)
+    assert content.kind is NegotiationKind.FEASIBILITY
+    assert content.round == 2
+    assert content.template_uri == FEASIBILITY_NEGOTIATION_PROPOSE_URI
+    assert "2Mbps" in content.text
+
+
+def test_an_accept_still_conflicting_at_max_rounds_aborts() -> None:
+    decision = decide(
+        _state(
+            NegotiationKind.FEASIBILITY,
+            round_number=3,
+            inbound=InboundDecision(performative=NegotiationPerformative.ACCEPT, accepted=False),
+        )
+    )
+
+    abort = _abort(decision)
+    assert abort.round == 3
+    assert abort.reason == "accepted-target-still-conflicts"
+
+
 @pytest.mark.parametrize("kind", list(NegotiationKind))
 def test_client_reject_ends_the_negotiation(kind: NegotiationKind) -> None:
     decision = decide(_state(kind, inbound=REJECT))
