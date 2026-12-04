@@ -23,7 +23,6 @@ from google.genai import types
 from shared.config import SampleConfig
 from shared.json_text import iter_json_objects
 from shared.model_factory import build_traced_adk_model
-from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 
 from ossagent.understanding import BusinessIntent, build_request_reader
 from ossagent.understanding.intent import (
@@ -40,15 +39,6 @@ REQUEST_UNDERSTANDING_APP_NAME: Final[str] = "ran_energy_request_understanding"
 
 #: ADK user id used for every request-understanding turn.
 REQUEST_UNDERSTANDING_USER_ID: Final[str] = "ran-energy-operator"
-
-#: Generic site tokens a raw request may use for the n-th site, per language. The default example
-#: requests name real vendor sites, but a replayed or structured request may still say "Site 1" or
-#: "Station 1"; both must follow the configured profile.
-_SITE_TOKENS: Final[dict[str, tuple[str, ...]]] = {
-    LANGUAGE_EN: ("Station {n}", "station {n}", "Site {n}", "site {n}"),
-    LANGUAGE_ZH: ("站点名称{n}", "站点 {n}", "站点{n}"),
-}
-
 
 class IntentExtractionError(RuntimeError):
     """Raised when the request understanding step returns no parseable business intent."""
@@ -67,28 +57,18 @@ def apply_region_profile_text(
     *,
     old_region: str,
     region: str,
-    old_sites: tuple[str, ...] = (),
-    sites: tuple[str, ...] = (),
-    language: str = LANGUAGE_EN,
 ) -> str:
-    """Replace the neutral demo region/site names with the configured vendor profile.
+    """Replace the neutral demo region with the configured vendor region.
 
     The example request and the Task-T must name the same vendor values. This helper only renders
     the example text once; the client then sends that exact text, so the page and the wire agree.
+    Request sites are the operator's text and are never rewritten from configuration.
     """
     if not text:
         return text
-    updated = text
     if old_region and region and old_region != region:
-        updated = updated.replace(old_region, region)
-    if old_sites and sites and old_sites != sites:
-        tokens = _SITE_TOKENS.get(language, _SITE_TOKENS[LANGUAGE_EN])
-        for index, (old_site, new_site) in enumerate(zip(old_sites, sites), start=1):
-            if old_site and old_site != new_site:
-                updated = updated.replace(old_site, new_site)
-            for token in sorted(tokens, key=len, reverse=True):
-                updated = updated.replace(token.format(n=index), new_site)
-    return updated
+        return text.replace(old_region, region)
+    return text
 
 
 class AdkIntentReader:

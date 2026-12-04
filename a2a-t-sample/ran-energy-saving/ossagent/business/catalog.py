@@ -35,26 +35,18 @@ _NEUTRAL_REGIONS: Final[dict[str, dict[str, str]]] = {
     SCENARIO_UNKNOWN_AREA: {LANGUAGE_EN: "Region Z", LANGUAGE_ZH: "未知区域"},
 }
 
-#: Default site names the site-level example requests use. They are sites the vendor EMS serves
-#: (the EMS rejects any other site), so an unconfigured real-EMS run still sends a valid request.
-_DEFAULT_SITES: Final[dict[str, tuple[str, ...]]] = {
-    LANGUAGE_EN: ("NRES_XCS_6102937", "LTE_26441_LNR_OCL"),
-    LANGUAGE_ZH: ("NRES_XCS_6102937", "LTE_26441_LNR_OCL"),
-}
-
 
 def profile_request_text(
     text: str,
     *,
     language: str,
     region: str = "",
-    sites: tuple[str, ...] = (),
     neutral_region: str = "",
 ) -> str:
-    """Apply the vendor profile to one example request.
+    """Apply the vendor region profile to one example request.
 
     The page serves the profiled text and the client sends exactly that text, so a real-EMS run
-    never shows the neutral demo names next to a vendor Task-T.
+    never shows the neutral demo region next to a vendor Task-T.
     """
     if not neutral_region:
         neutral_region = _DEFAULT_NEUTRAL_REGION.get(language, "")
@@ -62,9 +54,6 @@ def profile_request_text(
         text,
         old_region=neutral_region,
         region=region,
-        old_sites=_DEFAULT_SITES.get(language, ()),
-        sites=sites,
-        language=language,
     )
 
 
@@ -73,12 +62,11 @@ def to_run_spec(
     *,
     language: str = LANGUAGE_ZH,
     region: str = "",
-    sites: tuple[str, ...] = (),
 ) -> RunSpec:
     """Convert one demonstration scenario into the core run specification.
 
-    ``region``/``sites`` apply the vendor profile to the example request. The Web UI serves the
-    same profiled text, and the client sends exactly that text, so the page and the wire agree.
+    ``region`` applies the vendor profile to the example request. The Web UI serves the same
+    profiled text, and the client sends exactly that text, so the page and the wire agree.
     """
     # These scenarios deliberately name an area the network does not serve; profiling that
     # placeholder to the vendor region would turn the negotiation case into a valid request.
@@ -88,7 +76,6 @@ def to_run_spec(
         resolve_user_request(scenario, language),
         language=language,
         region="" if scenario.name in unknown_region_scenarios else region,
-        sites=sites,
         neutral_region=_NEUTRAL_REGIONS.get(scenario.name, _DEFAULT_NEUTRAL_REGION).get(language, ""),
     )
     return RunSpec(
@@ -111,18 +98,16 @@ class DemoRunCatalog:
     Attributes:
         region: vendor region applied to every scenario request; empty keeps the neutral demo
             name.
-        sites: vendor sites applied when the scenario carries a site list.
     """
 
     region: str = ""
-    sites: tuple[str, ...] = ()
 
     @classmethod
     def from_config(cls, config: SampleConfig) -> DemoRunCatalog:
         """Build the catalog with the vendor profile selected by one configuration."""
         if config.discovery != DISCOVERY_EMS:
             return cls()
-        return cls(region=config.ems_region, sites=config.ems_sites)
+        return cls(region=config.ems_region)
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -131,6 +116,4 @@ class DemoRunCatalog:
 
     def spec(self, name: str, *, language: str = LANGUAGE_ZH) -> RunSpec:
         """Resolve one scenario name to its run specification."""
-        return to_run_spec(
-            get_scenario(name), language=language, region=self.region, sites=self.sites
-        )
+        return to_run_spec(get_scenario(name), language=language, region=self.region)

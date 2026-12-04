@@ -17,9 +17,8 @@
 | 4 | **北向账号 + 密码** | 换取 token | `A2AT_SAMPLE_EMS_TOKEN_USER` / `_VALUE` |
 | 5 | **回调可达地址**（客户网络能访问到本机） | 网管异步推送 Task 状态 | `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` |
 | 6 | **区域名** | 请求体里的区域标识 | `A2AT_SAMPLE_EMS_REGION` |
-| 7 | **站点名列表** | 请求体里的站点标识 | `A2AT_SAMPLE_EMS_SITES` |
-| 8 | 证书是否自签 | 决定要不要关 TLS 校验 | `A2AT_SAMPLE_EMS_VERIFY_TLS` |
-| 9 | 网管支持的协议：A2A-T 还是标准 A2A | 决定 `--protocol` | 命令行参数 |
+| 7 | 证书是否自签 | 决定要不要关 TLS 校验 | `A2AT_SAMPLE_EMS_VERIFY_TLS` |
+| 8 | 网管支持的协议：A2A-T 还是标准 A2A | 决定 `--protocol` | 命令行参数 |
 
 > **#2、#3 是最容易要错的两项。** 很多网管把 A2A 接口和鉴权接口放在**不同端口**上
 > （现场常见：A2A 在 `31127`，会话在 `27417`）。务必让客户直接给出**完整 URL**，不要自己拼。
@@ -71,9 +70,8 @@ A2AT_SAMPLE_EMS_TOKEN_VALUE=<password>
 # 自签证书环境设为 false；正式证书环境请改 true
 A2AT_SAMPLE_EMS_VERIFY_TLS=false
 
-# 网管服务的区域 / 站点（--ems 模式下会覆盖场景默认值）
+# 网管服务的区域（--ems 模式下会覆盖场景默认值）
 A2AT_SAMPLE_EMS_REGION=<served-region>
-A2AT_SAMPLE_EMS_SITES=<site-a>,<site-b>
 
 # 打开原始报文日志，对接问题必开
 A2AT_SAMPLE_EMS_WIRE_LOG=1
@@ -302,7 +300,6 @@ A2AT_SAMPLE_EMS_TOKEN_USER=<user>
 A2AT_SAMPLE_EMS_TOKEN_VALUE=<password>
 A2AT_SAMPLE_EMS_VERIFY_TLS=false
 A2AT_SAMPLE_EMS_REGION=<region>
-A2AT_SAMPLE_EMS_SITES=<site-a>,<site-b>
 A2AT_SAMPLE_EMS_WIRE_LOG=1
 
 # 回调（客户网络必须能访问到）

@@ -1285,8 +1285,7 @@ def main() -> int:
         f"pure_hop={resolved_config.pure_hop}, "
         f"pure_message_mode={resolved_config.pure_message_mode}, "
         f"intent_mode={resolved_config.intent_mode}, "
-        f"ems_region={resolved_config.ems_region or '-'}, "
-        f"ems_sites={','.join(resolved_config.ems_sites) or '-'}"
+        f"ems_region={resolved_config.ems_region or '-'}"
     )
 
     if args.ems:

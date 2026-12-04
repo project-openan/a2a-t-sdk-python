@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from ossagent.business.catalog import DemoRunCatalog
 from ossagent.business.scenario import (
     FINAL_STATE_NEGOTIATION_ENDED,
     FINAL_STATE_TASK_COMPLETED,
@@ -11,6 +14,7 @@ from ossagent.business.scenario import (
     ExpectedStep,
     resolve_user_request,
 )
+from shared.config import load_config
 from shared.run_constants import FINAL_STATE_INPUT_INVALID, MAX_ROUNDS, SUPPORTED_LANGUAGES
 
 from tests.support.scenario_scripts import SCRIPTED_DECISIONS
@@ -126,3 +130,24 @@ def test_expected_step_is_hashable_frozen_dataclass() -> None:
     step = ExpectedStep(actor="server", performative="PROPOSE", round=1)
 
     assert step.round == 1
+
+
+def test_a_leftover_ems_site_list_does_not_rewrite_the_example_request(tmp_path: Path) -> None:
+    """The site-list key is retired: a stale value must not change the visible request."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "A2AT_SAMPLE_DISCOVERY=ems\n"
+        "A2AT_SAMPLE_EMS_HOST=ems.example\n"
+        "A2AT_SAMPLE_EMS_TOKEN_USER=northbound\n"
+        "A2AT_SAMPLE_EMS_TOKEN_VALUE=secret\n"
+        "A2AT_SAMPLE_EMS_REGION=A2ATestRegion\n"
+        "A2AT_SAMPLE_EMS_SITES=OTHER_SITE,ANOTHER_SITE\n",
+        encoding="utf-8",
+    )
+
+    config = load_config(env_path=env_file)
+    request = DemoRunCatalog.from_config(config).spec("feasibility", language="en-US").user_request
+
+    assert "A2ATestRegion" in request
+    assert "OTHER_SITE" not in request
+    assert "NRES_XCS_6102937" in request

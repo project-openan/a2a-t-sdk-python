@@ -1215,12 +1215,10 @@ def _modify_request(config: SampleConfig, language: str) -> str:
     from ossagent.business.catalog import profile_request_text
 
     region = config.ems_region if config.discovery == DISCOVERY_EMS else ""
-    sites = config.ems_sites if config.discovery == DISCOVERY_EMS else ()
     return profile_request_text(
         resolve_modify_request(language),
         language=language,
         region=region,
-        sites=sites,
     )
 
 
