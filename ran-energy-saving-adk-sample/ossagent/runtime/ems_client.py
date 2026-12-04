@@ -28,10 +28,12 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import httpx
 from shared.trace import (
@@ -42,7 +44,6 @@ from shared.trace import (
 from shared.trace_propagation import (
     current_downstream_trace_id,
     current_parent_span_id,
-    current_vendor_traceparent,
     span_traceparent,
     vendor_request_span,
 )
@@ -72,6 +73,7 @@ from ossagent.runtime.transport.helpers import (
     _first_str,
     _frame_error_message,
     _is_hex,
+    _optional_str,
     _positive_number,
     _response_headers,
     _retry_after_seconds,
@@ -139,6 +141,62 @@ class EmsClient:
         # One EmsClient is shared by concurrent runs; the context variable keeps
         # each request's wire file private to its own asyncio task.
         self._wire_var: ContextVar[Path | None | object] = ContextVar(f"a2at_ems_wire_{id(self)}", default=_WIRE_UNSET)
+        #: SDK client-call observation, enabled by the runtime in ``both`` mode. When set, every
+        #: message send opens one SDK CLIENT span under the business request span.
+        self._sdk_config: Any | None = None
+        self._sdk_attributes: Mapping[str, object] | None = None
+
+    def enable_client_call_tracing(
+        self,
+        *,
+        config: Any,
+        attributes: Mapping[str, object] | None = None,
+    ) -> None:
+        """Open one A2A-T SDK CLIENT span per message send.
+
+        The span nests under the business request span, so the vendor's SERVER span joins a
+        protocol span that is itself part of the run's business subtree.
+        """
+        self._sdk_config = config
+        self._sdk_attributes = attributes
+
+    @contextmanager
+    def _client_call(
+        self,
+        operation: str,
+        payload: Mapping[str, object],
+        headers: dict[str, str],
+    ) -> Iterator[None]:
+        """Open the SDK CLIENT span of one message send, when tracing is enabled.
+
+        The parent is the business span traceparent already in ``headers``; the SDK call
+        overwrites that header with its own span, so the vendor joins the protocol span while
+        the span itself nests under the sample's EMS operation.
+        """
+        if self._sdk_config is None:
+            yield
+            return
+        from a2a_t.observability import a2at_client_call
+
+        message = payload.get("message")
+        fields = message if isinstance(message, Mapping) else {}
+        metadata = fields.get("metadata")
+        with a2at_client_call(
+            operation,
+            headers=headers,
+            task_id=_optional_str(fields.get("taskId")),
+            context_id=_optional_str(fields.get("contextId")),
+            message_id=_optional_str(fields.get("messageId")),
+            message_metadata=metadata if isinstance(metadata, Mapping) else None,
+            attributes=self._sdk_attributes,
+            config=self._sdk_config,
+        ):
+            # Temporary debug of the SDK client span / vendor-context join.
+            _LOGGER.info(
+                "ems client call traceparent: %s",
+                headers.get("traceparent", "") or "<empty>",
+            )
+            yield
 
     @property
     def config(self) -> EmsConfig:
@@ -222,7 +280,6 @@ class EmsClient:
         extension_header: str,
         *,
         span: object | None = None,
-        prefer_client_call: bool = False,
     ) -> dict[str, str]:
         """Return the headers of one A2A call."""
         headers = {
@@ -232,23 +289,18 @@ class EmsClient:
             "X-Auth-Token": token,
             "A2A-Version": "1.0",
         }
-        headers.update(self._traceparent_headers(span, prefer_client_call=prefer_client_call))
+        headers.update(self._traceparent_headers(span))
         if extension_header:
             headers["A2A-Extensions"] = extension_header
             headers["X-A2A-Extensions"] = extension_header
         return headers
 
-    def _traceparent_headers(
-        self,
-        span: object | None = None,
-        *,
-        prefer_client_call: bool = False,
-    ) -> dict[str, str]:
+    def _traceparent_headers(self, span: object | None = None) -> dict[str, str]:
         """Return the W3C header of the request span, empty when the call is not traced."""
-        traceparent = self._traceparent(span, prefer_client_call=prefer_client_call)
+        traceparent = self._traceparent(span)
         return {"traceparent": traceparent} if traceparent else {}
 
-    def _traceparent(self, span: object | None = None, *, prefer_client_call: bool = False) -> str:
+    def _traceparent(self, span: object | None = None) -> str:
         """Return the W3C ``traceparent`` correlating this call with the sample run.
 
         The header names the span created for *this* request: the vendor joins its backend trace
@@ -256,21 +308,10 @@ class EmsClient:
         exporter span the run root (or the downstream id's stable parent) is used; only a call
         with no span and no bound parent falls back to a generated id. Empty when the call runs
         outside a traced run.
-
-        ``prefer_client_call`` makes the request name the SDK CLIENT span bound by the observed
-        transport instead: the peer's SERVER entry span must nest under that protocol span, not
-        under the sample's business span. Only the A2A message send/stream uses it.
         """
-        # Temporary debug of the SDK client span / vendor-context join. The business span is
-        # logged even when the bound SDK span wins, so the two candidates can be compared.
+        # Temporary debug of the business span / vendor-context join.
         span_header = span_traceparent(span)
         _LOGGER.info("ems span traceparent: %s", span_header or "<empty>")
-        if prefer_client_call:
-            client_call = current_vendor_traceparent()
-            _LOGGER.info("ems client call traceparent: %s", client_call or "<empty>")
-            if client_call:
-                _LOGGER.info("EMS call traceparent=%s", client_call)
-                return client_call
         if span_header:
             _LOGGER.info("EMS call traceparent=%s", span_header)
             return span_header
@@ -302,120 +343,128 @@ class EmsClient:
         """
         token = await self.token()
         url = f"{self._config.a2a_base}/message:stream"
-        # The span covers the whole A2A stream exchange. Its id is what the vendor receives in
-        # ``traceparent``; a span created after the header was built could not name the request.
+        # The business span covers the whole A2A stream exchange. The SDK CLIENT span nests
+        # under it, and its id is what the vendor receives in ``traceparent``.
         with vendor_request_span("EMS message:stream", attributes={"url": url}) as span:
-            headers = self._headers(token, extension_header, span=span, prefer_client_call=True)
-            # Temporary debug of the wire header / vendor-context join.
-            _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
-            self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
-            _ems_span(
-                phase=PHASE_DISPATCH,
-                title="RAN A2A stream opened",
-                title_key="emsStream",
-                detail={"url": url, "a2aT": bool(extension_header)},
-            )
-            timeout = httpx.Timeout(
-                self._config.send_timeout,
-                connect=min(DEFAULT_EMS_CONNECT_TIMEOUT_SECONDS, self._config.send_timeout),
-            )
-            started = time.monotonic()
-            try:
-                async with self._http.stream(
-                    "POST", url, json=dict(payload), headers=headers, timeout=timeout
-                ) as response:
-                    if response.status_code != 200:
-                        body = (await response.aread()).decode("utf-8", "replace")
-                        self._record_failure_response(
+            headers = self._headers(token, extension_header, span=span)
+            with self._client_call("SendStreamingMessage", payload, headers):
+                # Temporary debug of the wire header / vendor-context join.
+                _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
+                self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
+                _ems_span(
+                    phase=PHASE_DISPATCH,
+                    title="RAN A2A stream opened",
+                    title_key="emsStream",
+                    detail={"url": url, "a2aT": bool(extension_header)},
+                )
+                timeout = httpx.Timeout(
+                    self._config.send_timeout,
+                    connect=min(DEFAULT_EMS_CONNECT_TIMEOUT_SECONDS, self._config.send_timeout),
+                )
+                started = time.monotonic()
+                try:
+                    async with self._http.stream(
+                        "POST", url, json=dict(payload), headers=headers, timeout=timeout
+                    ) as response:
+                        if response.status_code != 200:
+                            body = (await response.aread()).decode("utf-8", "replace")
+                            self._record_failure_response(
+                                response,
+                                url=url,
+                                elapsed_seconds=time.monotonic() - started,
+                            )
+                            raise EmsProtocolError(
+                                f"EMS A2A request returned HTTP {response.status_code}: "
+                                f"{_excerpt(body)}{_sse_lock_note(body)}",
+                                http_status=response.status_code,
+                                retry_after=_retry_after_seconds(response),
+                            )
+                        self._record_success_response(
                             response,
                             url=url,
                             elapsed_seconds=time.monotonic() - started,
+                            stream=True,
                         )
-                        raise EmsProtocolError(
-                            f"EMS A2A request returned HTTP {response.status_code}: "
-                            f"{_excerpt(body)}{_sse_lock_note(body)}",
-                            http_status=response.status_code,
-                            retry_after=_retry_after_seconds(response),
-                        )
-                    self._record_success_response(
-                        response,
-                        url=url,
-                        elapsed_seconds=time.monotonic() - started,
-                        stream=True,
-                    )
-                    lines = response.aiter_lines()
-                    # The EMS emits ``: heartbeat`` every 15 s forever, so an idle window measured
-                    # between *any* two lines never expires: the stream hung for minutes after the
-                    # Task went to WORKING and never reached polling. Only a ``data:`` frame proves
-                    # progress; heartbeats are skipped without moving ``idle_deadline``. Once a Task
-                    # is known, a process with a background tracker leaves the stream sooner and
-                    # hands that Task over; a negotiation without a Task keeps the normal window.
-                    idle_timeout = self._config.idle_timeout
-                    idle_deadline = time.monotonic() + idle_timeout
-                    while True:
-                        remaining = idle_deadline - time.monotonic()
-                        if remaining <= 0:
-                            # The switch to polling is a poll operation: the wire log keeps it,
-                            # the session trace does not.
-                            self._write_wire(
-                                "in",
-                                line=f": idle {idle_timeout:g}s without a data frame; polling",
-                            )
-                            _LOGGER.debug(
-                                "RAN stream idle for %gs; switching to task polling", idle_timeout
-                            )
-                            break
-                        try:
-                            line = await asyncio.wait_for(anext(lines), timeout=remaining)
-                        except StopAsyncIteration:
-                            break
-                        except asyncio.TimeoutError:
-                            continue
-                        self._write_wire("in", line=line)
-                        if not line.startswith("data:"):
-                            # ``: heartbeat`` comments and blank separator lines; they do not reset
-                            # the deadline.
-                            continue
-                        raw = line[5:].strip()
-                        if not raw:
-                            continue
+                        lines = response.aiter_lines()
+                        # The EMS emits ``: heartbeat`` every 15 s forever, so an idle window
+                        # measured between *any* two lines never expires: the stream hung for
+                        # minutes after the Task went to WORKING and never reached polling.
+                        # Only a ``data:`` frame proves progress; heartbeats are skipped without
+                        # moving ``idle_deadline``. Once a Task is known, a process with a
+                        # background tracker leaves the stream sooner and hands that Task over;
+                        # a negotiation without a Task keeps the normal window.
+                        idle_timeout = self._config.idle_timeout
                         idle_deadline = time.monotonic() + idle_timeout
-                        try:
-                            frame = json.loads(raw)
-                        except json.JSONDecodeError as exc:
-                            self.record_error(
-                                "ParseError",
-                                f"Invalid SSE data frame: {_excerpt(raw)}",
-                                {"line": line},
-                            )
-                            raise EmsProtocolError(f"Invalid SSE data frame: {_excerpt(raw)}") from exc
-                        if not isinstance(frame, dict):
-                            self.record_error(
-                                "ParseError",
-                                "SSE data frame is not a JSON object",
-                                frame,
-                            )
-                            raise EmsProtocolError("SSE data frame is not a JSON object")
-                        if "error" in frame:
-                            message = _frame_error_message(frame)
-                            self.record_error("EmsProtocolError", message, frame)
-                            _ems_span(
-                                phase=PHASE_EXECUTION,
-                                title="RAN side returned an error frame",
-                                title_key="emsError",
-                                detail={"message": message[:1000]},
-                            )
-                            raise EmsProtocolError(message)
-                        if self._config.defer_to_tracker and "task" in frame:
-                            task = frame.get("task")
-                            if isinstance(task, Mapping) and isinstance(task.get("id"), str):
-                                # The Task is now known: a process-owned tracker can take over after
-                                # the shorter silence instead of occupying this stream for the budget.
-                                idle_timeout = self._config.poll_after_silence
-                                idle_deadline = time.monotonic() + idle_timeout
-                        yield frame
-            except httpx.HTTPError as exc:
-                raise EmsProtocolError(f"EMS A2A request failed: {_http_error_detail(exc)}") from exc
+                        while True:
+                            remaining = idle_deadline - time.monotonic()
+                            if remaining <= 0:
+                                # The switch to polling is a poll operation: the wire log keeps
+                                # it, the session trace does not.
+                                self._write_wire(
+                                    "in",
+                                    line=f": idle {idle_timeout:g}s without a data frame; polling",
+                                )
+                                _LOGGER.debug(
+                                    "RAN stream idle for %gs; switching to task polling",
+                                    idle_timeout,
+                                )
+                                break
+                            try:
+                                line = await asyncio.wait_for(anext(lines), timeout=remaining)
+                            except StopAsyncIteration:
+                                break
+                            except asyncio.TimeoutError:
+                                continue
+                            self._write_wire("in", line=line)
+                            if not line.startswith("data:"):
+                                # ``: heartbeat`` comments and blank separator lines; they do
+                                # not reset the deadline.
+                                continue
+                            raw = line[5:].strip()
+                            if not raw:
+                                continue
+                            idle_deadline = time.monotonic() + idle_timeout
+                            try:
+                                frame = json.loads(raw)
+                            except json.JSONDecodeError as exc:
+                                self.record_error(
+                                    "ParseError",
+                                    f"Invalid SSE data frame: {_excerpt(raw)}",
+                                    {"line": line},
+                                )
+                                raise EmsProtocolError(
+                                    f"Invalid SSE data frame: {_excerpt(raw)}"
+                                ) from exc
+                            if not isinstance(frame, dict):
+                                self.record_error(
+                                    "ParseError",
+                                    "SSE data frame is not a JSON object",
+                                    frame,
+                                )
+                                raise EmsProtocolError("SSE data frame is not a JSON object")
+                            if "error" in frame:
+                                message = _frame_error_message(frame)
+                                self.record_error("EmsProtocolError", message, frame)
+                                _ems_span(
+                                    phase=PHASE_EXECUTION,
+                                    title="RAN side returned an error frame",
+                                    title_key="emsError",
+                                    detail={"message": message[:1000]},
+                                )
+                                raise EmsProtocolError(message)
+                            if self._config.defer_to_tracker and "task" in frame:
+                                task = frame.get("task")
+                                if isinstance(task, Mapping) and isinstance(task.get("id"), str):
+                                    # The Task is now known: a process-owned tracker can take
+                                    # over after the shorter silence instead of occupying this
+                                    # stream for the budget.
+                                    idle_timeout = self._config.poll_after_silence
+                                    idle_deadline = time.monotonic() + idle_timeout
+                            yield frame
+                except httpx.HTTPError as exc:
+                    raise EmsProtocolError(
+                        f"EMS A2A request failed: {_http_error_detail(exc)}"
+                    ) from exc
 
     async def send_message(
         self,
@@ -437,31 +486,34 @@ class EmsClient:
         # The request span is the parent the vendor's backend joins to; it must exist before
         # the header is built and cover the actual send.
         with vendor_request_span("EMS message:send", attributes={"url": url}) as span:
-            headers = self._headers(token, extension_header, span=span, prefer_client_call=True)
+            headers = self._headers(token, extension_header, span=span)
             headers["Accept"] = "application/json"
-            # Temporary debug of the wire header / vendor-context join.
-            _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
-            self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
-            _ems_span(
-                phase=PHASE_DISPATCH,
-                title="RAN A2A message sent",
-                title_key="emsSend",
-                detail={"url": url, "a2aT": bool(extension_header)},
-            )
-            timeout = httpx.Timeout(
-                self._config.send_timeout,
-                connect=min(DEFAULT_EMS_CONNECT_TIMEOUT_SECONDS, self._config.send_timeout),
-            )
-            started = time.monotonic()
-            try:
-                response = await self._http.post(
-                    url,
-                    json=dict(payload),
-                    headers=headers,
-                    timeout=timeout,
+            with self._client_call("SendMessage", payload, headers):
+                # Temporary debug of the wire header / vendor-context join.
+                _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
+                self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
+                _ems_span(
+                    phase=PHASE_DISPATCH,
+                    title="RAN A2A message sent",
+                    title_key="emsSend",
+                    detail={"url": url, "a2aT": bool(extension_header)},
                 )
-            except httpx.HTTPError as exc:
-                raise EmsProtocolError(f"EMS A2A request failed: {_http_error_detail(exc)}") from exc
+                timeout = httpx.Timeout(
+                    self._config.send_timeout,
+                    connect=min(DEFAULT_EMS_CONNECT_TIMEOUT_SECONDS, self._config.send_timeout),
+                )
+                started = time.monotonic()
+                try:
+                    response = await self._http.post(
+                        url,
+                        json=dict(payload),
+                        headers=headers,
+                        timeout=timeout,
+                    )
+                except httpx.HTTPError as exc:
+                    raise EmsProtocolError(
+                        f"EMS A2A request failed: {_http_error_detail(exc)}"
+                    ) from exc
         if response.status_code != 200:
             body = response.text
             headers_seen = _failure_headers(response)

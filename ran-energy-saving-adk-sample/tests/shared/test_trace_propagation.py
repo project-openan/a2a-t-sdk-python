@@ -16,16 +16,13 @@ from shared.trace_propagation import (
     current_decision_mode,
     current_downstream_trace_id,
     current_trace_id,
-    current_vendor_traceparent,
     current_workflow_trace,
     extract_trace_id,
     extract_traceparent,
     inject_outgoing,
     propagated_trace,
     reset_vendor_span_starter,
-    reset_vendor_traceparent,
     set_vendor_span_starter,
-    set_vendor_traceparent,
     span_traceparent,
     vendor_request_span,
 )
@@ -396,26 +393,3 @@ async def test_the_middleware_binds_the_incoming_decision_mode() -> None:
 
     assert seen == ["confirm"]
     assert current_decision_mode() == ""
-
-
-def test_a_bound_vendor_traceparent_is_returned_only_inside_its_scope() -> None:
-    """The transport binds the SDK CLIENT span so the vendor joins that span, not the vendor one."""
-    traceparent = f"00-{_TRACE_ID}-0123456789abcdef-01"
-
-    token = set_vendor_traceparent(traceparent)
-    try:
-        assert current_vendor_traceparent() == traceparent
-    finally:
-        reset_vendor_traceparent(token)
-
-    assert current_vendor_traceparent() == ""
-
-
-def test_an_invalid_vendor_traceparent_is_ignored() -> None:
-    """A malformed override must never reach the vendor; the call falls back to its own span."""
-    for invalid in ("", "not-a-traceparent", f"00-{'0' * 32}-0123456789abcdef-01"):
-        token = set_vendor_traceparent(invalid)
-        try:
-            assert current_vendor_traceparent() == ""
-        finally:
-            reset_vendor_traceparent(token)
