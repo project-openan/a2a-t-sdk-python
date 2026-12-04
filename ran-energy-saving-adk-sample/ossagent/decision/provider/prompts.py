@@ -82,7 +82,6 @@ def build_decision_instruction(
     *,
     user_request: str | None = None,
     current_task_t: str | None = None,
-    conversation_context: str | None = None,
     decision_basis: DecisionBasis | None = None,
     policy: ClientPolicy | None = None,
 ) -> str:
@@ -90,13 +89,14 @@ def build_decision_instruction(
 
     These blocks are constant for a run. Putting them in the instruction keeps them out of the
     session event log, so a multi-round negotiation does not replay the shared principles once per
-    earlier round. The per-turn proposal facts stay in the user prompt.
+    earlier round. The per-turn proposal facts — including the earlier rounds of this negotiation —
+    stay in the user prompt: the instruction is built once per model call from run-level state, and
+    a block that changes every round must not live there.
     """
     blocks = (
         base.strip(),
         _original_request_block(user_request).rstrip(),
         _current_task_t_block(current_task_t).rstrip(),
-        _conversation_context_block(conversation_context).rstrip(),
         _decision_basis_block(decision_basis).rstrip(),
         _policy_block(policy).rstrip(),
     )
@@ -122,21 +122,26 @@ def build_decision_prompt(
     rule is never restated per turn. Dynamic instruction mode moves the per-run facts to the
     instruction and passes ``include_static_blocks=False``; the legacy prompt mode keeps them here.
 
+    The conversation context stays in this per-turn prompt in both modes: it lists the earlier
+    rounds of the negotiation, which changes on every round. Keeping it in the instruction made a
+    multi-round reply lose its own history, so the model repeated the same answer to the same
+    objection (yellow-zone run 4673925a).
+
     The original user request matters for target/feasibility proposals: their rendered content
     states the conflict but not the concrete throughput target, so a model without the request
     cannot propose a corrected, non-overlapping target and tends to loop through the tools. The
-    conversation context carries earlier turns so a follow-up keeps the same intent. The decision
-    basis (shared principles plus optional case conditions) is the client's own acceptance ground.
+    decision basis (shared principles plus optional case conditions) is the client's own
+    acceptance ground.
     """
     static = (
         f"{_original_request_block(user_request)}"
         f"{_current_task_t_block(current_task_t)}"
-        f"{_conversation_context_block(conversation_context)}"
         f"{_decision_basis_block(decision_basis)}"
         f"{_policy_block(policy)}"
         if include_static_blocks
         else ""
     )
+    history = _conversation_context_block(conversation_context)
     options = ""
     if propose.options is not None and propose.options.options:
         values = "; ".join(option.value for option in propose.options.options if option.value)
@@ -153,6 +158,7 @@ def build_decision_prompt(
         f"Round: {session.round} of {session.max_rounds}\n"
         f"Proposal template: {propose.template_uri or 'unknown'}\n"
         f"{static}"
+        f"{history}"
         "Proposal content:\n"
         f"{propose.content}\n\n"
         f"{options}"

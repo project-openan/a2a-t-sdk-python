@@ -75,6 +75,12 @@ _ROUND_BUDGET_EXHAUSTED_REASON: Final[str] = (
     "协商轮数已用尽（{rounds} 轮），厂商仍在要求确认；未再作答，下游回执与意图已保留。"
 )
 
+#: Reason recorded when the vendor repeats its question and the client's answer would be identical.
+_REPEATED_ANSWER_REASON: Final[str] = (
+    "第 {round} 轮厂商重复了上一轮的问题，而本次答复与上一轮逐字相同；"
+    "未再重复发送，协商按未收敛收尾，下游回执与意图已保留。"
+)
+
 
 async def run_pure_client_flow(
     *,
@@ -199,6 +205,8 @@ async def _drive_negotiation(
 ) -> ClientFlowResult:
     """Answer the negotiated rounds of one already-sent pure request."""
     rounds = 0
+    last_question: str | None = None
+    last_answer: str | None = None
     while rounds < max_rounds:
         pending = _pending_negotiation(batch, allow_plain_question=plain_questions)
         if pending is None:
@@ -234,6 +242,23 @@ async def _drive_negotiation(
                 },
             )
             break
+        question = _text(pending.get("text"))
+        if last_answer is not None and text.strip() == last_answer and question == last_question:
+            # The vendor repeated the same question and the decision produced the same answer
+            # again: sending it a second time cannot converge (yellow-zone run 4673925a spent three
+            # rounds on it). Stop here and keep the reason; the round history fix is what lets the
+            # model make a different, further concession instead.
+            result.error = _REPEATED_ANSWER_REASON.format(round=rounds + 1)
+            _emit_flow_note(
+                trace_sink,
+                kind="answer_repeated",
+                title="Pure A2A answer repeated; stopped before sending it again",
+                round_number=rounds + 1,
+                context_id=_text(pending.get("context_id")),
+                detail={"reason": result.error, "question": question, "answer": text},
+            )
+            break
+        last_question, last_answer = question, text.strip()
         if on_answer is not None:
             await on_answer(pending, text)
         # A vendor question may carry no conversation ids (a standalone ROLE_AGENT message).
