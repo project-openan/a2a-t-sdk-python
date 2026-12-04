@@ -57,6 +57,9 @@ class _SdkObservedTransport:
 
         message = request.message
         traceparent = current_traceparent()
+        # Temporary debug: the parent the SDK CLIENT span will hang under, before the SDK
+        # overwrites the header with its own span id.
+        _LOGGER.info("outgoing parent traceparent: %s", traceparent or "<empty>")
         headers: dict[str, str] = {"traceparent": traceparent} if traceparent else {}
         with a2at_client_call(
             self._operation,
