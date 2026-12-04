@@ -263,6 +263,8 @@ class EmsClient:
         """
         if prefer_client_call:
             client_call = current_vendor_traceparent()
+            # Temporary debug of the SDK client span / vendor-context join.
+            _LOGGER.info("ems client call traceparent: %s", client_call[:20] or "<empty>")
             if client_call:
                 _LOGGER.info("EMS call traceparent=%s", client_call)
                 return client_call
