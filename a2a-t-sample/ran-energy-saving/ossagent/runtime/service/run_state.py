@@ -789,7 +789,21 @@ class RunState:
         applied = self.latest_status_timestamp
         if incoming is None or applied is None:
             return False
-        return incoming < applied
+        if incoming >= applied:
+            return False
+        state = _string_value(event.get("state"))
+        if state is not None and state != self.latest_task_state:
+            # A state that differs from the applied one is exactly what a stale filter must not
+            # hide silently: record both clocks so a field run can tell a vendor replay from the
+            # answer to the request just sent.
+            _LOGGER.info(
+                "ignoring stale status for run %s: state=%s timestamp=%s < applied %s",
+                self.run_id,
+                state,
+                incoming,
+                applied,
+            )
+        return True
 
     def _promote_intent_span(self, intent: Mapping[str, object]) -> None:
         """Give the pure-A2A business intent its own span.

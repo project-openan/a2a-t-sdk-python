@@ -277,3 +277,43 @@ async def test_the_ems_transport_wraps_each_send_in_one_client_span(
     assert captured["context_id"] == "ctx-1"
     assert captured["message_id"] == "msg-1"
     assert captured["message_metadata"] == {"a2at.extension": "Task-T"}
+
+
+class _SinkInnerTransport(_InnerTransport):
+    """Inner transport exposing the live-event hook the wrapper must delegate."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sinks: list[Any] = []
+
+    def set_event_sink(self, event_sink: Any) -> None:
+        self.sinks.append(event_sink)
+
+
+def test_the_observed_wrapper_forwards_the_live_event_sink() -> None:
+    """Without the delegation the run sees every event only after ``send`` returns."""
+    inner = _SinkInnerTransport()
+    transport = client_runtime._SdkObservedTransport(
+        inner,
+        config=cast(Any, _config(trace_source="both")),
+        operation="SendMessage",
+    )
+
+    def sink(event: dict[str, object]) -> None:
+        del event
+
+    setter = getattr(transport, "set_event_sink", None)
+    assert callable(setter)
+    setter(sink)
+
+    assert inner.sinks == [sink]
+
+
+def test_the_observed_wrapper_does_not_invent_a_missing_event_sink() -> None:
+    transport = client_runtime._SdkObservedTransport(
+        _InnerTransport(),
+        config=cast(Any, _config(trace_source="both")),
+        operation="SendMessage",
+    )
+
+    assert getattr(transport, "set_event_sink", None) is None

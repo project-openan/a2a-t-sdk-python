@@ -32,6 +32,17 @@ class _SdkObservedTransport:
         self._config = config
         self._operation = operation
 
+    def __getattr__(self, name: str) -> Any:
+        """Delegate capabilities this decorator does not override.
+
+        ``set_event_sink`` matters: without it the client flow cannot attach its live observer,
+        so the run sees every event only after ``send`` returns -- a 120 s webhook phase then
+        hides the vendor's ``WORKING`` acceptance from the page and the tester until it is over.
+        """
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return getattr(self._transport, name)
+
     async def send(self, request: Any, call_context: ClientCallContext) -> list[dict[str, object]]:
         """Send one message inside one SDK CLIENT span."""
         from a2a_t.observability import a2at_client_call
