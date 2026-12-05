@@ -19,7 +19,7 @@ from ossagent.business.served_areas import (
     build_area_proposal_text,
     detect_language,
     match_served_areas,
-    resolve_served_area,
+    serves_area,
 )
 from protocol.negotiation_kind import NegotiationKind
 from protocol.target_grammar import find_segments
@@ -224,6 +224,16 @@ def _missing_required_params(
 class RanDataTaskTPrecheck:
     """Demo precheck: required caller fields, overlapping targets, impossible outage guarantees."""
 
+    def __init__(self, served_region: str = "") -> None:
+        """Create one precheck.
+
+        Args:
+            served_region: the region this deployment serves (``A2AT_SAMPLE_EMS_REGION``). It is
+                accepted in addition to the neutral demo areas, so a corpus request naming the
+                configured region does not open an area negotiation against the local server.
+        """
+        self._served_region = served_region.strip()
+
     def __call__(
         self,
         filled: FilledParamData,
@@ -252,7 +262,11 @@ class RanDataTaskTPrecheck:
                 detail=f"required fields are missing: {', '.join(missing)}",
             )
         region = checked.get("region")
-        if isinstance(region, str) and region.strip() and resolve_served_area(region) is None:
+        if (
+            isinstance(region, str)
+            and region.strip()
+            and not serves_area(region, configured_region=self._served_region)
+        ):
             matches = match_served_areas(region)
             language = detect_language(f"{region} {prompt or ''}")
             return PrecheckFinding(

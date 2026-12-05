@@ -11,6 +11,7 @@ from ossagent.business.served_areas import (
     normalize_area,
     recommended_area,
     resolve_served_area,
+    serves_area,
 )
 
 
@@ -67,3 +68,15 @@ def test_options_payload_marks_the_recommended_area() -> None:
     selected = [option for option in options if option["recommended"]]
     assert len(selected) == 1
     assert selected[0]["labels"]["zh-CN"] == "区域 B"
+
+
+def test_the_configured_region_is_served() -> None:
+    """The deployment serves the region it is configured with, not only the demo catalog."""
+    assert serves_area("A2ATestRegion") is False
+    assert serves_area("A2ATestRegion", configured_region="A2ATestRegion") is True
+    assert serves_area("a2atestregion", configured_region="A2ATestRegion") is True
+    assert serves_area("A2ATestRegion9", configured_region="A2ATestRegion") is False
+
+
+def test_the_demo_areas_stay_served_with_a_configured_region() -> None:
+    assert serves_area("Region A", configured_region="A2ATestRegion") is True

@@ -215,7 +215,8 @@ EMS_REQUEST_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_EMS_REQUEST_TIMEOUT_SECONDS"
 #: Budget of one ``message:send`` (Create / Modify / negotiation answer). The vendor's Create can
 #: take 200+ seconds; GET/poll/cancel keep the shorter request timeout.
 EMS_SEND_TIMEOUT_ENV_KEY = "A2AT_SAMPLE_EMS_SEND_TIMEOUT_SECONDS"
-#: Region the vendor EMS serves. When set, ``--ems`` overrides the scenario region with it.
+#: Region the deployment serves. A real-EMS run overrides the scenario region with it; the local
+#: reference server accepts it as a served area as well, and the tester's paired baseline names it.
 EMS_REGION_ENV_KEY = "A2AT_SAMPLE_EMS_REGION"
 #: Whether the raw EMS exchange is written to ``runs/<runId>/wire.jsonl``.
 EMS_WIRE_LOG_ENV_KEY = "A2AT_SAMPLE_EMS_WIRE_LOG"
