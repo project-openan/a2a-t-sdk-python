@@ -54,6 +54,8 @@ async def test_root_serves_the_presentation_shell(client: httpx.AsyncClient) -> 
     page = response.text
     assert "/static/app.css" in page
     assert "/static/js/main.js" in page
+    assert 'href="/tester"' in page
+    assert 'id="nav-tester"' in page
     for marker in (
         'id="scenario-select"',
         'id="theme-toggle"',

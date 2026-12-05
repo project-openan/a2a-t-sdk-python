@@ -14,6 +14,9 @@ import {
 const STAGE_ORDER = ["intent", "task_t", "validate", "send", "negotiate", "accepted", "working", "final"];
 const language = document.querySelector('meta[name="a2at-language"]')?.content || "zh-CN";
 const copy = copyFor(language);
+// The standalone run-detail page serves this same shell with the run id in a meta tag; it then
+// renders that one run instead of the console.
+const detailRunId = document.querySelector('meta[name="a2at-detail-run"]')?.content || "";
 // The validate stage asks whether the Task-T is intercepted before sending, not whether the
 // task succeeded: the acceptance column it judges is "拦截".
 const STAGE_LABELS = stageLabels(copy);
@@ -32,6 +35,7 @@ const state = {
   exporting: false,
   tab: "catalog",
   drawer: { item: null, tab: "result", caseDoc: null, loading: false },
+  detailPersisted: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -939,6 +943,11 @@ function runLine(tag, runId) {
   const line = el("div", "run-line");
   if (tag) line.append(el("span", "run-tag", tag));
   line.append(runLink(runId, shortId(runId)));
+  const page = el("a", "run-link", t(copy, "drawer.openPageShort"));
+  page.href = `/runs/${encodeURIComponent(runId)}`;
+  page.target = "_blank";
+  page.rel = "noopener noreferrer";
+  line.append(document.createTextNode(" · "), page);
   return line;
 }
 
@@ -1293,7 +1302,11 @@ function renderResultTab(item, body) {
         const wire = el("a", "run-link", `wire ${attempt.runId}`);
         wire.href = `/api/runs/${encodeURIComponent(attempt.runId)}/wire`;
         wire.target = "_blank";
-        line.append(document.createTextNode(" "), wire);
+        const page = el("a", "run-link", t(copy, "drawer.openPageShort"));
+        page.href = `/runs/${encodeURIComponent(attempt.runId)}`;
+        page.target = "_blank";
+        page.rel = "noopener noreferrer";
+        line.append(document.createTextNode(" "), wire, document.createTextNode(" · "), page);
       }
       block.append(line);
     }
@@ -1467,16 +1480,22 @@ async function ensureCaseDoc(item) {
 
 function drawerRuns(item) {
   const runs = [];
-  const baseline = item.baseline && typeof item.baseline === "object" ? item.baseline : null;
+  const baseline = item?.baseline && typeof item.baseline === "object" ? item.baseline : null;
   if (baseline?.runId) {
     runs.push({ key: "baseline", label: t(copy, "runTag.baseline"), runId: String(baseline.runId) });
   }
-  if (item.runId) {
+  if (item?.runId) {
     runs.push({
       key: "modify",
       label: runs.length ? t(copy, "runTag.modify") : t(copy, "runTag.run"),
       runId: String(item.runId),
     });
+  }
+  // A shared detail link may name a run the item no longer carries (a rerun replaces item.runId
+  // and moves the old attempt into attempts[]). Pin it so the page never shows another run's
+  // trace or exchanges.
+  if (state.drawer?.runId && !runs.some((run) => run.runId === state.drawer.runId)) {
+    runs.push({ key: "run", label: t(copy, "runTag.run"), runId: state.drawer.runId });
   }
   return runs;
 }
@@ -1484,6 +1503,9 @@ function drawerRuns(item) {
 function activeDrawerRun(item) {
   const runs = drawerRuns(item);
   if (!runs.length) return null;
+  if (state.drawer?.runId) {
+    return runs.find((run) => run.runId === state.drawer.runId) || runs[runs.length - 1];
+  }
   return runs.find((run) => run.key === state.drawer.run) || runs[runs.length - 1];
 }
 
@@ -1539,6 +1561,7 @@ async function refreshTraceDoc(item) {
 }
 
 function drawerSignature(item) {
+  if (!item) return "";
   const stages = item.stages && typeof item.stages === "object" ? item.stages : {};
   const baseline =
     item.baseline && typeof item.baseline === "object"
@@ -1609,6 +1632,9 @@ function renderTraceTab(item, body) {
       button.type = "button";
       button.addEventListener("click", () => {
         state.drawer.run = run.key;
+        // On the detail page the URL pins one run; an explicit switch moves the pin so the trace
+        // and the head link follow the run the operator is looking at.
+        state.drawer.runId = run.runId;
         state.drawer.traceDoc = null;
         state.drawer.traceRunId = "";
         state.drawer.traceStatus = "";
@@ -1710,7 +1736,10 @@ function renderExchangesTab(item, body) {
 function renderDrawer() {
   const drawer = state.drawer;
   const item = drawer.item;
-  if (!item) return;
+  if (!item) {
+    renderRunOnly();
+    return;
+  }
   const protocol = item.protocol === "a2a-t" ? "A2A-T" : "A2A";
   const roundNote =
     item.round && state.batch?.rounds > 1 ? t(copy, "drawer.roundNote", { round: item.round }) : "";
@@ -1723,6 +1752,15 @@ function renderDrawer() {
   } else {
     langfuseLink.removeAttribute("href");
     langfuseLink.hidden = true;
+  }
+  const pageLink = $("drawer-open-page");
+  const pageRun = activeDrawerRun(item);
+  if (pageRun && drawer.preview !== true) {
+    pageLink.href = `/runs/${encodeURIComponent(pageRun.runId)}`;
+    pageLink.hidden = false;
+  } else {
+    pageLink.removeAttribute("href");
+    pageLink.hidden = true;
   }
   $("drawer-tab-result").hidden = drawer.preview === true;
   $("drawer-tab-result").classList.toggle("active", drawer.tab === "result");
@@ -1803,8 +1841,250 @@ function switchDrawerTab(tab) {
 }
 
 function closeDrawer() {
+  // On the standalone page the drawer *is* the page; Escape must not blank it.
+  if (detailRunId) return;
   $("drawer").hidden = true;
   $("drawer-backdrop").hidden = true;
+}
+
+/* ------------------------------------------------------- run detail page */
+
+let detailPolling = null;
+// Guards a wire fetch that finishes after the page re-rendered: only the latest render appends.
+let runWireToken = 0;
+
+function detailTerminal(payload) {
+  if (!payload) return true;
+  if (!payload.item) {
+    // A run-level page has nothing left to change once the live run ends; a persisted-only run
+    // will never change.
+    return payload.run?.live !== true || payload.run?.status !== "running";
+  }
+  return !["pending", "running"].includes(payload.item.status);
+}
+
+function showDetailError(message) {
+  const body = $("drawer-body");
+  clear(body);
+  body.append(el("p", "status-line error", message));
+  $("drawer").hidden = false;
+  $("drawer-backdrop").hidden = true;
+}
+
+function renderRunOnlyFacts(body, payload) {
+  const run = payload.run || {};
+  const block = el("section", "diff-block");
+  const head = el("div", "diff-head");
+  head.append(el("strong", "", t(copy, "detail.runFacts")));
+  block.append(head);
+  block.append(
+    contextTable([
+      { label: "runId", value: payload.runId, runId: payload.runId },
+      { label: "status", value: run.status || "" },
+      { label: "protocol", value: run.protocol || "" },
+      { label: "scenario", value: run.scenario || "" },
+      { label: "taskId", value: run.remoteTaskId || "" },
+      { label: "userRequest", value: run.userRequest || "" },
+    ]),
+  );
+  body.append(block);
+  if (payload.persisted) body.append(el("p", "status-line", t(copy, "detail.persisted")));
+}
+
+function renderRunOnly() {
+  const payload = state.detailRun;
+  if (!payload) return;
+  const drawer = state.drawer;
+  $("drawer-title").textContent = t(copy, "detail.runTitle", { run: shortId(payload.runId) });
+  const pageLink = $("drawer-open-page");
+  pageLink.removeAttribute("href");
+  pageLink.hidden = true;
+  $("drawer-langfuse").removeAttribute("href");
+  $("drawer-langfuse").hidden = true;
+  // There is no tester item, so the case-level views do not apply.
+  $("drawer-tab-result").hidden = true;
+  $("drawer-tab-case").hidden = true;
+  $("drawer-tab-trace").hidden = false;
+  $("drawer-tab-exchanges").hidden = false;
+  $("drawer-tab-result").classList.remove("active");
+  $("drawer-tab-trace").classList.toggle("active", drawer.tab !== "exchanges");
+  $("drawer-tab-exchanges").classList.toggle("active", drawer.tab === "exchanges");
+  const body = $("drawer-body");
+  clear(body);
+  renderRunOnlyFacts(body, payload);
+  if (drawer.tab === "exchanges") void renderRunWireTab(body, payload.runId);
+  else renderTraceTab(null, body);
+}
+
+async function renderRunWireTab(body, runId) {
+  const token = ++runWireToken;
+  try {
+    const response = await fetch(`/api/runs/${encodeURIComponent(runId)}/wire`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const document_ = await response.json();
+    const records = Array.isArray(document_.records) ? document_.records : [];
+    if (token !== runWireToken || state.drawer?.tab !== "exchanges") return;
+    if (!records.length) {
+      body.append(el("p", "status-line", t(copy, "exchange.empty")));
+      return;
+    }
+    for (const record of records) {
+      const block = el("section", "diff-block");
+      const head = el("div", "diff-head");
+      head.append(el("strong", "", String(record.direction || record.event || "frame")));
+      const at = record.ts || record.timestamp || "";
+      if (at) head.append(el("span", "summary", String(at)));
+      block.append(head);
+      block.append(el("pre", "mono case-pre", textBlock(record.payload ?? record)));
+      body.append(block);
+    }
+  } catch (error) {
+    if (token !== runWireToken) return;
+    body.append(
+      el(
+        "p",
+        "status-line error",
+        t(copy, "detail.wireFailed", { error: error.message || String(error) }),
+      ),
+    );
+  }
+}
+
+function applyDetail(payload) {
+  const previous = state.drawer || {};
+  const item = payload.item;
+  state.detailRun = null;
+  state.batch = { rounds: payload.batch?.rounds || 1, batchId: payload.batch?.batchId || "" };
+  state.detailPersisted = payload.persisted === true;
+  state.drawer = {
+    item,
+    index: null,
+    tab: previous.tab || "result",
+    protocol: item.protocol,
+    preview: false,
+    caseDoc: previous.caseDoc || null,
+    loading: false,
+    error: "",
+    // The URL pins the requested run; an explicit in-page switch keeps the operator's choice.
+    runId: previous.runId || payload.runId,
+    run: previous.run || (payload.role === "baseline" ? "baseline" : "modify"),
+    traceDoc: previous.traceDoc || null,
+    traceRunId: previous.traceRunId || "",
+    traceStatus: previous.traceStatus || "",
+    traceLoading: false,
+    traceError: "",
+    signature: drawerSignature(item),
+  };
+  document.title = t(copy, "detail.pageTitle", { runId: payload.runId });
+  $("detail-run-id").textContent =
+    `${payload.runId} · ${payload.batch?.batchId || ""} · #${String(payload.caseId).padStart(2, "0")}`;
+  $("detail-status").textContent = payload.persisted
+    ? t(copy, "detail.persisted")
+    : statusLabel(item.status);
+  $("drawer").hidden = false;
+  $("drawer-backdrop").hidden = true;
+  renderDrawer();
+}
+
+function applyRunOnly(payload) {
+  const previous = state.drawer || {};
+  state.detailRun = payload;
+  state.batch = null;
+  state.detailPersisted = payload.persisted === true;
+  state.drawer = {
+    item: null,
+    index: null,
+    tab: previous.tab === "exchanges" ? "exchanges" : "trace",
+    protocol: payload.run?.protocol || "",
+    preview: false,
+    caseDoc: null,
+    loading: false,
+    error: "",
+    runId: payload.runId,
+    run: "run",
+    traceDoc: null,
+    traceRunId: "",
+    traceStatus: "",
+    traceLoading: false,
+    traceError: "",
+    signature: `${payload.run?.live}:${payload.run?.status}`,
+  };
+  document.title = t(copy, "detail.pageTitle", { runId: payload.runId });
+  $("detail-run-id").textContent = payload.runId;
+  $("detail-status").textContent = payload.persisted
+    ? t(copy, "detail.persisted")
+    : statusLabel(payload.run?.status || "");
+  $("drawer").hidden = false;
+  $("drawer-backdrop").hidden = true;
+  renderDrawer();
+  void ensureTraceDoc(null);
+}
+
+async function refreshDetail(runId) {
+  const response = await fetch(`/api/runs/${encodeURIComponent(runId)}/detail`);
+  if (response.status === 404) {
+    stopDetailPolling();
+    showDetailError(t(copy, "detail.missing", { runId }));
+    return null;
+  }
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || response.statusText);
+  const signature = payload.item
+    ? drawerSignature(payload.item)
+    : `${payload.run?.live}:${payload.run?.status}`;
+  const changed =
+    signature !== state.drawer?.signature ||
+    (payload.persisted === true) !== state.detailPersisted;
+  if (changed) {
+    if (payload.item) applyDetail(payload);
+    else applyRunOnly(payload);
+  }
+  if (state.drawer?.tab === "trace" && state.drawer?.runId) {
+    void refreshTraceDoc(state.drawer.item);
+  }
+  return payload;
+}
+
+function stopDetailPolling() {
+  if (detailPolling !== null) window.clearInterval(detailPolling);
+  detailPolling = null;
+}
+
+function startDetailPolling(runId) {
+  stopDetailPolling();
+  detailPolling = window.setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const payload = await refreshDetail(runId);
+      if (payload && detailTerminal(payload)) stopDetailPolling();
+    } catch (error) {
+      // A transient read failure must not close the page; keep polling.
+      $("detail-status").textContent = error.message || String(error);
+    }
+  }, 3000);
+}
+
+async function copyRunLink(runId) {
+  const url = `${location.origin}/runs/${encodeURIComponent(runId)}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast(t(copy, "detail.copied"));
+  } catch {
+    showToast(url, "", 0);
+  }
+}
+
+async function initDetail(runId) {
+  document.body.classList.add("detail-mode");
+  $("detail-nav").hidden = false;
+  $("drawer-close").hidden = true;
+  $("detail-copy").addEventListener("click", () => void copyRunLink(runId));
+  try {
+    const payload = await refreshDetail(runId);
+    if (payload && !detailTerminal(payload)) startDetailPolling(runId);
+  } catch (error) {
+    showDetailError(error.message || String(error));
+  }
 }
 
 /* -------------------------------------------------------------------- tabs */
@@ -1866,13 +2146,20 @@ function wireEvents() {
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closeDrawer();
   });
-  window.addEventListener("beforeunload", stopPolling);
+  window.addEventListener("beforeunload", () => {
+    stopPolling();
+    stopDetailPolling();
+  });
 }
 
 async function init() {
   applyDataI18n(document, copy);
   document.documentElement.removeAttribute("data-locale-pending");
   wireEvents();
+  if (detailRunId) {
+    await initDetail(detailRunId);
+    return;
+  }
   await loadMeta();
   await loadCatalog();
   await loadHistory();

@@ -30,7 +30,7 @@ from shared.run_constants import (
 from shared.trace import TraceRecorder
 from testing.corpus.runner import load_cases
 from testing.tester.decisions import pure_answers
-from testing.tester.service import (
+from testing.tester.constants import (
     DEFAULT_CONCURRENCY,
     DEFAULT_ROUNDS,
     MAX_CONCURRENCY,

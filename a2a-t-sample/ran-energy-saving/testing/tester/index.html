@@ -23,10 +23,37 @@
       }
     })();
   </script>
+  <script>
+    // A shared /runs link carries no token. On a token-protected deployment the recipient opens
+    // it once with ?token=…; park it in the same UI cookie the main page uses and strip it from
+    // the address bar, exactly like the presentation page.
+    (() => {
+      try {
+        const params = new URLSearchParams(location.search);
+        const token = params.get("token");
+        if (!token) return;
+        document.cookie = `a2at_ui_token=${encodeURIComponent(token)}; Path=/; SameSite=Strict`;
+        params.delete("token");
+        const query = params.toString();
+        const suffix = query ? `?${query}` : "";
+        history.replaceState(null, "", `${location.pathname}${suffix}${location.hash}`);
+      } catch {
+        // Storage and cookies can be unavailable; the server still decides.
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="/tester/app.css">
   <script type="module" src="/tester/main.js"></script>
 </head>
 <body>
+  <div class="detail-nav" id="detail-nav" hidden>
+    <a class="ghost" href="/tester" data-i18n="detail.back">返回控制台</a>
+    <span class="detail-run" id="detail-run-id"></span>
+    <span class="status-line" id="detail-status"></span>
+    <button class="secondary" id="detail-copy" type="button" data-i18n="detail.copy">复制链接</button>
+    <a class="ghost" href="/" data-i18n="nav.demo">演示页面</a>
+  </div>
+
   <header class="top">
     <div class="brand">
       <span class="mark" aria-hidden="true">A2A-T</span>
@@ -209,6 +236,15 @@
     <div class="drawer-head">
       <h2 id="drawer-title" data-i18n="drawer.title">用例详情</h2>
       <div class="drawer-tools">
+        <a
+          id="drawer-open-page"
+          class="run-link"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+          hidden
+          data-i18n="drawer.openPage"
+        >在新标签页打开</a>
         <a
           id="drawer-langfuse"
           class="run-link drawer-langfuse"

@@ -794,6 +794,7 @@ def create_app(
         server_url=server_url,
         server_auth_token=config.server_auth_token,
         runs_dir=resolved_runs_dir,
+        client_db_path=config.client_db_path,
         ems_enabled=resolved_ems,
         language=config.language,
         model_mode=config.model_mode,
