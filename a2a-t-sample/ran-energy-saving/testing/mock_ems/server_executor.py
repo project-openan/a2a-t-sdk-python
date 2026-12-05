@@ -1096,6 +1096,14 @@ class NegotiationAgentExecutor(AgentExecutor):
         # accept/reject/abort messages of the same context reuse it for trace correlation.
         self._run_ids: dict[str, str] = {}
         self._run_ids_lock = threading.Lock()
+        # One message at a time per Task. A follow-up can arrive while the Task's previous
+        # execution is still running (a Modify is sent as soon as the baseline Create is
+        # accepted); without this lock the two executions interleave their status updates and
+        # artifacts, and the follow-up reads the snapshot the first one has not finished writing.
+        # Only the A2A task that owns the Task serializes: requests for different Tasks run in
+        # parallel as before.
+        self._task_locks: dict[str, asyncio.Lock] = {}
+        self._task_locks_guard = threading.Lock()
 
     @property
     def handler(self) -> TaskRequestHandler:
@@ -1169,8 +1177,23 @@ class NegotiationAgentExecutor(AgentExecutor):
                     )
                     reset_request_trace(token)
 
+    def _task_lock(self, context: RequestContext) -> asyncio.Lock | None:
+        """Return the per-Task lock of this request, ``None`` for a request without an id."""
+        current = context.current_task
+        key = (current.id if current is not None else "") or context.task_id or context.context_id or ""
+        if not key:
+            return None
+        with self._task_locks_guard:
+            return self._task_locks.setdefault(key, asyncio.Lock())
+
     async def _dispatch(self, context: RequestContext, event_queue: EventQueue) -> str:
-        """Route one request outcome and return the request-level outcome name."""
+        """Route one request outcome.
+
+        The handler always runs immediately: a follow-up that needs a negotiation must publish
+        its question even while the Task's previous execution is still planning, otherwise the
+        client only sees the running Task's snapshot. Only the execution of an accepted request
+        waits for the Task, so two executions never interleave their status updates.
+        """
         outcome = await self._handler.handle(context)
         if outcome.input_required_task is not None:
             # Pure A2A negotiation: the Task is non-terminal. Enqueue it and a status update so
@@ -1189,7 +1212,11 @@ class NegotiationAgentExecutor(AgentExecutor):
                 ),
                 phase=pure_map.get("phase") if isinstance(pure_map.get("phase"), str) else None,
             )
-            await event_queue.enqueue_event(task)
+            if context.current_task is None:
+                # A new Task is announced as a Task event. A follow-up already has a Task in the
+                # framework's active registry, which refuses a replacement ("Ignoring task
+                # replacement"); the status update below is the event that carries the question.
+                await event_queue.enqueue_event(task)
             updater = TaskUpdater(event_queue, task.id, task.context_id)
             status_message = task.status.message if task.status.HasField("message") else None
             await updater.update_status(
@@ -1243,12 +1270,23 @@ class NegotiationAgentExecutor(AgentExecutor):
             return "short_circuit"
         if outcome.task_request is None:
             raise ValueError("The pre-task handler approved execution without a request context")
+        lock = self._task_lock(context)
+        if lock is None:
+            return await self._execute(outcome, event_queue)
+        async with lock:
+            return await self._execute(outcome, event_queue)
+
+    async def _execute(self, outcome: NegotiationOutcome, event_queue: EventQueue) -> str:
+        """Run the accepted request against the Task, one execution at a time per Task."""
+        context = outcome.task_request
+        if context is None:
+            raise ValueError("The pre-task handler approved execution without a request context")
         if outcome.modify_prompt is not None:
             execute_modify = getattr(self._inner, "execute_modify", None)
             if execute_modify is None:
                 raise ValueError("The inner executor does not support modifying a Task")
             await execute_modify(
-                outcome.task_request,
+                context,
                 event_queue,
                 prompt=outcome.modify_prompt,
                 params=outcome.modify_params,
@@ -1259,12 +1297,12 @@ class NegotiationAgentExecutor(AgentExecutor):
             if execute_resumed is None:
                 raise ValueError("The inner executor does not support resuming a Task")
             await execute_resumed(
-                outcome.task_request,
+                context,
                 event_queue,
                 prompt=outcome.resume_prompt,
             )
             return "resume"
-        await self._inner.execute(outcome.task_request, event_queue)
+        await self._inner.execute(context, event_queue)
         return "execute"
 
     def _resolve_run_id(self, context: RequestContext) -> str | None:
