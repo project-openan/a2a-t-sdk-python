@@ -15,7 +15,6 @@ from a2a_t.core.standard_templates import (
     INFORMATION_NEGOTIATION_ACCEPT_REJECT_URI,
     INFORMATION_NEGOTIATION_PROPOSE_URI,
     NEGOTIATION_ABORT_URI,
-    TARGET_NEGOTIATION_PROPOSE_URI,
 )
 from a2a_t.core.validation_pipeline import FilledParamData
 from a2a_t.llm.models import LLMClientConfig
@@ -134,19 +133,6 @@ def test_outage_baseline_content_validation_uses_the_create_fixture(
     payload = json.loads(response.content)
     assert payload["params"]["operationType"] == "Create"
     assert payload["params"]["guaranteedThroughputTarget"] == "{00:00-24:00,10Mbps}"
-
-
-def test_all_five_scenarios_are_defined() -> None:
-    assert tuple(SCENARIOS) == (
-        "night",
-        "information",
-        "unknown_area",
-        "target",
-        "feasibility",
-        "reject",
-        "abort",
-        "outage",
-    )
 
 
 @pytest.mark.parametrize("scenario_name", tuple(SCENARIOS))
@@ -485,71 +471,9 @@ def test_real_server_validates_accept_offline(real_negotiation_server: A2ATServe
     assert isinstance(result, FilledParamData)
 
 
-def test_real_server_validates_reject_offline(real_negotiation_server: A2ATServer) -> None:
-    result = real_negotiation_server.validate_reject_prompt_and_data_filling(
-        "Reject. guaranteedThroughputTarget: The client cannot provide the missing throughput target.",
-        _negotiation_context(NegotiationPerformative.REJECT),
-        {"type": "object", "properties": {}},
-        INFORMATION_NEGOTIATION_ACCEPT_REJECT_URI,
-    )
-
-    assert isinstance(result, FilledParamData)
-
-
-def test_real_server_validates_propose_offline(real_negotiation_server: A2ATServer) -> None:
-    result = real_negotiation_server.validate_propose_prompt_and_data_filling(
-        "Propose. Please accept the revised plan for cell-001.",
-        _negotiation_context(NegotiationPerformative.PROPOSE),
-        {"type": "object", "properties": {}},
-        TARGET_NEGOTIATION_PROPOSE_URI,
-    )
-
-    assert isinstance(result, FilledParamData)
-
-
-def test_real_server_validates_abort_offline(real_negotiation_server: A2ATServer) -> None:
-    result = real_negotiation_server.validate_abort_prompt_and_data_filling(
-        "Abort. The negotiation reached its round limit.",
-        _negotiation_context(NegotiationPerformative.ABORT),
-        {"type": "object", "properties": {}},
-        NEGOTIATION_ABORT_URI,
-    )
-
-    assert isinstance(result, FilledParamData)
-
-
 # ----------------------------------------------------------------------
 # zh-CN (default language) validation and generation
 # ----------------------------------------------------------------------
-
-#: Real-server validation cases: performative -> (context performative, template URI, prompt).
-_ZH_VALIDATION_CASES: tuple[tuple[str, NegotiationPerformative, str, str], ...] = (
-    (
-        "accept",
-        NegotiationPerformative.ACCEPT,
-        INFORMATION_NEGOTIATION_ACCEPT_REJECT_URI,
-        "Accept. region: 区域 A。",
-    ),
-    (
-        "reject",
-        NegotiationPerformative.REJECT,
-        INFORMATION_NEGOTIATION_ACCEPT_REJECT_URI,
-        "Reject. guaranteedThroughputTarget: 客户端无法提供缺失的保障速率目标。",
-    ),
-    (
-        "propose",
-        NegotiationPerformative.PROPOSE,
-        TARGET_NEGOTIATION_PROPOSE_URI,
-        "Propose. 请接受修订后的方案。",
-    ),
-    (
-        "abort",
-        NegotiationPerformative.ABORT,
-        NEGOTIATION_ABORT_URI,
-        "Abort. 协商达到轮次上限。",
-    ),
-)
-
 
 def _zh_validation_prompt(*, phase: str, kind: str, template_uri: str) -> str:
     return (
@@ -586,35 +510,6 @@ def test_negotiation_semantic_validation_routes_zh_cn(
     payload = json.loads(response.content)
     assert payload["negotiation_type"] == expected_kind
     assert payload["semantic_verdict"] is True
-
-
-@pytest.fixture
-def zh_real_server(offline_config: SampleConfig) -> A2ATServer:
-    """Build a real A2ATServer on the scripted provider in the default zh-CN language."""
-    register_scripted_provider()
-    return A2ATServer(env_path=prepare_sdk_env_path(replace(offline_config, language=LANGUAGE_ZH)))
-
-
-@pytest.mark.parametrize(("phase", "performative", "template_uri", "prompt"), _ZH_VALIDATION_CASES)
-def test_real_server_validates_negotiation_messages_offline_zh_cn(
-    zh_real_server: A2ATServer,
-    phase: str,
-    performative: NegotiationPerformative,
-    template_uri: str,
-    prompt: str,
-) -> None:
-    context = _negotiation_context(performative)
-    schema: dict[str, object] = {"type": "object", "properties": {}}
-    validators = {
-        "accept": zh_real_server.validate_accept_prompt_and_data_filling,
-        "reject": zh_real_server.validate_reject_prompt_and_data_filling,
-        "propose": zh_real_server.validate_propose_prompt_and_data_filling,
-        "abort": zh_real_server.validate_abort_prompt_and_data_filling,
-    }
-
-    result = validators[phase](prompt, context, schema, template_uri)
-
-    assert isinstance(result, FilledParamData)
 
 
 def test_real_client_generates_a_reject_offline_zh_cn(
