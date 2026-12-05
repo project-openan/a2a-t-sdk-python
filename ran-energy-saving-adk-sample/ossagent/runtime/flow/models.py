@@ -27,8 +27,7 @@ from shared.models import (
     NegotiationDecision,
     NegotiationProposeView,
 )
-
-from ossagent.runtime.flow.constants import FINAL_STATE_INCOMPLETE
+from shared.run_constants import FINAL_STATE_INCOMPLETE
 
 _LOGGER = logging.getLogger("ran_energy_saving.client_flow")
 

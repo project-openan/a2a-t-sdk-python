@@ -26,6 +26,7 @@ import re
 from dataclasses import dataclass
 from typing import Final
 
+from protocol.target_grammar import parse_rates
 from shared import energy_rules
 from shared.models import NegotiationProposeView
 
@@ -37,9 +38,6 @@ FEASIBILITY_FLOOR_MBPS: Final[float] = energy_rules.FEASIBILITY_RATE_MBPS
 
 #: Concession ladder. The case corpus records 10 → 5 → 2 for a ten-hour outage.
 _CONCESSION_RATES: Final[tuple[float, ...]] = (10.0, 5.0, 2.0)
-
-#: One ``Mbps`` value in the operator's request.
-_RATE: Final[re.Pattern[str]] = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(?:Mbps|Mbit/s|Mbit)", re.IGNORECASE)
 
 #: A rate written without its unit in a rate-quality sentence ("Ensure the UX target is at least
 #: 10", "Set the DL rate floor to 10", "SLA 10"). The case corpus writes it both ways.
@@ -95,7 +93,7 @@ def plan_pure_answer(
         return None
     if server_target_rates(propose):
         return None
-    explicit = tuple(float(match.group(1)) for match in _RATE.finditer(request_text))
+    explicit = tuple(parse_rates(request_text))
     floor = _policy_floor(policy)
     outage_hours = energy_rules.outage_duration_hours(request_text)
     long_outage = outage_hours is not None and outage_hours > energy_rules.FEASIBILITY_OUTAGE_HOURS

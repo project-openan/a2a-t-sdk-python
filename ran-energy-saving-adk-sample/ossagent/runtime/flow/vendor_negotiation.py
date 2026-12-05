@@ -44,8 +44,12 @@ from shared.models import (
     NegotiationProposeView,
 )
 from shared.run_constants import (
+    FINAL_STATE_INCOMPLETE,
     FINAL_STATE_NEGOTIATION_ENDED,
     FINAL_STATE_TASK_COMPLETED,
+    FINAL_STATE_TASK_FAILED,
+    FINAL_STATE_TASK_REJECTED,
+    TERMINAL_TASK_STATE_NAMES,
     reports_failed_completion,
 )
 from shared.task_schema import TASK_PARAM_SCHEMA
@@ -57,10 +61,6 @@ from ossagent.runtime.flow.constants import (
     _ERROR_UNKNOWN_KIND,
     _MISSING_ITEMS_PATTERN,
     _PROPOSE_TEMPLATE_URI_BY_KIND,
-    _TERMINAL_STATE_NAMES,
-    FINAL_STATE_INCOMPLETE,
-    FINAL_STATE_TASK_FAILED,
-    FINAL_STATE_TASK_REJECTED,
 )
 from ossagent.runtime.flow.events import _string_field
 from ossagent.runtime.flow.models import RATE_TARGET_FIELD, ClientFlowError, ClientFlowResult
@@ -734,7 +734,7 @@ def _final_state(batch: list[dict[str, object]], *, message_ends_flow: bool = Tr
             return FINAL_STATE_TASK_COMPLETED
         if state == TaskState.Name(TaskState.TASK_STATE_REJECTED):
             return FINAL_STATE_TASK_REJECTED
-        if state in _TERMINAL_STATE_NAMES:
+        if state in TERMINAL_TASK_STATE_NAMES:
             return FINAL_STATE_TASK_FAILED
     return FINAL_STATE_INCOMPLETE if not report_seen else FINAL_STATE_TASK_COMPLETED
 

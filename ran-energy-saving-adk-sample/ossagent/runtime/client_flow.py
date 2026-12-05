@@ -25,6 +25,7 @@ surface unchanged.
 
 from __future__ import annotations
 
+from shared.run_constants import FINAL_STATE_INCOMPLETE, FINAL_STATE_TASK_FAILED
 from shared.trace_propagation import current_traceparent as current_traceparent
 
 from ossagent.runtime.flow import flow as _flow_module
@@ -32,8 +33,6 @@ from ossagent.runtime.flow import requests as _requests
 from ossagent.runtime.flow import vendor_negotiation as _vendor_negotiation
 from ossagent.runtime.flow.constants import (
     DEFAULT_CALL_TIMEOUT_SECONDS,
-    FINAL_STATE_INCOMPLETE,
-    FINAL_STATE_TASK_FAILED,
     TASK_REQUEST_LABEL,
 )
 from ossagent.runtime.flow.events import (

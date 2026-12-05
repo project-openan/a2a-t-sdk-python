@@ -14,6 +14,7 @@ from protocol.target_grammar import (
     format_segments,
     has_segment,
     normalize_text,
+    parse_rates,
 )
 
 
@@ -43,6 +44,7 @@ from protocol.target_grammar import (
         # target and must canonicalize to the Task-T form.
         ("{08:00-12:00, 10Mbit/s}, {12:00-18:00, 5Mbit/s}", ["{08:00-12:00,10Mbps}", "{12:00-18:00,5Mbps}"]),
         ("{08:00~18:00, 2 mbit/s}", ["{08:00-18:00,2Mbps}"]),
+        ("{08:00~18:00, 2Mbit}", ["{08:00-18:00,2Mbps}"]),
     ],
 )
 def test_the_grammar_reads_every_notation_the_repository_writes(text: str, expected: list[str]) -> None:
@@ -81,3 +83,23 @@ def test_normalize_text_keeps_the_canonical_join() -> None:
     assert normalize_text(" {00:00-07:00,2Mbps} , {07:00~24:00,10Mbps} ") == (
         "{00:00-07:00,2Mbps}, {07:00-24:00,10Mbps}"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Reduce the target from 10Mbps to 2Mbps.", [10.0, 2.0]),
+        ("Reduce the target from 10Mbit/s to 2Mbit/s.", [10.0, 2.0]),
+        ("Reduce the target from 10Mbit to 2Mbit.", [10.0, 2.0]),
+        ("The floor is 2 mbps.", [2.0]),
+        ("2.5Mbps", [2.5]),
+        ("保障速率2Mbps即可", [2.0]),
+        ("", []),
+        ("No rate in this sentence.", []),
+        ("10 MB is not a rate.", []),
+        ("10Mbitrate is not a unit.", []),
+    ],
+)
+def test_plain_rates_parse_every_unit_spelling(text: str, expected: list[float]) -> None:
+    """Every unit spelling names the same numeric rate; other units stay out."""
+    assert parse_rates(text) == expected
