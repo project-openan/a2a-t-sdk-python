@@ -149,8 +149,11 @@ SDK 依赖是上游 `dev` 分支的 `a2a-t-sdk`。如果要用当前工作树的
 | `A2AT_SAMPLE_WEBHOOK_*` | 回调接收端绑定地址、公网 URL、token、空闲超时 |
 | `A2AT_SAMPLE_TRANSPORT` | 本地运行用 `sse`，真机网管用 `webhook` |
 | `A2AT_SAMPLE_LONG_TASK_TRACKING`、`A2AT_SAMPLE_TASK_POLL_INTERVAL_SECONDS` | 继续跟踪远端 Task；后台轮询间隔（120 s） |
-| `A2AT_SAMPLE_AUTH_TOKEN` / `A2AT_SAMPLE_SERVER_AUTH_TOKEN` | UI 与本地服务端的 bearer token |
+| `A2AT_SAMPLE_AUTH_TOKEN` / `A2AT_SAMPLE_SERVER_AUTH_TOKEN` | UI 与本地服务端的可选 bearer token；UI token 默认留空，仅在暴露到 loopback 之外时需要 |
 | `A2AT_SAMPLE_TRACE_SOURCE`、`A2AT_SAMPLE_TRACE_SPAN_LEVEL` | 仅样例 trace 或 `both`（增加 SDK span）；Langfuse 导出级别 |
+
+`A2AT_SAMPLE_AUTH_TOKEN` 留空时 UI API 开放，但仅在绑定 loopback 时成立；`--ui-host` 绑到
+非 loopback 仍需要 token 或 `--allow-insecure-bind`。
 
 webhook 地址与端口、公网 URL、token、UI 端口与每 run trace 目录都归使用它们的进程所有。
 不要在共享 shell 中 export 这些键：进程环境会覆盖每 run `.env`。详见

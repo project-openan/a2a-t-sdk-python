@@ -157,8 +157,11 @@ one wire directory per run.
 | `A2AT_SAMPLE_WEBHOOK_*` | callback receiver bind address, public URL, token, idle timeout |
 | `A2AT_SAMPLE_TRANSPORT` | `sse` for local runs, `webhook` for a real EMS |
 | `A2AT_SAMPLE_LONG_TASK_TRACKING`, `A2AT_SAMPLE_TASK_POLL_INTERVAL_SECONDS` | keep tracking a remote Task; background poll interval (120 s) |
-| `A2AT_SAMPLE_AUTH_TOKEN` / `A2AT_SAMPLE_SERVER_AUTH_TOKEN` | bearer tokens of the UI and the local server |
+| `A2AT_SAMPLE_AUTH_TOKEN` / `A2AT_SAMPLE_SERVER_AUTH_TOKEN` | optional bearer tokens of the UI and the local server; the UI token is empty by default and only needed beyond loopback |
 | `A2AT_SAMPLE_TRACE_SOURCE`, `A2AT_SAMPLE_TRACE_SPAN_LEVEL` | sample-only trace vs `both` (adds SDK spans); Langfuse export level |
+
+An empty `A2AT_SAMPLE_AUTH_TOKEN` keeps the UI API open, but only while the UI is bound to
+loopback. A non-loopback `--ui-host` still needs a token or `--allow-insecure-bind`.
 
 Webhook address and port, public URL, token, UI port and the per-run trace directory are owned
 by the process that uses them. Do not export them in a shared shell: process environment

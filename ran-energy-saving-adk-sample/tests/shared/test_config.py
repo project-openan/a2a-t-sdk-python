@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 
 import pytest
+from dotenv import dotenv_values
+
 from shared.config import (
     ADK_MODEL_API_BASE_ENV_KEY,
     ADK_MODEL_API_KEY_ENV_KEY,
@@ -15,6 +17,7 @@ from shared.config import (
     ADK_OUTPUT_SCHEMA_WITH_TOOLS_FALSE,
     ADK_OUTPUT_SCHEMA_WITH_TOOLS_TRUE,
     ADK_SESSION_RETENTION_DAYS_ENV_KEY,
+    AUTH_TOKEN_ENV_KEY,
     CLIENT_DB_ENV_KEY,
     CLIENT_MEMORY_TURNS_ENV_KEY,
     CLIENT_MIN_THROUGHPUT_ENV_KEY,
@@ -179,6 +182,15 @@ def test_offline_config_loads_from_env_file(tmp_path: Path) -> None:
     assert config.webhook_idle_timeout == 15
     assert config.discovery == "direct"
     assert config.transport == "webhook"
+
+
+def test_example_env_keeps_the_web_ui_open_by_default() -> None:
+    """A fresh copy of the template must not enable the Web UI bearer token."""
+    source = Path(__file__).resolve().parents[2] / "env.example"
+
+    values = dotenv_values(source)
+
+    assert not values.get(AUTH_TOKEN_ENV_KEY)
 
 
 def test_topology_and_trace_keys_load_from_the_env_file(tmp_path: Path) -> None:
