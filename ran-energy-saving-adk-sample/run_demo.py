@@ -18,8 +18,8 @@ root; the legacy ``src/`` tree is never imported.
 
 Every run gets its own ``.env`` (a copy of the sample's ``.env``, or ``env.example`` when no
 ``.env`` exists, with the run-level keys overridden) in a temporary run directory, so the shared
-configuration is never mutated. Language and model mode are process-level: they are written into the run ``.env`` and into
-the child environment (design D18).
+configuration is never mutated. Language and model mode are process-level: they are written into
+the run ``.env`` and into the child environment (design D18).
 
 With ``--keep-alive``, the PID file also records the language and trace token of the background
 processes. A later launch reuses them only when the record matches the requested run; a mismatch
