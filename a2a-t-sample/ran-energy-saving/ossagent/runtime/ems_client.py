@@ -191,7 +191,6 @@ class EmsClient:
             attributes=self._sdk_attributes,
             config=self._sdk_config,
         ):
-            # Temporary debug of the SDK client span / vendor-context join.
             _LOGGER.info(
                 "ems client call traceparent: %s",
                 headers.get("traceparent", "") or "<empty>",
@@ -309,9 +308,7 @@ class EmsClient:
         with no span and no bound parent falls back to a generated id. Empty when the call runs
         outside a traced run.
         """
-        # Temporary debug of the business span / vendor-context join.
         span_header = span_traceparent(span)
-        _LOGGER.info("ems span traceparent: %s", span_header or "<empty>")
         if span_header:
             _LOGGER.info("EMS call traceparent=%s", span_header)
             return span_header
@@ -348,7 +345,6 @@ class EmsClient:
         with vendor_request_span("EMS message:stream", attributes={"url": url}) as span:
             headers = self._headers(token, extension_header, span=span)
             with self._client_call("SendStreamingMessage", payload, headers):
-                # Temporary debug of the wire header / vendor-context join.
                 _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
                 self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
                 _ems_span(
@@ -489,7 +485,6 @@ class EmsClient:
             headers = self._headers(token, extension_header, span=span)
             headers["Accept"] = "application/json"
             with self._client_call("SendMessage", payload, headers):
-                # Temporary debug of the wire header / vendor-context join.
                 _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
                 self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
                 _ems_span(
