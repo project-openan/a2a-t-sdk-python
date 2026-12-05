@@ -795,7 +795,10 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
     resolved = env_path or Path.cwd() / ".env"
     values: dict[str, str | None] = dict(dotenv_values(resolved)) if resolved.exists() else {}
 
-    model_mode = _env_choice(values, MODEL_MODE_ENV_KEY, MODEL_MODE_LIVE, SUPPORTED_MODEL_MODES)
+    # Kept inline so the type checker narrows the only supported value to ``Literal["live"]``.
+    model_mode = _env_value(values, MODEL_MODE_ENV_KEY, MODEL_MODE_LIVE)
+    if model_mode not in SUPPORTED_MODEL_MODES:
+        raise ValueError(f"Unsupported {MODEL_MODE_ENV_KEY}: {model_mode}; expected one of {SUPPORTED_MODEL_MODES}")
 
     language = _env_choice(values, LANGUAGE_ENV_KEY, LANGUAGE_ZH, SUPPORTED_LANGUAGES)
 
