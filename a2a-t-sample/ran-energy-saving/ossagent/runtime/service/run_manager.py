@@ -1896,6 +1896,12 @@ class RunManager:
             if self._config.long_task_tracking and _should_watch_long_task(run, result):
                 result = await self._watch_long_task(run, result)
                 run.result = result
+                if result.final_state == FINAL_STATE_TASK_COMPLETED:
+                    # The flow can stop early (an unanswered question, a repeated answer or an
+                    # exhausted round budget) and the background watcher then drives the same
+                    # Task to COMPLETED. The early stop reason is history, not the outcome: keep
+                    # it out of the stored run, the assistant turn and the Langfuse export.
+                    run.error = None
             # Decisions are normally recorded live by ``on_decision_made``; the late loop is only
             # a fallback for a runtime double that does not call the hook.
             for index, decision in enumerate(result.decisions):
