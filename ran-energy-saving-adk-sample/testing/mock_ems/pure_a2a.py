@@ -15,6 +15,7 @@ The module owns the protocol mechanics. The target policy and its grammar live i
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Mapping
 from typing import Final, Protocol
@@ -23,11 +24,19 @@ from a2a.helpers.proto_helpers import new_task_from_user_message
 from a2a.server.agent_execution.context import RequestContext
 from a2a.types import Message, Task, TaskState, TaskStatus
 from a2a_t.core.metadata import TASK_T_EXTENSION_URI
+from ossagent.business.served_areas import (
+    build_area_proposal_text,
+    detect_language,
+    match_served_areas,
+    normalize_area,
+    serves_area,
+)
 from protocol.messages import build_agent_message, metadata_to_dict
 
 from testing.mock_ems.pre_task_negotiation import NegotiationOutcome
 from testing.mock_ems.pure_target_policy import (
     PURE_PHASE_INFORMATION,
+    PURE_PHASE_REGION,
     PURE_PHASE_TARGET,
     PureFinding,
     PureNegotiationState,
@@ -40,6 +49,13 @@ EMPTY_REQUEST_TEXT: Final[str] = "The pure A2A request carries no task descripti
 
 #: Metadata namespace of the pure mode. It is sample-local and is not an A2A-T extension.
 PURE_METADATA_KEY: Final[str] = "pure"
+
+#: A region mentioned with its keyword ("region A", "区域A"), which is how a plain request names
+#: one when the name is not glued to the word.
+_REGION_MENTION: Final[re.Pattern[str]] = re.compile(
+    r"(?:\b(?:region|area|zone)\b|区域|地区|片区)\s*([A-Za-z0-9][A-Za-z0-9_-]*)",
+    re.IGNORECASE,
+)
 
 _LOGGER = logging.getLogger("ran_energy_saving.pure_a2a")
 
@@ -95,6 +111,7 @@ class PureTaskHandler:
         policy: PureTargetPolicy,
         language: str = "en-US",
         max_rounds: int = 3,
+        served_region: str = "",
         logger: logging.Logger | None = None,
     ) -> None:
         """Create one pure handler.
@@ -103,11 +120,15 @@ class PureTaskHandler:
             policy: business policy deciding missing/conflicting targets and validating answers.
             language: process-level language used to render/parse target separators.
             max_rounds: negotiation round budget.
+            served_region: region this deployment serves (``A2AT_SAMPLE_EMS_REGION``). A request
+                naming a region outside the served catalog (and outside this region) opens an
+                information question, exactly like the A2A-T precheck.
             logger: optional logger.
         """
         self._policy = policy
         self._language = language
         self._max_rounds = max_rounds
+        self._served_region = served_region.strip()
         self._logger = logger or _LOGGER
         self._states: dict[str, PureNegotiationState] = {}
 
@@ -122,8 +143,18 @@ class PureTaskHandler:
             metadata = pure_metadata(current)
             if metadata.get("kind") == "negotiation":
                 return await self._resume(context, current)
-            # A follow-up on a Task that is not a pure negotiation is not ours to advance.
-            return NegotiationOutcome.execution(context)
+            # A follow-up continues a settled Task, but the new message is a new business request:
+            # a Modify can introduce an overlap or name a region this deployment does not serve.
+            # The A2A-T gate inspects every message the same way, so the pure hop must too.
+            text = _message_text(context.message)
+            finding = self._inspect(text)
+            if finding is None:
+                return NegotiationOutcome.execution(context)
+            task = self._new_input_required_task(context, context.message, text, finding)
+            self._logger.info(
+                "pure follow-up opens a %s negotiation: task=%s", finding.kind, task.id
+            )
+            return NegotiationOutcome.input_required(task)
 
         message = context.message
         text = _message_text(message)
@@ -134,7 +165,7 @@ class PureTaskHandler:
                 )
             )
 
-        finding = self._policy.inspect(text, self._language)
+        finding = self._inspect(text)
         if finding is None:
             self._logger.info("pure request accepted; handing it to the deterministic executor")
             return NegotiationOutcome.execution(context)
@@ -144,6 +175,26 @@ class PureTaskHandler:
             "pure request opens a %s negotiation: task=%s", finding.kind, task.id
         )
         return NegotiationOutcome.input_required(task)
+
+    def _inspect(self, text: str) -> PureFinding | None:
+        """Return the negotiation this text needs: target first, then the served-region gate.
+
+        The order matches the A2A-T precheck: a target conflict is what the client must answer,
+        and only a request whose target is fine is judged on its region.
+        """
+        finding = self._policy.inspect(text, self._language)
+        if finding is not None:
+            return finding
+        return self._region_finding(text)
+
+    def _region_finding(self, text: str) -> PureFinding | None:
+        """Return an information question when the text names a region this deployment lacks."""
+        requested = _unserved_region(text, self._served_region)
+        if requested is None:
+            return None
+        matches = match_served_areas(requested)
+        question = build_area_proposal_text(requested, matches, detect_language(text))
+        return PureFinding(kind=PURE_PHASE_REGION, question=question)
 
     def _new_input_required_task(
         self,
@@ -223,6 +274,15 @@ class PureTaskHandler:
             max_rounds=state.max_rounds,
             phase=state.kind,
         )
+        if state.kind == PURE_PHASE_REGION:
+            # The client names the region it wants; the reference server has no inventory to
+            # verify a name against, so a stated region is the answer. The original request and
+            # the answer travel together to the executor.
+            self._states.pop(task.id, None)
+            self._logger.info("pure region negotiation resolved: task=%s", task.id)
+            return NegotiationOutcome.resume(
+                context, _region_resume_prompt(state.original_text, answer)
+            )
         resolution = self._policy.resolve(state, answer, self._language)
         if resolution.kind == "resolved" and resolution.target:
             self._states.pop(task.id, None)
@@ -255,6 +315,36 @@ def pure_metadata(task: Task) -> dict[str, object]:
         if isinstance(raw, Mapping):
             return dict(raw)
     return {}
+
+
+def _unserved_region(text: str, served_region: str) -> str | None:
+    """Return the region ``text`` names that this deployment does not serve, if any.
+
+    A plain request names its region either with the keyword ("region A", "区域A") or as one word
+    ("A2ATestRegion3"). The configured region seeds the second form: variants of it
+    (``A2ATestRegion2``, ``A2ATestRegion3``) are different regions, while the configured name
+    itself is served. Only an unserved name opens the question.
+    """
+    configured = served_region.strip()
+    candidates = [match.group(1) for match in _REGION_MENTION.finditer(text)]
+    if configured:
+        raw = rf"(?<![A-Za-z0-9_-]){re.escape(configured)}[A-Za-z0-9_-]*"
+        candidates.extend(match.group(0) for match in re.finditer(raw, text, re.IGNORECASE))
+    # The last named region wins: a multi-region request ends with the region the caller means to
+    # act on (the A2A-T slot extraction reads the same last value), and asking about an earlier
+    # one would point the client at a region it did not choose.
+    for name in reversed(candidates):
+        if not normalize_area(name):
+            continue
+        if serves_area(name, configured_region=configured):
+            continue
+        return name
+    return None
+
+
+def _region_resume_prompt(original: str, region: str) -> str:
+    """Build the planner prompt with the client's region as the authoritative value."""
+    return f"{original}\n\nNegotiated region (authoritative): {region}"
 
 
 def _message_text(message: Message | None) -> str:

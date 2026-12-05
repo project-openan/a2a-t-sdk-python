@@ -22,13 +22,16 @@ from protocol.target_grammar import (
 #: Negotiation phases of the pure mode.
 PURE_PHASE_INFORMATION: Final[str] = "information"
 PURE_PHASE_TARGET: Final[str] = "target"
+#: A region the deployment does not serve. The target policy does not own the network inventory,
+#: so the handler opens this question itself (the A2A-T precheck does the same check).
+PURE_PHASE_REGION: Final[Literal["region"]] = "region"
 
 
 @dataclass(frozen=True)
 class PureFinding:
     """Initial signal that a pure A2A request needs a negotiation."""
 
-    kind: Literal["information", "target"]
+    kind: Literal["information", "target", "region"]
     question: str
     proposal: str | None = None
 
@@ -175,6 +178,7 @@ class RegexPureTargetPolicy:
 
 __all__ = [
     "PURE_PHASE_INFORMATION",
+    "PURE_PHASE_REGION",
     "PURE_PHASE_TARGET",
     "PureFinding",
     "PureNegotiationState",
