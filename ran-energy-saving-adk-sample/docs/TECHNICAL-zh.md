@@ -23,15 +23,14 @@ Task。同一套代码也驱动验收批次，使现场行为在正式割接前�
 
 | 进程 | 模块 | 端口 | 职责 |
 |---|---|---:|---|
-| Web UI / OSS Agent | `web.serve` | 8080 | presentation、run API、`/tester`、`/status`、webhook 接收端 |
-| 参考 RAN 服务端 | `testing.mock_ran_agent.server_app` | 8000 | 进场前自测的 A2A-T + 标准 A2A 服务端 |
-| Webhook 接收端 | Web UI 内部 | 9000 | 入站网管推送，按 task/context id 归属 |
+| OSS Agent | `web.serve` | 8080 | presentation、run API、`/tester`、`/status`、webhook 接收端 |
+| Mock RAN Agent | `testing.mock_ran_agent.server_app` | 8000 | 进场前自测的 A2A-T + 标准 A2A 服务端 |
 
 ```mermaid
 flowchart LR
     operator(["工程师"])
 
-    subgraph ui["Web UI — web.serve :8080"]
+    subgraph ui["OSS Agent"]
         presentation["Presentation"]
         tester["/tester"]
         status["/status"]
@@ -41,12 +40,12 @@ flowchart LR
         status -.->|只读| runtime
     end
 
-    subgraph ems["厂商网管"]
+    subgraph ems["RAN Agent"]
         a2a["A2A 端点"]
         token["Token 端点"]
     end
 
-    ref["参考 RAN 服务端 :8000<br/>（可选）"]
+    ref["Mock RAN Agent :8000<br/>（可选）"]
     langfuse["Langfuse（可选）"]
 
     operator --> presentation

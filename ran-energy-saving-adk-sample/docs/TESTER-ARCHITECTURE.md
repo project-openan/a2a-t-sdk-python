@@ -10,7 +10,7 @@ The primary verdict is EMS acceptance; client decision quality has its own sheet
 |---|---|---|
 | `/tester` | case catalog, batch execution, stage verdicts, xlsx report | drives and records only |
 | OSS Agent | protocol runtime, decision model, slot-extraction gate | product under assessment; drives the SUT |
-| Vendor EMS | vendor implementation | system under test |
+| RAN Agent | vendor implementation | system under test |
 
 ## 2. Execution chain
 
