@@ -29,6 +29,11 @@ const state = {
   selected: new Set(),
   filters: { query: "", dimension: "", operation: "", validate: "", tag: "" },
   batch: null,
+  batchSignature: "",
+  // Rerun/retry requests outlive a poll re-render, so the pending state belongs to the batch
+  // state, not to the button nodes a re-render replaces.
+  pendingRerun: new Set(),
+  pendingRetry: false,
   history: [],
   polling: null,
   roundFilter: "",
@@ -277,7 +282,9 @@ async function startBatch() {
       concurrency: Number($("config-concurrency").value || 1),
       rounds,
     });
-    state.batch = await postJson(`/api/tester/batches/${encodeURIComponent(created.batchId)}/start`, {});
+    adoptBatch(
+      await postJson(`/api/tester/batches/${encodeURIComponent(created.batchId)}/start`, {}),
+    );
     renderResults();
     startPolling();
   } catch (error) {
@@ -304,7 +311,9 @@ async function startScratch() {
       timeoutSeconds: Number($("scratch-timeout").value) || 300,
       keepTasks: $("config-keep-tasks").checked,
     });
-    state.batch = await postJson(`/api/tester/batches/${encodeURIComponent(created.batchId)}/start`, {});
+    adoptBatch(
+      await postJson(`/api/tester/batches/${encodeURIComponent(created.batchId)}/start`, {}),
+    );
     $("scratch-status").textContent = t(copy, "scratch.started");
     switchTab("catalog");
     renderResults();
@@ -312,6 +321,44 @@ async function startScratch() {
   } catch (error) {
     $("scratch-status").textContent = t(copy, "toast.startFailed", { error: error.message || error });
   }
+}
+
+// The poll is a read of the whole batch snapshot; comparing it with the last paint keeps the
+// one-second cadence without rebuilding the table while nothing changed. A rebuild between the
+// operator's mousedown and mouseup replaces the button node and silently drops the click.
+function batchRenderSignature(batch) {
+  return batch ? JSON.stringify(batch) : "";
+}
+
+// A background tab has nothing to repaint; polling it only burns requests and access log lines.
+function batchPollSkipped(doc = document) {
+  return doc.hidden === true;
+}
+
+// A rerun/retry releases the previous run before it answers (up to the release timeouts), so the
+// clicked button acknowledges the request immediately instead of looking dead.
+function markButtonBusy(button, label) {
+  if (!button) return;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  if (label !== undefined) button.textContent = label;
+}
+
+// Whether one row's rerun button is disabled. The pending flag must come from the batch state:
+// a poll re-render replaces the button while the request is still in flight.
+function rerunDisabled(item, { queued = false, pending = false, batchRunning = false } = {}) {
+  return (
+    pending ||
+    queued ||
+    item.status === "running" ||
+    (item.status === "pending" && batchRunning)
+  );
+}
+
+function adoptBatch(payload) {
+  state.batch = payload;
+  state.batchSignature = batchRenderSignature(payload);
+  return payload;
 }
 
 function startPolling() {
@@ -326,11 +373,12 @@ function stopPolling() {
 }
 
 async function refreshBatch() {
-  if (!state.batch?.batchId) return;
+  if (!state.batch?.batchId || batchPollSkipped()) return;
   try {
     const payload = await getJson(`/api/tester/batches/${encodeURIComponent(state.batch.batchId)}`);
-    state.batch = payload;
-    renderResults();
+    const changed = batchRenderSignature(payload) !== state.batchSignature;
+    adoptBatch(payload);
+    if (changed) renderResults();
     refreshOpenDrawer();
     if (payload.status !== "running") {
       stopPolling();
@@ -346,7 +394,7 @@ async function openBatch(batchId) {
   if (!batchId) return;
   stopPolling();
   try {
-    state.batch = await getJson(`/api/tester/batches/${encodeURIComponent(batchId)}`);
+    adoptBatch(await getJson(`/api/tester/batches/${encodeURIComponent(batchId)}`));
     renderResults();
     if (state.batch.status === "running") startPolling();
   } catch (error) {
@@ -364,15 +412,26 @@ async function cancelBatch() {
   }
 }
 
-async function retryBatch() {
-  if (!state.batch?.batchId) return;
+async function retryBatch(button) {
+  if (!state.batch?.batchId || state.pendingRetry) return;
+  state.pendingRetry = true;
+  markButtonBusy(button, t(copy, "action.retryQueueing"));
+  // The server releases every failed item before it answers; keep the busy state on screen even
+  // if a poll re-renders the toolbar.
+  renderResults();
   try {
     const created = await postJson(`/api/tester/batches/${encodeURIComponent(state.batch.batchId)}/retry`, {});
-    state.batch = await postJson(`/api/tester/batches/${encodeURIComponent(created.batchId)}/start`, {});
+    adoptBatch(
+      await postJson(`/api/tester/batches/${encodeURIComponent(created.batchId)}/start`, {}),
+    );
     renderResults();
     startPolling();
   } catch (error) {
     showToast(t(copy, "toast.retryFailed", { error: error.message || error }), "error");
+  } finally {
+    state.pendingRetry = false;
+    if (button) button.removeAttribute("aria-busy");
+    renderResults();
   }
 }
 
@@ -389,17 +448,25 @@ async function cancelItem(index) {
   }
 }
 
-async function rerunItem(index) {
-  if (!state.batch?.batchId) return;
+async function rerunItem(index, button) {
+  if (!state.batch?.batchId || state.pendingRerun.has(index)) return;
+  state.pendingRerun.add(index);
+  markButtonBusy(button, t(copy, "action.rerunQueueing"));
+  renderResults();
   try {
-    state.batch = await postJson(
-      `/api/tester/batches/${encodeURIComponent(state.batch.batchId)}/items/${index}/rerun`,
-      {},
+    adoptBatch(
+      await postJson(
+        `/api/tester/batches/${encodeURIComponent(state.batch.batchId)}/items/${index}/rerun`,
+        {},
+      ),
     );
     renderResults();
     startPolling();
   } catch (error) {
     showToast(t(copy, "toast.retryFailed", { error: error.message || error }), "error");
+  } finally {
+    state.pendingRerun.delete(index);
+    renderResults();
   }
 }
 
@@ -844,12 +911,19 @@ function renderResults() {
     }
     // A finished row may be rerun while the rest of the batch still runs; a pending or running
     // row would be executed twice, and a queued row is already waiting.
-    const rerun = el("button", "link-button", t(copy, "action.rerun"));
+    const rerunPending = state.pendingRerun.has(index);
+    const rerun = el(
+      "button",
+      "link-button",
+      t(copy, rerunPending ? "action.rerunQueueing" : "action.rerun"),
+    );
     rerun.type = "button";
-    rerun.disabled = queued
-      || item.status === "running"
-      || (item.status === "pending" && batch.status === "running");
-    rerun.addEventListener("click", () => rerunItem(index));
+    rerun.disabled = rerunDisabled(item, {
+      queued,
+      pending: rerunPending,
+      batchRunning: batch.status === "running",
+    });
+    rerun.addEventListener("click", () => rerunItem(index, rerun));
     actions.append(document.createTextNode(" · "), rerun);
     row.append(
       number, id, name, protocol, ...(round ? [round] : []),
@@ -882,6 +956,11 @@ function renderResults() {
   $("start-button").disabled = running;
   $("cancel-button").hidden = !running;
   $("retry-button").hidden = running || !retryable;
+  $("retry-button").disabled = state.pendingRetry;
+  $("retry-button").textContent = t(
+    copy,
+    state.pendingRetry ? "action.retryQueueing" : "action.retryFailed",
+  );
   $("export-json").disabled = state.exporting;
   $("export-xlsx").disabled = state.exporting;
   $("progress").hidden = !running && batch.status !== "finished" && batch.status !== "cancelled";
@@ -1733,6 +1812,12 @@ function renderExchangesTab(item, body) {
   }
 }
 
+function drawerPageLinkVisible(pageRun, preview, inDetailMode) {
+  // The standalone run-detail page already renders the run; opening the same page in a new tab
+  // is redundant. The console drawer keeps the link, except for a preview row with no run.
+  return Boolean(pageRun) && preview !== true && !inDetailMode;
+}
+
 function renderDrawer() {
   const drawer = state.drawer;
   const item = drawer.item;
@@ -1755,13 +1840,14 @@ function renderDrawer() {
   }
   const pageLink = $("drawer-open-page");
   const pageRun = activeDrawerRun(item);
-  if (pageRun && drawer.preview !== true) {
+  if (drawerPageLinkVisible(pageRun, drawer.preview, Boolean(detailRunId))) {
     pageLink.href = `/runs/${encodeURIComponent(pageRun.runId)}`;
     pageLink.hidden = false;
   } else {
     pageLink.removeAttribute("href");
     pageLink.hidden = true;
   }
+  $("drawer-action-sep").hidden = pageLink.hidden || langfuseLink.hidden;
   $("drawer-tab-result").hidden = drawer.preview === true;
   $("drawer-tab-result").classList.toggle("active", drawer.tab === "result");
   $("drawer-tab-trace").hidden = drawer.preview === true;
@@ -1901,6 +1987,7 @@ function renderRunOnly() {
   pageLink.hidden = true;
   $("drawer-langfuse").removeAttribute("href");
   $("drawer-langfuse").hidden = true;
+  $("drawer-action-sep").hidden = true;
   // There is no tester item, so the case-level views do not apply.
   $("drawer-tab-result").hidden = true;
   $("drawer-tab-case").hidden = true;
@@ -2127,7 +2214,7 @@ function wireEvents() {
   });
   $("start-button").addEventListener("click", startBatch);
   $("cancel-button").addEventListener("click", cancelBatch);
-  $("retry-button").addEventListener("click", retryBatch);
+  $("retry-button").addEventListener("click", () => retryBatch($("retry-button")));
   $("export-json").addEventListener("click", () => exportBatch("json"));
   $("export-xlsx").addEventListener("click", () => exportBatch("xlsx"));
   $("scratch-run").addEventListener("click", startScratch);
@@ -2145,6 +2232,11 @@ function wireEvents() {
   $("drawer-tab-case").addEventListener("click", () => switchDrawerTab("case"));
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closeDrawer();
+  });
+  // The batch poll pauses while the tab is hidden; coming back refreshes at once instead of
+  // waiting for the next tick.
+  document.addEventListener("visibilitychange", () => {
+    if (!batchPollSkipped()) void refreshBatch();
   });
   window.addEventListener("beforeunload", () => {
     stopPolling();

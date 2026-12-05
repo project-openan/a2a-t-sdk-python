@@ -133,6 +133,29 @@ const structure = {
   diffs: [{ path: "a", kind: "value", expected: 1, actual: 2 }],
 };
 
+// The standalone run-detail page already shows the run: it must not offer a link that opens
+// the same page in a new tab. The console drawer keeps the link unless it is a preview.
+assert.equal(
+  context.drawerPageLinkVisible({ runId: "run-1" }, false, true),
+  false,
+  "the detail page hides the run-page link",
+);
+assert.equal(
+  context.drawerPageLinkVisible({ runId: "run-1" }, false, false),
+  true,
+  "the console drawer shows the run-page link",
+);
+assert.equal(
+  context.drawerPageLinkVisible({ runId: "run-1" }, true, false),
+  false,
+  "a preview row has no run page to open",
+);
+assert.equal(
+  context.drawerPageLinkVisible(null, false, false),
+  false,
+  "a row without a run has no run page to open",
+);
+
 // The cell must show the badge element, not its stringification.
 const cell = context.intentStructureCell({ intentStructure: structure });
 assert.ok(
@@ -154,5 +177,61 @@ assert.ok(table, "the diff table is rendered");
 const tbody = table.children.find((child) => child.tagName === "TBODY");
 assert.ok(tbody, "the diff table has a body");
 assert.equal(tbody.children.length, 1, "each diff renders one row");
+
+// The console polls the batch once a second. Repainting an unchanged snapshot would rebuild every
+// row (and the button under the pointer), so the table must only re-render when data changed.
+const quiet = { batchId: "b1", status: "running", items: [{ status: "running", stages: {} }] };
+assert.equal(
+  context.batchRenderSignature(quiet),
+  context.batchRenderSignature(JSON.parse(JSON.stringify(quiet))),
+  "an unchanged snapshot keeps the same render signature",
+);
+const advanced = JSON.parse(JSON.stringify(quiet));
+advanced.items[0].status = "passed";
+assert.notEqual(
+  context.batchRenderSignature(quiet),
+  context.batchRenderSignature(advanced),
+  "a finished row changes the render signature",
+);
+
+// A background tab has nothing to repaint and must not keep the server busy.
+assert.equal(context.batchPollSkipped({ hidden: false }), false);
+assert.equal(context.batchPollSkipped({ hidden: true }), true);
+
+// Rerunning releases the previous run before the request answers, so the click has to
+// acknowledge itself instead of looking dead.
+const busy = new FakeNode("button");
+busy.textContent = "Rerun";
+context.markButtonBusy(busy, "Queueing…");
+assert.equal(busy.disabled, true, "the clicked button is disabled while the request runs");
+assert.equal(busy.attrs["aria-busy"], "true", "the busy state is exposed to assistive tech");
+assert.equal(busy.textContent, "Queueing…", "the label shows what is happening");
+
+// The pending flag lives on the batch state, so a poll rebuild keeps the row disabled.
+assert.equal(
+  context.rerunDisabled({ status: "passed" }, { pending: true }),
+  true,
+  "a pending rerun stays disabled when the table is rebuilt",
+);
+assert.equal(
+  context.rerunDisabled({ status: "passed" }, { queued: true }),
+  true,
+  "an already queued row cannot be queued twice",
+);
+assert.equal(
+  context.rerunDisabled({ status: "running" }, {}),
+  true,
+  "a running row cannot be rerun",
+);
+assert.equal(
+  context.rerunDisabled({ status: "pending" }, { batchRunning: true }),
+  true,
+  "a row the main pass has not reached yet cannot be rerun",
+);
+assert.equal(
+  context.rerunDisabled({ status: "passed" }, {}),
+  false,
+  "a finished row is rerunnable",
+);
 
 console.log("tester render harness: ok");
