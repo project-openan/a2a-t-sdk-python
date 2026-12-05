@@ -152,15 +152,18 @@ class CaseCatalog:
         with self._reload_lock:
             previous = self._snapshot
             try:
-                current = self._build_snapshot()
+                current = self._build_snapshot(fresh=True)
             except Exception as exc:  # noqa: BLE001 - any read/parse failure keeps the old catalog
                 raise CatalogReloadError(str(exc)) from exc
             self._snapshot = current
         return _reload_outcome(previous, current)
 
-    def _build_snapshot(self) -> _CatalogSnapshot:
+    def _build_snapshot(self, *, fresh: bool = False) -> _CatalogSnapshot:
         signature = _signature(self._cases_dir)
-        cases = {int(document["id"]): document for document in load_cases(self._cases_dir)}
+        cases = {
+            int(document["id"]): document
+            for document in load_cases(self._cases_dir, fresh=fresh)
+        }
         summaries = {case_id: self._summarize(document) for case_id, document in cases.items()}
         return _CatalogSnapshot(
             cases=cases,

@@ -18,6 +18,8 @@ runner; use the presentation or the tester console for those stages.
 
 from __future__ import annotations
 
+import copy
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -154,8 +156,24 @@ class CaseOutcome:
         return result
 
 
-def load_cases(cases_dir: Path = DEFAULT_CASES_DIR) -> list[dict[str, Any]]:
-    """Load every case YAML in the directory, sorted by id."""
+#: Parsed cases per case directory, keyed by the directory signature. A full corpus parse is
+#: ~0.5 s and every tester test builds one or more catalogs, so the parse is cached. Entries are
+#: only handed out as copies; an edited file changes the signature and forces a fresh parse.
+_CASE_CACHE: dict[Path, tuple[tuple[tuple[str, int, int], ...], tuple[dict[str, Any], ...]]] = {}
+_CASE_CACHE_LOCK: Final = threading.Lock()
+
+
+def _cases_signature(cases_dir: Path) -> tuple[tuple[str, int, int], ...]:
+    """Return the cheap change detector of one case directory: name, mtime and size per file."""
+    signature = []
+    for path in cases_dir.glob("*.yaml"):
+        stat = path.stat()
+        signature.append((path.name, stat.st_mtime_ns, stat.st_size))
+    return tuple(sorted(signature))
+
+
+def _parse_cases(cases_dir: Path) -> list[dict[str, Any]]:
+    """Read and parse every case YAML in the directory, sorted by id."""
     cases: list[dict[str, Any]] = []
     for path in sorted(cases_dir.glob("*.yaml")):
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -170,6 +188,29 @@ def load_cases(cases_dir: Path = DEFAULT_CASES_DIR) -> list[dict[str, Any]]:
         cases.append(document)
     cases.sort(key=lambda item: item["id"])
     return cases
+
+
+def load_cases(
+    cases_dir: Path = DEFAULT_CASES_DIR, *, fresh: bool = False
+) -> list[dict[str, Any]]:
+    """Load every case YAML in the directory, sorted by id.
+
+    The parsed documents are cached per directory signature, so repeated catalog builds reuse one
+    parse instead of re-reading 100 files. Callers get deep copies and may mutate them freely; an
+    edited file changes the signature and is re-read. ``fresh`` forces a parse and refreshes the
+    cache, which is what the catalog's explicit reload uses.
+    """
+    directory = Path(cases_dir)
+    signature = _cases_signature(directory)
+    if not fresh:
+        with _CASE_CACHE_LOCK:
+            cached = _CASE_CACHE.get(directory)
+        if cached is not None and cached[0] == signature:
+            return [copy.deepcopy(document) for document in cached[1]]
+    parsed = _parse_cases(directory)
+    with _CASE_CACHE_LOCK:
+        _CASE_CACHE[directory] = (signature, tuple(parsed))
+    return [copy.deepcopy(document) for document in parsed]
 
 
 def run_case(
