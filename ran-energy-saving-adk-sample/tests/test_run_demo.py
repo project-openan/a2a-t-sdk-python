@@ -37,7 +37,6 @@ def test_write_run_env_points_both_processes_at_the_task_database(
         webhook_port=0,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8080,
     )
 
     values = dotenv_values(env_path)
@@ -68,7 +67,6 @@ def test_write_run_env_carries_the_pure_message_mode_override(
         webhook_port=9001,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8081,
         protocol="both",
         pure_message_mode="stream",
     )
@@ -92,7 +90,6 @@ def test_write_run_env_keeps_ems_discovery_for_pure_ems(monkeypatch: pytest.Monk
         webhook_port=9001,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8081,
         protocol="pure",
     )
 
@@ -568,7 +565,6 @@ def test_write_run_env_anchors_relative_webhook_tls_paths_to_the_sample_root(
         webhook_port=9000,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8080,
     )
 
     values = dotenv_values(env_path)
@@ -585,7 +581,7 @@ def test_write_run_env_anchors_a_relative_ca_bundle_to_the_sample_root(
     monkeypatch.setattr(run_demo, "RUN_DIR", tmp_path)
     source = tmp_path / "source.env"
     source.write_text(
-        "A2AT_SAMPLE_CA_BUNDLE=huawei-proxy-cert/Huawei Web Secure Internet Gateway CA V2.pem\n",
+        "A2AT_SAMPLE_CA_BUNDLE=certs/private-ca-bundle.pem\n",
         encoding="utf-8",
     )
 
@@ -598,12 +594,11 @@ def test_write_run_env_anchors_a_relative_ca_bundle_to_the_sample_root(
         webhook_port=0,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8080,
     )
 
     values = dotenv_values(env_path)
     assert Path(str(values["A2AT_SAMPLE_CA_BUNDLE"])) == (
-        run_demo.CASE_DIR / "huawei-proxy-cert" / "Huawei Web Secure Internet Gateway CA V2.pem"
+        run_demo.CASE_DIR / "certs" / "private-ca-bundle.pem"
     )
 
 
@@ -618,7 +613,9 @@ def test_apply_ca_bundle_exports_every_stack_and_reports_it(
         "LANGFUSE_CACERT",
     )
     for key in derived:
-        monkeypatch.delenv(key, raising=False)
+        # delenv records nothing for an absent key; set first so the raw export is undone.
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
 
     applied = run_demo._apply_ca_bundle("C:/certs/ca.pem")
 
@@ -652,7 +649,6 @@ def test_write_run_env_carries_the_langfuse_keys(monkeypatch: pytest.MonkeyPatch
         webhook_port=9000,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8080,
     )
 
     values = dotenv_values(env_path)
@@ -682,7 +678,6 @@ def test_write_run_env_lets_the_shell_override_the_webhook_callback(
         webhook_port=9000,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8080,
     )
 
     assert dotenv_values(env_path)["A2AT_SAMPLE_WEBHOOK_PUBLIC_URL"] == ("https://example.test:9001/webhook")
@@ -714,7 +709,6 @@ def test_write_run_env_lets_the_shell_override_the_model_keys(monkeypatch: pytes
         webhook_port=9000,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8080,
     )
 
     values = dotenv_values(env_path)
@@ -1145,7 +1139,6 @@ def test_write_run_env_carries_the_trace_source(
         webhook_port=0,
         server_host="127.0.0.1",
         server_port=8000,
-        ui_port=8080,
     )
 
     assert dotenv_values(env_path)["A2AT_SAMPLE_TRACE_SOURCE"] == "both"

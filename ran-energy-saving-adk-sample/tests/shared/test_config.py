@@ -32,18 +32,14 @@ from shared.config import (
     DEFAULT_PLANNER_MAX_STEPS,
     DEFAULT_WEBHOOK_IDLE_TIMEOUT,
     EMS_A2A_BASE_ENV_KEY,
-    EMS_A2A_PORT_ENV_KEY,
-    EMS_HOST_ENV_KEY,
     EMS_IDLE_TIMEOUT_ENV_KEY,
     EMS_INFER_NEGOTIATION_KIND_ENV_KEY,
     EMS_POLL_AFTER_ENV_KEY,
     EMS_READ_AFTER_SEND_ENV_KEY,
     EMS_REGION_ENV_KEY,
     EMS_REQUEST_TIMEOUT_ENV_KEY,
-    EMS_SCHEME_ENV_KEY,
     EMS_SEND_TIMEOUT_ENV_KEY,
     EMS_STATE_POLL_ENV_KEY,
-    EMS_TOKEN_PORT_ENV_KEY,
     EMS_TOKEN_URL_ENV_KEY,
     EMS_TOKEN_USER_ENV_KEY,
     EMS_TOKEN_VALUE_ENV_KEY,
@@ -116,10 +112,6 @@ _ENV_KEYS = (
     PLANNER_MODEL_ENV_KEY,
     PLANNER_TIMEOUT_ENV_KEY,
     PLANNER_MAX_STEPS_ENV_KEY,
-    EMS_HOST_ENV_KEY,
-    EMS_SCHEME_ENV_KEY,
-    EMS_A2A_PORT_ENV_KEY,
-    EMS_TOKEN_PORT_ENV_KEY,
     EMS_A2A_BASE_ENV_KEY,
     EMS_TOKEN_URL_ENV_KEY,
     EMS_TOKEN_USER_ENV_KEY,
@@ -232,17 +224,20 @@ def test_an_unsupported_protocol_mode_fails_loudly(tmp_path: Path) -> None:
         load_config(env_path=env_file)
 
 
-def test_task_db_path_is_optional_and_must_be_absolute(tmp_path: Path) -> None:
+def test_database_paths_resolve_a_relative_value_against_the_sample_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """All file keys share one policy: absolute, or relative to the sample root."""
+    monkeypatch.setattr("shared.config.SAMPLE_ROOT", tmp_path)
     env_file = tmp_path / ".env"
-    env_file.write_text(f"{TASK_DB_ENV_KEY}={tmp_path / 'tasks.sqlite3'}\n", encoding="utf-8")
+    env_file.write_text(f"{TASK_DB_ENV_KEY}=relative/tasks.sqlite3\n", encoding="utf-8")
 
     config = load_config(env_path=env_file)
 
-    assert config.task_db_path == str(tmp_path / "tasks.sqlite3")
+    assert config.task_db_path == str((tmp_path / "relative/tasks.sqlite3").resolve())
 
-    env_file.write_text(f"{TASK_DB_ENV_KEY}=relative/tasks.sqlite3\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=TASK_DB_ENV_KEY):
-        load_config(env_path=env_file)
+    env_file.write_text(f"{TASK_DB_ENV_KEY}={tmp_path / 'tasks.sqlite3'}\n", encoding="utf-8")
+    assert load_config(env_path=env_file).task_db_path == str(tmp_path / "tasks.sqlite3")
 
     env_file.write_text("A2AT_LANGUAGE=en-US\n", encoding="utf-8")
     assert load_config(env_path=env_file).task_db_path is None
@@ -253,11 +248,11 @@ def test_ca_bundle_resolves_a_relative_path_against_the_sample_root(
 ) -> None:
     """A launch script may name the bundle relative to the sample, like the webhook TLS pair."""
     monkeypatch.setattr("shared.config.SAMPLE_ROOT", tmp_path)
-    pem = tmp_path / "huawei-proxy-cert" / "ca.pem"
+    pem = tmp_path / "certs" / "ca.pem"
     pem.parent.mkdir()
     pem.write_text("PEM", encoding="utf-8")
     env_file = tmp_path / ".env"
-    env_file.write_text(f"{CA_BUNDLE_ENV_KEY}=huawei-proxy-cert/ca.pem\n", encoding="utf-8")
+    env_file.write_text(f"{CA_BUNDLE_ENV_KEY}=certs/ca.pem\n", encoding="utf-8")
 
     config = load_config(env_path=env_file)
 
@@ -334,7 +329,6 @@ def test_planner_defaults_follow_the_adk_endpoint(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        (CLIENT_DB_ENV_KEY, "relative/client.sqlite3"),
         (CLIENT_MEMORY_TURNS_ENV_KEY, "-1"),
         (CLIENT_MIN_THROUGHPUT_ENV_KEY, "0"),
         (ADK_SESSION_RETENTION_DAYS_ENV_KEY, "0"),
@@ -469,6 +463,8 @@ def test_build_adk_model_uses_the_bundled_litellm_cost_map(
 ) -> None:
     from dataclasses import replace
 
+    # delenv records nothing for an absent key; set first so the setdefault is undone.
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "")
     monkeypatch.delenv("LITELLM_LOCAL_MODEL_COST_MAP", raising=False)
     live_config = replace(offline_config, model_mode=MODEL_MODE_LIVE)
 
@@ -611,13 +607,14 @@ def test_the_ems_send_timeout_defaults_to_300_and_can_be_overridden(tmp_path: Pa
     assert load_config(env_path=env_file).ems_send_timeout == 450.0
 
 
-def test_ems_host_alone_derives_both_standard_urls(tmp_path: Path) -> None:
+def test_ems_endpoints_must_be_configured_as_full_urls(tmp_path: Path) -> None:
+    """One spelling of the endpoints: the retired host/port derivation is not revived."""
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
                 "A2AT_SAMPLE_DISCOVERY=ems",
-                f"{EMS_HOST_ENV_KEY}=141.71.97.174",
+                "A2AT_SAMPLE_EMS_HOST=141.71.97.174",
                 f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
                 f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
             ]
@@ -625,42 +622,16 @@ def test_ems_host_alone_derives_both_standard_urls(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    config = load_config(env_path=env_file)
-
-    assert config.ems_a2a_base == "https://141.71.97.174:31127/a2a/json"
-    assert config.ems_token_url == ("https://141.71.97.174:27417/rest/plat/smapp/v1/sessions")
+    with pytest.raises(ValueError, match="EMS discovery requires"):
+        load_config(env_path=env_file)
 
 
-def test_ems_scheme_and_ports_override_the_standard_surface(tmp_path: Path) -> None:
+def test_ems_urls_load_from_the_env_file(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "\n".join(
             [
                 "A2AT_SAMPLE_DISCOVERY=ems",
-                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{EMS_SCHEME_ENV_KEY}=http",
-                f"{EMS_A2A_PORT_ENV_KEY}=18080",
-                f"{EMS_TOKEN_PORT_ENV_KEY}=18080",
-                f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
-                f"{EMS_TOKEN_VALUE_ENV_KEY}=secret",
-            ]
-        ),
-        encoding="utf-8",
-    )
-
-    config = load_config(env_path=env_file)
-
-    assert config.ems_a2a_base == "http://127.0.0.1:18080/a2a/json"
-    assert config.ems_token_url == "http://127.0.0.1:18080/rest/plat/smapp/v1/sessions"
-
-
-def test_ems_explicit_urls_win_over_the_derived_ones(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "\n".join(
-            [
-                "A2AT_SAMPLE_DISCOVERY=ems",
-                f"{EMS_HOST_ENV_KEY}=ignored.example",
                 f"{EMS_A2A_BASE_ENV_KEY}=https://gateway.example/custom/a2a",
                 f"{EMS_TOKEN_URL_ENV_KEY}=https://gateway.example/custom/sessions",
                 f"{EMS_TOKEN_USER_ENV_KEY}=northbound",
@@ -685,42 +656,19 @@ def test_ems_discovery_rejects_an_incomplete_configuration(tmp_path: Path) -> No
 
 
 def test_ems_region_and_wire_log_settings(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "\n".join(
-            [
-                "A2AT_SAMPLE_DISCOVERY=ems",
-                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{EMS_TOKEN_USER_ENV_KEY}=user",
-                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
-                f"{EMS_REGION_ENV_KEY}=A2ATestRegion",
-                f"{EMS_WIRE_LOG_ENV_KEY}=0",
-            ]
-        ),
-        encoding="utf-8",
+    config = load_config(
+        env_path=_ems_env_file(
+            tmp_path,
+            f"{EMS_REGION_ENV_KEY}=A2ATestRegion\n{EMS_WIRE_LOG_ENV_KEY}=0\n",
+        )
     )
-
-    config = load_config(env_path=env_file)
 
     assert config.ems_region == "A2ATestRegion"
     assert config.ems_wire_log is False
 
 
 def test_ems_idle_defaults_to_two_minutes_and_read_after_send_is_on(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "\n".join(
-            [
-                "A2AT_SAMPLE_DISCOVERY=ems",
-                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{EMS_TOKEN_USER_ENV_KEY}=user",
-                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
-            ]
-        ),
-        encoding="utf-8",
-    )
-
-    config = load_config(env_path=env_file)
+    config = load_config(env_path=_ems_env_file(tmp_path))
 
     # The vendor EMS can take well over a minute to send its first push; a short window turned
     # that wait into an early downgrade to polling and looked like the run had gone silent.
@@ -747,20 +695,7 @@ def test_ems_read_after_send_can_be_disabled(tmp_path: Path) -> None:
 
 
 def test_ems_infers_a_missing_negotiation_template_uri_by_default(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "\n".join(
-            [
-                "A2AT_SAMPLE_DISCOVERY=ems",
-                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{EMS_TOKEN_USER_ENV_KEY}=user",
-                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
-            ]
-        ),
-        encoding="utf-8",
-    )
-
-    assert load_config(env_path=env_file).ems_infer_negotiation_kind is True
+    assert load_config(env_path=_ems_env_file(tmp_path)).ems_infer_negotiation_kind is True
 
 
 def test_ems_negotiation_kind_inference_can_be_disabled(tmp_path: Path) -> None:
@@ -771,20 +706,7 @@ def test_ems_negotiation_kind_inference_can_be_disabled(tmp_path: Path) -> None:
 
 
 def test_ems_wire_log_defaults_to_on(tmp_path: Path) -> None:
-    env_file = tmp_path / ".env"
-    env_file.write_text(
-        "\n".join(
-            [
-                "A2AT_SAMPLE_DISCOVERY=ems",
-                f"{EMS_HOST_ENV_KEY}=127.0.0.1",
-                f"{EMS_TOKEN_USER_ENV_KEY}=user",
-                f"{EMS_TOKEN_VALUE_ENV_KEY}=value",
-            ]
-        ),
-        encoding="utf-8",
-    )
-
-    assert load_config(env_path=env_file).ems_wire_log is True
+    assert load_config(env_path=_ems_env_file(tmp_path)).ems_wire_log is True
 
 
 def test_ems_tls_verification_defaults_to_off(tmp_path: Path) -> None:
@@ -1135,7 +1057,8 @@ def _ems_env_file(tmp_path: Path, extra: str = "") -> Path:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "A2AT_SAMPLE_DISCOVERY=ems\n"
-        "A2AT_SAMPLE_EMS_HOST=ems.example\n"
+        "A2AT_SAMPLE_EMS_A2A_BASE=https://ems.example/a2a/json\n"
+        "A2AT_SAMPLE_EMS_TOKEN_URL=https://ems.example/sessions\n"
         "A2AT_SAMPLE_EMS_TOKEN_USER=northbound\n"
         "A2AT_SAMPLE_EMS_TOKEN_VALUE=secret\n" + extra,
         encoding="utf-8",

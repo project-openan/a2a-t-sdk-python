@@ -205,13 +205,8 @@ LANGFUSE_FLUSH_AT_ENV_KEY = "LANGFUSE_FLUSH_AT"
 LANGFUSE_FLUSH_AT_LOWER_BOUND = 1
 LANGFUSE_FLUSH_AT_UPPER_BOUND = 32
 
-#: Vendor EMS integration (``A2AT_SAMPLE_DISCOVERY=ems``).
-#: ``A2AT_SAMPLE_EMS_HOST`` is the single value most deployments set; the two full URLs are
-#: derived from it with the standard 910 ports, and the explicit keys below override them.
-EMS_HOST_ENV_KEY = "A2AT_SAMPLE_EMS_HOST"
-EMS_SCHEME_ENV_KEY = "A2AT_SAMPLE_EMS_SCHEME"
-EMS_A2A_PORT_ENV_KEY = "A2AT_SAMPLE_EMS_A2A_PORT"
-EMS_TOKEN_PORT_ENV_KEY = "A2AT_SAMPLE_EMS_TOKEN_PORT"
+#: Vendor EMS integration (``A2AT_SAMPLE_DISCOVERY=ems``). Both endpoints are full URLs; a host
+#: alone no longer derives them, so a deployment has exactly one spelling of its surface.
 EMS_A2A_BASE_ENV_KEY = "A2AT_SAMPLE_EMS_A2A_BASE"
 EMS_TOKEN_URL_ENV_KEY = "A2AT_SAMPLE_EMS_TOKEN_URL"
 EMS_TOKEN_USER_ENV_KEY = "A2AT_SAMPLE_EMS_TOKEN_USER"
@@ -316,13 +311,6 @@ DEFAULT_EMS_POLL_INTERVAL_SECONDS = 30.0
 #: configure it explicitly. The example requests
 #: do name sites the vendor serves (``BTS59005G101_246_11_8``, ``NRDT_Peru_102_63_21_15``,
 #: ``LTE_81255_Lampsite``, ``LTE_RF_1039``), because the EMS rejects any other site.
-
-#: Standard vendor EMS surface, used to derive both URLs from ``A2AT_SAMPLE_EMS_HOST``.
-DEFAULT_EMS_SCHEME = "https"
-DEFAULT_EMS_A2A_PORT = 31127
-DEFAULT_EMS_TOKEN_PORT = 27417
-DEFAULT_EMS_A2A_PATH = "/a2a/json"
-DEFAULT_EMS_TOKEN_PATH = "/rest/plat/smapp/v1/sessions"
 
 #: LangGraph planner defaults (the server's post-accept execution agent).
 DEFAULT_PLANNER_MAX_STEPS = 12
@@ -595,15 +583,19 @@ def _webhook_auth_credentials(values: dict[str, str | None]) -> str:
     return raw_value
 
 
-def _optional_absolute_path(values: dict[str, str | None], key: str) -> str | None:
-    """Resolve an optional absolute path key, rejecting relative values."""
+def _resolved_optional_path(values: dict[str, str | None], key: str) -> str | None:
+    """Resolve one optional path key; a relative value is relative to the sample root.
+
+    This matches ``_resolved_dir`` and ``_resolved_file``: every file key of the sample has one
+    path policy, so a launch script can name a path relative to the sample root.
+    """
     raw_value = _env_value(values, key, "")
     if not raw_value:
         return None
     path = Path(raw_value).expanduser()
     if not path.is_absolute():
-        raise ValueError(f"Invalid value for {key}: {raw_value}; expected an absolute path")
-    return str(path)
+        path = SAMPLE_ROOT / path
+    return str(path.resolve())
 
 
 def _resolved_file(values: dict[str, str | None], key: str) -> str:
@@ -681,11 +673,11 @@ class SampleConfig:
             state.
         llm_timeout_seconds: Live LLM budget of one call (SDK structured call or ADK turn), in seconds.
         llm_max_attempts: Live SDK LLM attempt limit per retryable step.
-        task_db_path: Absolute SQLite path of the persisted A2A Task store; ``None`` keeps the
-            in-memory store (tests and ephemeral runs).
-            bindings; ``None`` keeps the Task state in memory.
-        client_db_path: Absolute SQLite path of the client conversation/run store; ``None`` keeps
-            the client state in memory only.
+        task_db_path: SQLite path of the persisted A2A Task store; a relative value resolves
+            against the sample root. ``None`` keeps the in-memory store (tests and ephemeral
+            runs).
+        client_db_path: SQLite path of the client conversation/run store; a relative value
+            resolves against the sample root. ``None`` keeps the client state in memory only.
         client_memory_turns: Recent conversation turns injected into the next run's prompts.
         adk_session_retention_days: Days a decision-agent session is kept as an audit record before
             the sweep removes it.
@@ -844,9 +836,8 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
     Raises:
         ValueError: when ``A2AT_SAMPLE_MODEL_MODE``, ``A2AT_LANGUAGE``,
             ``ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS``, a port, a timeout, the LLM attempt limit, a
-            discovery / transport / intent-mode / protocol-mode / pure-message-mode key,
-            ``A2AT_SAMPLE_TASK_DB`` carries an unsupported value, or ``A2AT_SAMPLE_CA_BUNDLE``
-            names a file that does not exist.
+            discovery / transport / intent-mode / protocol-mode / pure-message-mode key, or
+            ``A2AT_SAMPLE_CA_BUNDLE`` names a file that does not exist.
     """
     resolved = env_path or Path.cwd() / ".env"
     values: dict[str, str | None] = dict(dotenv_values(resolved)) if resolved.exists() else {}
@@ -905,32 +896,16 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
     )
     sdk_otlp_endpoint = _env_value(values, SDK_OTLP_ENDPOINT_ENV_KEY, "").strip().rstrip("/")
 
-    ems_host = _env_value(values, EMS_HOST_ENV_KEY, "").strip()
-    ems_scheme = _env_value(values, EMS_SCHEME_ENV_KEY, DEFAULT_EMS_SCHEME).strip().lower()
-    if ems_scheme not in ("http", "https"):
-        raise ValueError(f"Unsupported {EMS_SCHEME_ENV_KEY}: {ems_scheme}; expected http or https")
-    ems_a2a_port = _env_int(values, EMS_A2A_PORT_ENV_KEY, DEFAULT_EMS_A2A_PORT)
-    ems_token_port = _env_int(values, EMS_TOKEN_PORT_ENV_KEY, DEFAULT_EMS_TOKEN_PORT)
-    for key, port in (
-        (EMS_A2A_PORT_ENV_KEY, ems_a2a_port),
-        (EMS_TOKEN_PORT_ENV_KEY, ems_token_port),
-    ):
-        if not 1 <= port <= 65535:
-            raise ValueError(f"Invalid {key}: {port}; expected a port in 1..65535")
     ems_a2a_base = _env_value(values, EMS_A2A_BASE_ENV_KEY, "")
     ems_token_url = _env_value(values, EMS_TOKEN_URL_ENV_KEY, "")
-    if ems_host and not ems_a2a_base:
-        ems_a2a_base = f"{ems_scheme}://{ems_host}:{ems_a2a_port}{DEFAULT_EMS_A2A_PATH}"
-    if ems_host and not ems_token_url:
-        ems_token_url = f"{ems_scheme}://{ems_host}:{ems_token_port}{DEFAULT_EMS_TOKEN_PATH}"
     ems_token_user = _env_value(values, EMS_TOKEN_USER_ENV_KEY, "")
     ems_token_value = _env_value(values, EMS_TOKEN_VALUE_ENV_KEY, "")
     if discovery == DISCOVERY_EMS:
         missing = [
             key
             for key, value in (
-                (f"{EMS_HOST_ENV_KEY} (or {EMS_A2A_BASE_ENV_KEY})", ems_a2a_base),
-                (f"{EMS_HOST_ENV_KEY} (or {EMS_TOKEN_URL_ENV_KEY})", ems_token_url),
+                (EMS_A2A_BASE_ENV_KEY, ems_a2a_base),
+                (EMS_TOKEN_URL_ENV_KEY, ems_token_url),
                 (EMS_TOKEN_USER_ENV_KEY, ems_token_user),
                 (EMS_TOKEN_VALUE_ENV_KEY, ems_token_value),
             )
@@ -998,8 +973,8 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         llm_timeout_seconds=_positive_seconds(values, LLM_TIMEOUT_ENV_KEY, DEFAULT_LLM_TIMEOUT_SECONDS),
         llm_max_attempts=_llm_max_attempts(values),
         manual_decision_timeout_seconds=manual_decision_timeout,
-        task_db_path=_optional_absolute_path(values, TASK_DB_ENV_KEY),
-        client_db_path=_optional_absolute_path(values, CLIENT_DB_ENV_KEY),
+        task_db_path=_resolved_optional_path(values, TASK_DB_ENV_KEY),
+        client_db_path=_resolved_optional_path(values, CLIENT_DB_ENV_KEY),
         client_memory_turns=_non_negative_int(values, CLIENT_MEMORY_TURNS_ENV_KEY, DEFAULT_CLIENT_MEMORY_TURNS),
         adk_session_retention_days=_positive_int(
             values, ADK_SESSION_RETENTION_DAYS_ENV_KEY, DEFAULT_ADK_SESSION_RETENTION_DAYS

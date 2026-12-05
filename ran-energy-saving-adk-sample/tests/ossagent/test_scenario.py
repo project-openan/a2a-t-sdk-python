@@ -137,7 +137,8 @@ def test_a_leftover_ems_site_list_does_not_rewrite_the_example_request(tmp_path:
     env_file = tmp_path / ".env"
     env_file.write_text(
         "A2AT_SAMPLE_DISCOVERY=ems\n"
-        "A2AT_SAMPLE_EMS_HOST=ems.example\n"
+        "A2AT_SAMPLE_EMS_A2A_BASE=https://ems.example/a2a/json\n"
+        "A2AT_SAMPLE_EMS_TOKEN_URL=https://ems.example/sessions\n"
         "A2AT_SAMPLE_EMS_TOKEN_USER=northbound\n"
         "A2AT_SAMPLE_EMS_TOKEN_VALUE=secret\n"
         "A2AT_SAMPLE_EMS_REGION=A2ATestRegion\n"

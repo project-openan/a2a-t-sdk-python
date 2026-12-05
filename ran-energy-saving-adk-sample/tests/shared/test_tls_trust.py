@@ -17,9 +17,15 @@ _DERIVED_KEYS = (
 
 @pytest.fixture(autouse=True)
 def _clear_ca_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the shell of the developer or CI out of the assertions."""
+    """Keep the shell of the developer or CI out of the assertions.
+
+    ``delenv`` alone records nothing when the key is already absent, so the raw writes of
+    ``export_ca_bundle_env`` would survive the test and poison every later ``httpx`` client in
+    the process. Setting and deleting records an undo even for an absent key.
+    """
     for key in _DERIVED_KEYS:
-        monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
 
 
 def test_every_http_stack_is_covered_by_the_constant() -> None:
