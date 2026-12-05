@@ -119,11 +119,12 @@ class AdkDecisionProvider:
             sessions: process-level decision session holder. When supplied, every run of the
                 process shares one session service; when omitted, this provider builds its own
                 (direct construction and unit tests).
-            static_blocks_in_instruction: put the per-run facts (original request, dispatched
-                Task-T, earlier turns, decision basis, policy) in a dynamic ADK instruction
-                instead of every turn's prompt. The instruction is not part of the session event
-                log, so a multi-round negotiation does not replay it. Ignored when ``agent`` is
-                supplied: the provider does not rewrite a caller's agent.
+            static_blocks_in_instruction: put the run-level facts (original request, dispatched
+                Task-T, decision basis, policy) in a dynamic ADK instruction instead of every
+                turn's prompt. Earlier turns stay in the per-turn prompt because they change on
+                every round; the instruction is not part of the session event log, so a
+                multi-round negotiation does not replay the static blocks. Ignored when ``agent``
+                is supplied: the provider does not rewrite a caller's agent.
             protocol: interaction protocol the decision will be sent on (``a2a-t`` or ``pure``).
                 It selects the reply grammar: an A2A-T answer is a performative, a standard-A2A
                 answer is free text. A tester A2A-T row and a pure row share the business basis

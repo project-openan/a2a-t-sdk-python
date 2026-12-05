@@ -1192,8 +1192,8 @@ async def test_the_legacy_prompt_mode_keeps_the_blocks_in_the_prompt() -> None:
         assert marker in prompt
 
 
-async def test_the_manual_answer_prompt_omits_the_moved_blocks() -> None:
-    """Manual-answer structuring reuses the same instruction, so it must not repeat them."""
+async def test_the_manual_answer_prompt_keeps_the_conversation_context() -> None:
+    """Manual-answer structuring moves the static blocks to the instruction, not the history."""
     provider = AdkDecisionProvider(agent_factory=build_decision_model, model=build_fake_model())
     provider.set_user_request("Start energy saving in Region A.")
     provider.set_conversation_context("user: earlier request")
@@ -1204,7 +1204,8 @@ async def test_the_manual_answer_prompt_omits_the_moved_blocks() -> None:
 
     prompt = recorder.prompts[0]
     assert "Original user request:" not in prompt
-    assert "Conversation context" not in prompt
+    assert "Conversation context (earlier turns)" in prompt
+    assert "user: earlier request" in prompt
     assert "Engineer's manual answer:" in prompt
 
 
