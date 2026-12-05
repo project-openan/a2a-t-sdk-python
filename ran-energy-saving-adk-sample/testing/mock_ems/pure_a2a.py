@@ -149,7 +149,10 @@ class PureTaskHandler:
             text = _message_text(context.message)
             finding = self._inspect(text)
             if finding is None:
-                return NegotiationOutcome.execution(context)
+                # A follow-up that passes the checks is the caller's new request for the Task: it
+                # must be executed against the existing Task, not answered with the Task snapshot
+                # the generic executor returns for a follow-up (a Modify used to be a no-op).
+                return NegotiationOutcome.resume(context, text)
             task = self._new_input_required_task(context, context.message, text, finding)
             self._logger.info(
                 "pure follow-up opens a %s negotiation: task=%s", finding.kind, task.id
