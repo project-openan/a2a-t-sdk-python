@@ -50,6 +50,42 @@ def schema_version(connection: sqlite3.Connection) -> int:
     return int(row[0]) if row is not None else 0
 
 
+class SqliteStore:
+    """Connection plumbing shared by the sample's SQLite-backed stores.
+
+    A subclass supplies its ordered migrations; the base owns the path, the parent directory, the
+    per-operation connection and the startup schema upgrade. The client store and the local EMS
+    task store used to repeat this block verbatim.
+    """
+
+    def __init__(self, path: str | Path, *, migrations: Sequence[SchemaMigration]) -> None:
+        """Open (or create) the database at ``path`` and apply its migrations.
+
+        Args:
+            path: Absolute SQLite file path.
+            migrations: Ordered schema upgrades of this store.
+        """
+        self._path = Path(path).expanduser()
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize(migrations)
+
+    @property
+    def path(self) -> Path:
+        """Return the backing SQLite file path."""
+        return self._path
+
+    @contextmanager
+    def _connection(self) -> Generator[sqlite3.Connection, None, None]:
+        """Yield one connection, commit on success, and always close it."""
+        with connect(self._path) as connection:
+            yield connection
+
+    def _initialize(self, migrations: Sequence[SchemaMigration]) -> None:
+        """Apply the schema migrations (WAL is enabled by the shared connection helper)."""
+        with self._connection() as connection:
+            apply_migrations(connection, migrations)
+
+
 def apply_migrations(
     connection: sqlite3.Connection,
     migrations: Sequence[SchemaMigration],
