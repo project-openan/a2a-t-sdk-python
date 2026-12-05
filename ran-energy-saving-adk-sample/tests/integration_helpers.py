@@ -101,13 +101,28 @@ def offline_direct_config(
     )
 
 
-def _server_env_dirs() -> set[Path]:
-    """Return the temporary SDK ``.env`` directories the server runtime has created so far."""
-    return {
-        path
-        for path in Path(tempfile.gettempdir()).glob(f"{_SERVER_ENV_PREFIX}*")
-        if path.is_dir()
-    }
+@contextmanager
+def _tracked_temp_dirs() -> Generator[set[Path], None, None]:
+    """Record the SDK ``.env`` directories this process creates while the server starts.
+
+    Scanning the shared temp directory and removing everything new is not safe under xdist:
+    another worker's live directory looks "new" here too, and deleting it fails that worker's
+    next ``.env`` read. Tracking this process's own ``mkdtemp`` calls keeps cleanup local.
+    """
+    created: set[Path] = set()
+    original = tempfile.mkdtemp
+
+    def tracked(*args: object, **kwargs: object) -> str:
+        path = Path(original(*args, **kwargs))  # type: ignore[arg-type]
+        if path.name.startswith(_SERVER_ENV_PREFIX):
+            created.add(path)
+        return str(path)
+
+    tempfile.mkdtemp = tracked  # type: ignore[assignment]
+    try:
+        yield created
+    finally:
+        tempfile.mkdtemp = original
 
 
 @contextmanager
@@ -123,15 +138,15 @@ def running_server(
     temporary SDK ``.env`` directory created by the server runtime is removed on teardown, because
     that runtime does not own a cleanup hook.
     """
-    env_dirs_before = _server_env_dirs()
-    runtime = build_server_runtime(
-        agent_factory=build_server_agent,
-        policy=build_demo_negotiation_policy(),
-        precheck=build_demo_task_t_precheck(),
-        config=config,
-        protocol_mode=protocol_mode,
-        pure_policy=pure_policy,
-    )
+    with _tracked_temp_dirs() as env_dirs:
+        runtime = build_server_runtime(
+            agent_factory=build_server_agent,
+            policy=build_demo_negotiation_policy(),
+            precheck=build_demo_task_t_precheck(),
+            config=config,
+            protocol_mode=protocol_mode,
+            pure_policy=pure_policy,
+        )
     uvicorn_server = uvicorn.Server(
         uvicorn.Config(
             runtime.app,
@@ -161,7 +176,7 @@ def running_server(
     finally:
         uvicorn_server.should_exit = True
         thread.join(timeout=SERVER_STOP_TIMEOUT_SECONDS)
-        for path in _server_env_dirs() - env_dirs_before:
+        for path in env_dirs:
             for child in path.rglob("*"):
                 if child.is_file():
                     child.unlink(missing_ok=True)

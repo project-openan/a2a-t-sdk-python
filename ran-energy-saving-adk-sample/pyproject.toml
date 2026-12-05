@@ -38,6 +38,7 @@ dependencies = [
 dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=0.24,<2",
+    "pytest-xdist>=3.6,<4",
     "ruff>=0.3,<1",
 ]
 
@@ -46,6 +47,7 @@ dev = [
 dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=0.24,<2",
+    "pytest-xdist>=3.6,<4",
     "ruff>=0.3,<1",
 ]
 
@@ -75,7 +77,9 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-p no:cacheprovider"
+# Parallel by default: the suite is 2100+ mostly-independent tests and takes ~4 min serially on
+# one core. Use `-n 0` when debugging a single test (worker startup dominates then).
+addopts = "-p no:cacheprovider -n auto"
 
 [tool.ruff]
 line-length = 120
