@@ -277,14 +277,16 @@ def build_manual_answer_prompt(
     A2A-T has no counter performative.
 
     ``include_static_blocks`` mirrors :func:`build_decision_prompt`: dynamic instruction mode
-    passes ``False`` because the instruction already carries the request and earlier turns.
+    passes ``False`` because the instruction already carries the run-level facts (the request,
+    the dispatched Task-T, the basis and the policy). The conversation context stays in this
+    per-turn prompt in both modes: it changes on every round and the instruction is built once.
     """
     original = (
         f"{_protocol_block(protocol)}{_original_request_block(user_request)}"
         if include_static_blocks
         else ""
     )
-    history = _conversation_context_block(conversation_context) if include_static_blocks else ""
+    history = _conversation_context_block(conversation_context)
     required_items = missing_item_labels(propose.content)
     items_block = (
         "Parsed required items:\n" + "\n".join(f"- {item}" for item in required_items) + "\n\n"
