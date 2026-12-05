@@ -481,7 +481,7 @@ def main() -> None:
     runtime = build_server_runtime(
         agent_factory=build_server_agent,
         policy=build_demo_negotiation_policy(),
-        precheck=build_demo_task_t_precheck(),
+        precheck=build_demo_task_t_precheck(resolved_config.ems_region),
         config=resolved_config,
         env_path=resolved_env_path,
         protocol_mode=protocol_mode,

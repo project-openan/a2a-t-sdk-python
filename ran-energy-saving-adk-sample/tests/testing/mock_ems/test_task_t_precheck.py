@@ -291,3 +291,22 @@ def test_the_chinese_site_labels_scope_the_overlap_check() -> None:
     )
 
     assert kind is NegotiationKind.FEASIBILITY
+
+
+def test_the_configured_region_is_accepted_as_served() -> None:
+    """A corpus request names A2ATestRegion; the local server must serve its configured region."""
+    precheck = RanDataTaskTPrecheck(served_region="A2ATestRegion")
+
+    finding = precheck(_filled(operationType="Create", region="A2ATestRegion"), TASK_PARAM_SCHEMA)
+
+    assert finding is None
+
+
+def test_an_unserved_region_still_opens_the_area_negotiation() -> None:
+    precheck = RanDataTaskTPrecheck(served_region="A2ATestRegion")
+
+    finding = precheck(_filled(operationType="Create", region="SomeOtherRegion"), TASK_PARAM_SCHEMA)
+
+    assert finding is not None
+    assert finding.kind is NegotiationKind.INFORMATION
+    assert finding.missing_items == ("region",)

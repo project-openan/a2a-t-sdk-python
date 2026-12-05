@@ -22,8 +22,12 @@ def build_demo_negotiation_policy() -> Any:
     return partial(decide, evaluator=RanDataPlanEvaluator())
 
 
-def build_demo_task_t_precheck() -> TaskTPrecheck:
-    """Return the demo Task-T precheck injected into the pre-task negotiation handler."""
+def build_demo_task_t_precheck(served_region: str = "") -> TaskTPrecheck:
+    """Return the demo Task-T precheck injected into the pre-task negotiation handler.
+
+    ``served_region`` is the region this deployment serves (``A2AT_SAMPLE_EMS_REGION``); the
+    precheck accepts it in addition to the neutral demo areas.
+    """
     from testing.mock_ems.task_t_precheck import RanDataTaskTPrecheck
 
-    return RanDataTaskTPrecheck()
+    return RanDataTaskTPrecheck(served_region=served_region)

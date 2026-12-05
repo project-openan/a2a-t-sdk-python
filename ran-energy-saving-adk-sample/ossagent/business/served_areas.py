@@ -172,6 +172,21 @@ def resolve_served_area(value: str) -> ServedArea | None:
     return None
 
 
+def serves_area(value: str, *, configured_region: str = "") -> bool:
+    """Return whether one region belongs to what this deployment serves.
+
+    The neutral demo catalog (:data:`SERVED_AREAS`) is the default. A deployment also serves the
+    region it is configured with (``A2AT_SAMPLE_EMS_REGION``): the same key names the region the
+    real EMS serves, so the local reference server must honour it too. Without this, every
+    ``A2ATestRegion`` corpus request opened an area negotiation against the local server and the
+    paired baseline could not be created.
+    """
+    if resolve_served_area(value) is not None:
+        return True
+    configured = normalize_area(configured_region)
+    return bool(configured) and normalize_area(value) == configured
+
+
 def recommended_area(matches: tuple[AreaMatch, ...]) -> ServedArea | None:
     """Return the best candidate when it is similar enough to recommend, else ``None``."""
     if matches and matches[0].score >= RECOMMENDATION_THRESHOLD:
@@ -245,4 +260,5 @@ __all__ = [
     "normalize_area",
     "recommended_area",
     "resolve_served_area",
+    "serves_area",
 ]
