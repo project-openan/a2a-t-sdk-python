@@ -552,6 +552,18 @@ def test_an_unlabelled_question_uses_the_answered_count_as_its_round() -> None:
     assert session.round == 2
 
 
+def test_a_served_area_question_is_an_information_request() -> None:
+    """The reference server asks which region it should serve; that asks for one value."""
+    event = {
+        "text": "The requested area is not served. Please choose the area.",
+        "metadata": {"pure": {"kind": "negotiation", "phase": "region"}},
+    }
+
+    propose, _ = pure_proposal_view(event)
+
+    assert propose.kind == "information"
+
+
 def test_an_unknown_phase_is_recorded_as_unknown() -> None:
     event = {"text": "Which region?", "metadata": {"pure": {"phase": "mystery"}}}
 

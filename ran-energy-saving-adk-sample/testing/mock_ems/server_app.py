@@ -390,6 +390,9 @@ def build_server_runtime(
         policy=pure_policy or RegexPureTargetPolicy(),
         language=resolved_config.language,
         max_rounds=MAX_ROUNDS,
+        # The standard-A2A entry serves the same region as the A2A-T gate; an unserved name opens
+        # an information question instead of executing a plan the deployment cannot fulfil.
+        served_region=resolved_config.ems_region,
         logger=resolved_logger,
     )
     negotiation_handler = PreTaskNegotiationHandler(
