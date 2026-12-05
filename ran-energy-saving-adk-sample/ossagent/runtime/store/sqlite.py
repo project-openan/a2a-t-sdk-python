@@ -7,13 +7,12 @@ import builtins
 import logging
 import sqlite3
 import uuid
-from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
 from shared.run_constants import PROTOCOL_A2A_T
-from shared.sqlite import SchemaMigration, apply_migrations, connect
+from shared.sqlite import SchemaMigration, SqliteStore
 
 from ossagent.runtime.store.common import (
     _dump_json,
@@ -159,7 +158,7 @@ _RUN_UPDATE_FIELDS: Final[frozenset[str]] = frozenset(
     }
 )
 
-class SqliteClientStore:
+class SqliteClientStore(SqliteStore):
     """SQLite implementation of :class:`ClientStore`."""
 
     def __init__(self, path: str | Path) -> None:
@@ -168,25 +167,7 @@ class SqliteClientStore:
         Args:
             path: Absolute SQLite file path.
         """
-        self._path = Path(path).expanduser()
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize()
-
-    @property
-    def path(self) -> Path:
-        """Return the backing SQLite file path."""
-        return self._path
-
-    @contextmanager
-    def _connection(self) -> Generator[sqlite3.Connection]:
-        """Yield one connection, commit on success, and always close it."""
-        with connect(self._path) as connection:
-            yield connection
-
-    def _initialize(self) -> None:
-        """Apply the schema migrations (WAL is enabled by the shared connection helper)."""
-        with self._connection() as connection:
-            apply_migrations(connection, _MIGRATIONS)
+        super().__init__(path, migrations=_MIGRATIONS)
 
     async def ensure_conversation(
         self,

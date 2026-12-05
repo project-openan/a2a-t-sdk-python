@@ -16,8 +16,6 @@ import builtins
 import logging
 import sqlite3
 import time
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Final
 
@@ -25,7 +23,7 @@ from a2a.server.context import ServerCallContext
 from a2a.server.owner_resolver import resolve_user_scope
 from a2a.server.tasks.task_store import TaskStore
 from a2a.types import ListTasksRequest, ListTasksResponse, Task, TaskState
-from shared.sqlite import SchemaMigration, apply_migrations, connect
+from shared.sqlite import SchemaMigration, SqliteStore
 
 _LOGGER = logging.getLogger("ran_energy_saving.sqlite_task_store")
 
@@ -58,13 +56,7 @@ def _create_schema(connection: sqlite3.Connection) -> None:
 _MIGRATIONS: Final[tuple[SchemaMigration, ...]] = (_create_schema,)
 
 
-def ensure_task_db(path: str | Path) -> None:
-    """Create the Task database."""
-    with connect(path) as connection:
-        apply_migrations(connection, _MIGRATIONS)
-
-
-class SqliteTaskStore(TaskStore):
+class SqliteTaskStore(SqliteStore, TaskStore):
     """SQLite implementation of the A2A ``TaskStore`` interface."""
 
     def __init__(self, path: str | Path) -> None:
@@ -73,24 +65,7 @@ class SqliteTaskStore(TaskStore):
         Args:
             path: Absolute SQLite file path.
         """
-        self._path = Path(path).expanduser()
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._initialize()
-
-    @property
-    def path(self) -> Path:
-        """Return the backing SQLite file path."""
-        return self._path
-
-    @contextmanager
-    def _connection(self) -> Generator[sqlite3.Connection]:
-        """Yield one connection, commit on success, and always close it."""
-        with connect(self._path) as connection:
-            yield connection
-
-    def _initialize(self) -> None:
-        """Apply the schema migrations (WAL is enabled by the shared connection helper)."""
-        ensure_task_db(self._path)
+        SqliteStore.__init__(self, path, migrations=_MIGRATIONS)
 
     async def save(self, task: Task, context: ServerCallContext) -> None:
         """Persist or update one Task.
