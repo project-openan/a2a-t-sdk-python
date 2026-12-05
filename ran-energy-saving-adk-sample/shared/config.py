@@ -135,6 +135,17 @@ TRACE_SPAN_LEVEL_ENV_KEY = "A2AT_SAMPLE_TRACE_SPAN_LEVEL"
 SDK_OTLP_ENDPOINT_ENV_KEY = "A2AT_SAMPLE_SDK_OTLP_ENDPOINT"
 SDK_OTLP_PROTOCOL_ENV_KEY = "A2AT_SAMPLE_SDK_OTLP_PROTOCOL"
 SUPPORTED_SDK_OTLP_PROTOCOLS = ("grpc", "http", "http/protobuf")
+#: Private PEM bundle trusted by every outbound HTTPS stack of the sample. The stacks read
+#: different variables (``requests`` -> ``REQUESTS_CA_BUNDLE``, ``httpx`` -> ``SSL_CERT_FILE``, the
+#: OTel exporter and the tester read-back have their own keys), so the launcher fans this one key
+#: out with :func:`export_ca_bundle_env`. An explicitly exported variable always wins.
+CA_BUNDLE_ENV_KEY = "A2AT_SAMPLE_CA_BUNDLE"
+CA_BUNDLE_DERIVED_KEYS: tuple[str, ...] = (
+    "REQUESTS_CA_BUNDLE",
+    "SSL_CERT_FILE",
+    "OTEL_EXPORTER_OTLP_CERTIFICATE",
+    "LANGFUSE_CACERT",
+)
 #: Directory of the run transcripts, EMS wire logs and the UI/SQLite history.
 RUNS_DIR_ENV_KEY = "A2AT_SAMPLE_RUNS_DIR"
 #: Hop a standard A2A client takes: ``direct`` (local RAN Agent) or ``ems`` (vendor direct).
@@ -414,6 +425,27 @@ def merge_sample_process_env(values: Mapping[str, str]) -> dict[str, str]:
     return merged
 
 
+def export_ca_bundle_env(ca_bundle: str) -> tuple[str, ...]:
+    """Export one resolved CA bundle to every outbound HTTPS stack of this process.
+
+    ``requests`` (the OTel export and the tester read-back) reads ``REQUESTS_CA_BUNDLE``,
+    ``httpx`` (the Langfuse SDK) reads ``SSL_CERT_FILE``, and the OTel exporter and the tester CLI
+    also accept their own keys. A variable already present in the environment is left alone: the
+    explicit setting is the escape hatch and matches the sample's precedence rule.
+
+    Returns the keys actually written, so the launcher can log the effect.
+    """
+    if not ca_bundle:
+        return ()
+    applied: list[str] = []
+    for key in CA_BUNDLE_DERIVED_KEYS:
+        if os.environ.get(key, "").strip():
+            continue
+        os.environ[key] = ca_bundle
+        applied.append(key)
+    return tuple(applied)
+
+
 def _env_value(values: dict[str, str | None], key: str, default: str) -> str:
     """Resolve one key: process environment, then the ``.env`` values, then a default."""
     for candidate in (os.environ.get(key), values.get(key)):
@@ -574,6 +606,24 @@ def _optional_absolute_path(values: dict[str, str | None], key: str) -> str | No
     return str(path)
 
 
+def _resolved_file(values: dict[str, str | None], key: str) -> str:
+    """Resolve one optional readable file key; relative paths are relative to the sample root.
+
+    A missing bundle would otherwise surface much later as an SSL error inside an export or a
+    read-back, so the launcher fails before starting any process.
+    """
+    raw_value = _env_value(values, key, "")
+    if not raw_value:
+        return ""
+    path = Path(raw_value).expanduser()
+    if not path.is_absolute():
+        path = SAMPLE_ROOT / path
+    path = path.resolve()
+    if not path.is_file():
+        raise ValueError(f"Invalid value for {key}: {raw_value}; file not found at {path}")
+    return str(path)
+
+
 @dataclass(frozen=True)
 class SampleConfig:
     """Resolved sample configuration.
@@ -593,6 +643,9 @@ class SampleConfig:
         webhook_tls_key: private key matching ``webhook_tls_cert``.
         webhook_auth_credentials: ``user:password`` the pushed requests must carry as Basic auth;
             empty accepts any caller with the push token.
+        ca_bundle: absolute path of the private PEM bundle the launcher exports to every outbound
+            HTTPS stack (requests, httpx, OTel, tester read-back); empty keeps the default trust
+            store. Relative values resolve against the sample root.
         adk_model_provider: ADK model provider name. Only ``litellm`` is implemented; any other
             value fails model construction instead of being silently ignored.
         adk_model_name: LiteLlm model id.
@@ -716,6 +769,7 @@ class SampleConfig:
     webhook_tls_cert: str = ""
     webhook_tls_key: str = ""
     webhook_auth_credentials: str = ""
+    ca_bundle: str = ""
     http_timeout_seconds: float = DEFAULT_HTTP_TIMEOUT_SECONDS
     long_task_tracking: bool = False
     task_poll_interval_seconds: float = DEFAULT_TASK_POLL_INTERVAL_SECONDS
@@ -790,8 +844,9 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
     Raises:
         ValueError: when ``A2AT_SAMPLE_MODEL_MODE``, ``A2AT_LANGUAGE``,
             ``ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS``, a port, a timeout, the LLM attempt limit, a
-            discovery / transport / intent-mode / protocol-mode / pure-message-mode key, or
-            ``A2AT_SAMPLE_TASK_DB`` carries an unsupported value.
+            discovery / transport / intent-mode / protocol-mode / pure-message-mode key,
+            ``A2AT_SAMPLE_TASK_DB`` carries an unsupported value, or ``A2AT_SAMPLE_CA_BUNDLE``
+            names a file that does not exist.
     """
     resolved = env_path or Path.cwd() / ".env"
     values: dict[str, str | None] = dict(dotenv_values(resolved)) if resolved.exists() else {}
@@ -915,6 +970,7 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         webhook_tls_cert=_env_value(values, WEBHOOK_TLS_CERT_ENV_KEY, ""),
         webhook_tls_key=_env_value(values, WEBHOOK_TLS_KEY_ENV_KEY, ""),
         webhook_auth_credentials=_webhook_auth_credentials(values),
+        ca_bundle=_resolved_file(values, CA_BUNDLE_ENV_KEY),
         adk_model_provider=_env_value(values, ADK_MODEL_PROVIDER_ENV_KEY, DEFAULT_ADK_MODEL_PROVIDER),
         adk_model_name=adk_model_name,
         adk_model_api_base=adk_model_api_base,

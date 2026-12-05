@@ -18,6 +18,7 @@ from shared.config import (
     ADK_OUTPUT_SCHEMA_WITH_TOOLS_TRUE,
     ADK_SESSION_RETENTION_DAYS_ENV_KEY,
     AUTH_TOKEN_ENV_KEY,
+    CA_BUNDLE_ENV_KEY,
     CLIENT_DB_ENV_KEY,
     CLIENT_MEMORY_TURNS_ENV_KEY,
     CLIENT_MIN_THROUGHPUT_ENV_KEY,
@@ -138,6 +139,7 @@ _ENV_KEYS = (
     LANGFUSE_UI_BASE_URL_ENV_KEY,
     RUNS_DIR_ENV_KEY,
     PURE_MESSAGE_MODE_ENV_KEY,
+    CA_BUNDLE_ENV_KEY,
 )
 
 
@@ -244,6 +246,38 @@ def test_task_db_path_is_optional_and_must_be_absolute(tmp_path: Path) -> None:
 
     env_file.write_text("A2AT_LANGUAGE=en-US\n", encoding="utf-8")
     assert load_config(env_path=env_file).task_db_path is None
+
+
+def test_ca_bundle_resolves_a_relative_path_against_the_sample_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A launch script may name the bundle relative to the sample, like the webhook TLS pair."""
+    monkeypatch.setattr("shared.config.SAMPLE_ROOT", tmp_path)
+    pem = tmp_path / "huawei-proxy-cert" / "ca.pem"
+    pem.parent.mkdir()
+    pem.write_text("PEM", encoding="utf-8")
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"{CA_BUNDLE_ENV_KEY}=huawei-proxy-cert/ca.pem\n", encoding="utf-8")
+
+    config = load_config(env_path=env_file)
+
+    assert config.ca_bundle == str(pem.resolve())
+
+
+def test_ca_bundle_keeps_an_absolute_path_and_rejects_a_missing_file(tmp_path: Path) -> None:
+    pem = tmp_path / "ca.pem"
+    pem.write_text("PEM", encoding="utf-8")
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"{CA_BUNDLE_ENV_KEY}={pem}\n", encoding="utf-8")
+
+    assert load_config(env_path=env_file).ca_bundle == str(pem)
+
+    env_file.write_text(f"{CA_BUNDLE_ENV_KEY}={tmp_path / 'missing.pem'}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=CA_BUNDLE_ENV_KEY):
+        load_config(env_path=env_file)
+
+    env_file.write_text("A2AT_LANGUAGE=en-US\n", encoding="utf-8")
+    assert load_config(env_path=env_file).ca_bundle == ""
 
 
 def test_client_db_and_planner_settings(tmp_path: Path) -> None:

@@ -578,6 +578,62 @@ def test_write_run_env_anchors_relative_webhook_tls_paths_to_the_sample_root(
     assert values["A2AT_SAMPLE_WEBHOOK_AUTH_CREDENTIALS"] == "north:secret"
 
 
+def test_write_run_env_anchors_a_relative_ca_bundle_to_the_sample_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The child processes run from RUN_DIR, so the bundle path must be absolute there too."""
+    monkeypatch.setattr(run_demo, "RUN_DIR", tmp_path)
+    source = tmp_path / "source.env"
+    source.write_text(
+        "A2AT_SAMPLE_CA_BUNDLE=huawei-proxy-cert/Huawei Web Secure Internet Gateway CA V2.pem\n",
+        encoding="utf-8",
+    )
+
+    env_path = run_demo._write_run_env(
+        source=source,
+        language="en-US",
+        model_mode="live",
+        discovery="direct",
+        transport="sse",
+        webhook_port=0,
+        server_host="127.0.0.1",
+        server_port=8000,
+        ui_port=8080,
+    )
+
+    values = dotenv_values(env_path)
+    assert Path(str(values["A2AT_SAMPLE_CA_BUNDLE"])) == (
+        run_demo.CASE_DIR / "huawei-proxy-cert" / "Huawei Web Secure Internet Gateway CA V2.pem"
+    )
+
+
+def test_apply_ca_bundle_exports_every_stack_and_reports_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One sample key must make requests, httpx, OTel and the tester read-back trust the CA."""
+    derived = (
+        "REQUESTS_CA_BUNDLE",
+        "SSL_CERT_FILE",
+        "OTEL_EXPORTER_OTLP_CERTIFICATE",
+        "LANGFUSE_CACERT",
+    )
+    for key in derived:
+        monkeypatch.delenv(key, raising=False)
+
+    applied = run_demo._apply_ca_bundle("C:/certs/ca.pem")
+
+    assert set(applied) == set(derived)
+    for key in derived:
+        assert os.environ[key] == "C:/certs/ca.pem"
+    assert "C:/certs/ca.pem" in capsys.readouterr().out
+
+
+def test_apply_ca_bundle_is_a_noop_without_a_bundle(capsys: pytest.CaptureFixture[str]) -> None:
+    """A deployment without a private CA keeps the standard trust store."""
+    assert run_demo._apply_ca_bundle("") == ()
+    assert capsys.readouterr().out == ""
+
+
 def test_write_run_env_carries_the_langfuse_keys(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The client exports to Langfuse from the per-run .env, so the source keys must survive."""
     monkeypatch.setattr(run_demo, "RUN_DIR", tmp_path)
@@ -819,6 +875,7 @@ def _resolved_config() -> SimpleNamespace:
         intent_mode="processed",
         ems_region="A2ATestRegion",
         ems_a2a_base="https://ems.example/a2a/json",
+        ca_bundle="",
     )
 
 

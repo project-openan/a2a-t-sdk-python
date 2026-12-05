@@ -93,7 +93,12 @@ ENV_CANDIDATES = (CASE_DIR / ".env", CASE_DIR / "env.example")
 
 #: Webhook TLS files whose relative source paths are anchored to the sample root in the run ``.env``
 #: (the child processes run from ``RUN_DIR``, where relative paths do not resolve).
-_TLS_PATH_KEYS = ("A2AT_SAMPLE_WEBHOOK_TLS_CERT", "A2AT_SAMPLE_WEBHOOK_TLS_KEY")
+_TLS_PATH_KEYS = (
+    "A2AT_SAMPLE_WEBHOOK_TLS_CERT",
+    "A2AT_SAMPLE_WEBHOOK_TLS_KEY",
+    # The child processes run from RUN_DIR, where a relative CA bundle does not exist.
+    "A2AT_SAMPLE_CA_BUNDLE",
+)
 
 SERVER_MODULE = "testing.mock_ran_agent.server_app"
 UI_MODULE = "web.serve"
@@ -366,6 +371,25 @@ def _export_observability_env(values: dict[str, str]) -> None:
             continue
         if key.startswith(_OBSERVABILITY_ENV_PREFIXES):
             os.environ[key] = value
+
+
+def _apply_ca_bundle(ca_bundle: str) -> tuple[str, ...]:
+    """Export the sample CA bundle to every outbound HTTPS stack of the launcher.
+
+    ``requests``, ``httpx`` and the two OTel/tester keys are read from the process environment, so
+    one call here reaches the UI and RAN Agent children through ``os.environ`` inheritance. An
+    explicitly exported variable wins, keeping a partial override possible.
+    """
+    if not ca_bundle:
+        return ()
+    from shared.config import export_ca_bundle_env
+
+    applied = export_ca_bundle_env(ca_bundle)
+    print(
+        f"[run_demo] CA bundle {ca_bundle} exported as "
+        f"{', '.join(applied) if applied else 'nothing (already set)'}"
+    )
+    return applied
 
 
 #: Per-process OTel service names.
@@ -1283,6 +1307,7 @@ def main() -> int:
     except ValueError as exc:
         print(f"[run_demo] {exc}")
         return 1
+    _apply_ca_bundle(resolved_config.ca_bundle)
     try:
         ui_sdk_env = _process_observability_env(resolved_config, "ui")
         server_sdk_env = _process_observability_env(resolved_config, "server")
