@@ -197,6 +197,181 @@ async def _annotate_server_tasks(
             row["serverTaskId"], row["serverContextId"] = pair
 
 
+async def _stream_run_events(
+    request: Request,
+    *,
+    manager: RunManager,
+    finished_grace_seconds: float,
+) -> Response:
+    """Stream one run's recorded and live events over SSE."""
+    run = manager.get(request.path_params["run_id"])
+    if run is None:
+        return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
+    snapshot, queue = run.subscribe()
+
+    async def stream() -> AsyncIterator[dict[str, str]]:
+        """Replay recorded messages, then forward live ones (including post-``finished`` spans).
+
+        The stream does not return the moment ``finished`` is seen: the server process posts its
+        last trace batch a flush interval later, and those spans belong to this run. A short
+        grace window keeps the subscriber attached so the browser sees the server LLM/tool
+        rows of a fresh run (design §8: reconnect must not lose events).
+        """
+        try:
+            for message in snapshot:
+                yield _sse_data(message)
+            deadline: float | None = None
+            finished_at = run.finished_at
+            if run.finished() and finished_at is not None:
+                deadline = finished_at + finished_grace_seconds
+            while True:
+                # Frames broadcast between ``subscribe`` and the first iteration are already
+                # queued; drain them before the deadline can end the stream.
+                try:
+                    message = queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            return
+                        try:
+                            message = await asyncio.wait_for(queue.get(), timeout=remaining)
+                        except TimeoutError:
+                            return
+                    else:
+                        message = await queue.get()
+                yield _sse_data(message)
+                if message.get("type") == "finished":
+                    finished_at = run.finished_at or time.monotonic()
+                    deadline = finished_at + finished_grace_seconds
+        finally:
+            run.unsubscribe(queue)
+
+    return EventSourceResponse(stream(), ping=15)
+
+
+async def _persisted_trace(
+    run_id: str,
+    *,
+    client_db_path: str | None,
+) -> dict[str, object] | None:
+    """Rebuild a trace document from the persisted run/transcript of a previous process.
+
+    The client store keeps no separate trace file, but the transcript JSON persists every trace
+    span as a timeline entry. The reconstruction is best effort: a run record without a readable
+    transcript still returns an (empty) trace document rather than pretending it is unavailable.
+    """
+    if client_db_path is None:
+        return None
+    detail = await asyncio.to_thread(read_client_run_detail, client_db_path, run_id)
+    if detail is None:
+        return None
+    transcript: dict[str, object] | None = None
+    spans: list[dict[str, object]] = []
+    transcript_path = detail.get("transcriptJson")
+    if isinstance(transcript_path, str) and Path(transcript_path).is_file():
+        try:
+            text = await asyncio.to_thread(Path(transcript_path).read_text, encoding="utf-8")
+            document = json.loads(text)
+        except (OSError, ValueError):
+            document = None
+        if isinstance(document, dict):
+            transcript = document
+            events = document.get("events")
+            if isinstance(events, list):
+                spans = [
+                    _span_from_transcript_event(event)
+                    for event in events
+                    if isinstance(event, dict) and event.get("entryType") == "trace"
+                ]
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "runId": run_id,
+        "scenario": detail.get("scenario"),
+        "status": detail.get("status"),
+        "spans": sorted(spans, key=_span_seq),
+        "transcript": transcript,
+        "persisted": True,
+    }
+
+
+async def _run_trace_json(
+    request: Request,
+    *,
+    manager: RunManager,
+    client_db_path: str | None,
+) -> Response:
+    """Return the live trace document, falling back to the persisted transcript."""
+    run_id = request.path_params["run_id"]
+    run = manager.get(run_id)
+    if run is not None:
+        spans = sorted(run.spans.values(), key=_span_seq)
+        return JSONResponse(
+            {
+                "schemaVersion": SCHEMA_VERSION,
+                "runId": run.run_id,
+                "scenario": run.scenario,
+                "status": run.status,
+                "spans": spans,
+                "transcript": run.transcript.to_dict() if run.transcript is not None else None,
+            }
+        )
+    persisted = await _persisted_trace(run_id, client_db_path=client_db_path)
+    if persisted is not None:
+        return JSONResponse(persisted)
+    return JSONResponse(
+        {"error": "trace 仅本次进程内可看", "code": "trace_not_available"},
+        status_code=404,
+    )
+
+
+async def _ingest_run_trace(request: Request, *, manager: RunManager) -> Response:
+    """Ingest the cross-process server spans of one run."""
+    run = manager.get(request.path_params["run_id"])
+    if run is None:
+        # A stale child process posts spans for a run that this UI instance does not own (for
+        # example after a UI restart). Keep the reason in ui.log so the operator can tell it
+        # apart from a token mismatch.
+        _LOGGER.warning("trace ingest rejected: unknown run %s", request.path_params["run_id"])
+        return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
+    if not _trace_token_ok(request):
+        _LOGGER.warning("trace ingest rejected: invalid token")
+        return JSONResponse(
+            {"error": "Invalid trace token.", "code": "trace_token_invalid"},
+            status_code=403,
+        )
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse(
+            {"error": "The body must be a JSON span or span list.", "code": "trace_body_invalid"},
+            status_code=400,
+        )
+    spans = _coerce_trace_payload(body)
+    if spans is None:
+        return JSONResponse(
+            {"error": "The body must be a JSON span or span list.", "code": "trace_body_invalid"},
+            status_code=400,
+        )
+    for index, span in enumerate(spans):
+        problem = _validate_trace_span(span, run.run_id)
+        if problem is not None:
+            return JSONResponse(
+                {"error": f"span[{index}]: {problem}", "code": "span_invalid"},
+                status_code=400,
+            )
+    created = 0
+    for span in spans:
+        before = len(run.traces)
+        run.record_trace(span)
+        if len(run.traces) > before:
+            created += 1
+    response: dict[str, object] = {"accepted": created, "runId": run.run_id}
+    if created < len(spans):
+        response["deduplicated"] = len(spans) - created
+    return JSONResponse(response, status_code=202)
+
+
 @dataclass(frozen=True)
 class _StartRunDefaults:
     """Process-level defaults and lookups the ``POST /api/runs`` parser needs."""
@@ -969,50 +1144,9 @@ def create_app(
         return JSONResponse({"runId": run.run_id, "status": "cancelled"}, status_code=202)
 
     async def run_events(request: Request) -> Response:
-        run = manager.get(request.path_params["run_id"])
-        if run is None:
-            return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
-        snapshot, queue = run.subscribe()
-
-        async def stream() -> AsyncIterator[dict[str, str]]:
-            """Replay recorded messages, then forward live ones (including post-``finished`` spans).
-
-            The stream does not return the moment ``finished`` is seen: the server process posts its
-            last trace batch a flush interval later, and those spans belong to this run. A short
-            grace window keeps the subscriber attached so the browser sees the server LLM/tool
-            rows of a fresh run (design §8: reconnect must not lose events).
-            """
-            try:
-                for message in snapshot:
-                    yield _sse_data(message)
-                deadline: float | None = None
-                finished_at = run.finished_at
-                if run.finished() and finished_at is not None:
-                    deadline = finished_at + finished_grace_seconds
-                while True:
-                    # Frames broadcast between ``subscribe`` and the first iteration are already
-                    # queued; drain them before the deadline can end the stream.
-                    try:
-                        message = queue.get_nowait()
-                    except asyncio.QueueEmpty:
-                        if deadline is not None:
-                            remaining = deadline - time.monotonic()
-                            if remaining <= 0:
-                                return
-                            try:
-                                message = await asyncio.wait_for(queue.get(), timeout=remaining)
-                            except TimeoutError:
-                                return
-                        else:
-                            message = await queue.get()
-                    yield _sse_data(message)
-                    if message.get("type") == "finished":
-                        finished_at = run.finished_at or time.monotonic()
-                        deadline = finished_at + finished_grace_seconds
-            finally:
-                run.unsubscribe(queue)
-
-        return EventSourceResponse(stream(), ping=15)
+        return await _stream_run_events(
+            request, manager=manager, finished_grace_seconds=finished_grace_seconds
+        )
 
     async def submit_decision(request: Request) -> Response:
         run = manager.get(request.path_params["run_id"])
@@ -1078,113 +1212,12 @@ def create_app(
         return JSONResponse({"accepted": True, "runId": run.run_id})
 
     async def run_trace_json(request: Request) -> Response:
-        run_id = request.path_params["run_id"]
-        run = manager.get(run_id)
-        if run is not None:
-            spans = sorted(run.spans.values(), key=_span_seq)
-            return JSONResponse(
-                {
-                    "schemaVersion": SCHEMA_VERSION,
-                    "runId": run.run_id,
-                    "scenario": run.scenario,
-                    "status": run.status,
-                    "spans": spans,
-                    "transcript": run.transcript.to_dict() if run.transcript is not None else None,
-                }
-            )
-        persisted = await _persisted_trace(run_id)
-        if persisted is not None:
-            return JSONResponse(persisted)
-        return JSONResponse(
-            {"error": "trace 仅本次进程内可看", "code": "trace_not_available"},
-            status_code=404,
+        return await _run_trace_json(
+            request, manager=manager, client_db_path=config.client_db_path
         )
 
-    async def _persisted_trace(run_id: str) -> dict[str, object] | None:
-        """Rebuild a trace document from the persisted run/transcript of a previous process.
-
-        The client store keeps no separate trace file, but the transcript JSON persists every trace
-        span as a timeline entry. The reconstruction is best effort: a run record without a readable
-        transcript still returns an (empty) trace document rather than pretending it is unavailable.
-        """
-        path = config.client_db_path
-        if path is None:
-            return None
-        detail = await asyncio.to_thread(read_client_run_detail, path, run_id)
-        if detail is None:
-            return None
-        transcript: dict[str, object] | None = None
-        spans: list[dict[str, object]] = []
-        transcript_path = detail.get("transcriptJson")
-        if isinstance(transcript_path, str) and Path(transcript_path).is_file():
-            try:
-                text = await asyncio.to_thread(Path(transcript_path).read_text, encoding="utf-8")
-                document = json.loads(text)
-            except (OSError, ValueError):
-                document = None
-            if isinstance(document, dict):
-                transcript = document
-                events = document.get("events")
-                if isinstance(events, list):
-                    spans = [
-                        _span_from_transcript_event(event)
-                        for event in events
-                        if isinstance(event, dict) and event.get("entryType") == "trace"
-                    ]
-        return {
-            "schemaVersion": SCHEMA_VERSION,
-            "runId": run_id,
-            "scenario": detail.get("scenario"),
-            "status": detail.get("status"),
-            "spans": sorted(spans, key=_span_seq),
-            "transcript": transcript,
-            "persisted": True,
-        }
-
     async def ingest_trace(request: Request) -> Response:
-        run = manager.get(request.path_params["run_id"])
-        if run is None:
-            # A stale child process posts spans for a run that this UI instance does not own (for
-            # example after a UI restart). Keep the reason in ui.log so the operator can tell it
-            # apart from a token mismatch.
-            _LOGGER.warning("trace ingest rejected: unknown run %s", request.path_params["run_id"])
-            return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
-        if not _trace_token_ok(request):
-            _LOGGER.warning("trace ingest rejected: invalid token")
-            return JSONResponse(
-                {"error": "Invalid trace token.", "code": "trace_token_invalid"},
-                status_code=403,
-            )
-        try:
-            body = await request.json()
-        except ValueError:
-            return JSONResponse(
-                {"error": "The body must be a JSON span or span list.", "code": "trace_body_invalid"},
-                status_code=400,
-            )
-        spans = _coerce_trace_payload(body)
-        if spans is None:
-            return JSONResponse(
-                {"error": "The body must be a JSON span or span list.", "code": "trace_body_invalid"},
-                status_code=400,
-            )
-        for index, span in enumerate(spans):
-            problem = _validate_trace_span(span, run.run_id)
-            if problem is not None:
-                return JSONResponse(
-                    {"error": f"span[{index}]: {problem}", "code": "span_invalid"},
-                    status_code=400,
-                )
-        created = 0
-        for span in spans:
-            before = len(run.traces)
-            run.record_trace(span)
-            if len(run.traces) > before:
-                created += 1
-        response: dict[str, object] = {"accepted": created, "runId": run.run_id}
-        if created < len(spans):
-            response["deduplicated"] = len(spans) - created
-        return JSONResponse(response, status_code=202)
+        return await _ingest_run_trace(request, manager=manager)
 
     app = Starlette(
         routes=[
