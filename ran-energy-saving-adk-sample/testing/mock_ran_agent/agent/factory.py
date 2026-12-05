@@ -52,7 +52,7 @@ def build_server_agent(
             existing_plan_id=plan_id,
         )
     )
-    system_prompt = build_system_prompt()
+    system_prompt = build_system_prompt(served_region=resolved.ems_region)
     graph = build_execution_graph(
         model=planner_model,
         tools=tools,

@@ -469,7 +469,10 @@ def main() -> None:
         build_demo_negotiation_policy,
         build_demo_task_t_precheck,
     )
-    from testing.mock_ran_agent.pure_policy import build_demo_pure_policy
+    from testing.mock_ran_agent.pure_policy import (
+        build_demo_pure_agent,
+        build_demo_pure_policy,
+    )
 
     resolved_config = load_config(env_path=resolved_env_path)
     install_flush_at_exit(resolved_config)
@@ -477,11 +480,16 @@ def main() -> None:
     # only in the per-run ``.env`` must serve the configured protocol, not silently fall back to
     # A2A-T.
     protocol_mode = resolved_config.protocol_mode
-    pure_policy = (
-        build_demo_pure_policy(resolved_config.language)
-        if protocol_mode in (PROTOCOL_PURE, PROTOCOL_MODE_BOTH)
-        else None
-    )
+    pure_policy: PureTargetPolicy | None = None
+    if protocol_mode in (PROTOCOL_PURE, PROTOCOL_MODE_BOTH):
+        try:
+            pure_policy = build_demo_pure_agent(resolved_config)
+        except Exception:  # noqa: BLE001 - the demo must still start without a model endpoint
+            _LOGGER.warning(
+                "pure A2A agent model is unavailable; falling back to the regex policy",
+                exc_info=True,
+            )
+            pure_policy = build_demo_pure_policy(resolved_config.language)
     runtime = build_server_runtime(
         agent_factory=build_server_agent,
         policy=build_demo_negotiation_policy(),

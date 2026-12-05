@@ -7,7 +7,6 @@ lifecycle lives in :mod:`testing.mock_ran_agent.pure_a2a`.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, Literal, Protocol
@@ -18,27 +17,11 @@ from protocol.target_grammar import (
     find_segments,
     format_segments_for_language,
     has_overlap,
+    parse_rates,
 )
 from shared import energy_rules
 
-#: A rate followed by its window, the form the corpus writes in prose: "10 Mbit/s from 08:00 to
-#: 12:00". The canonical ``{HH:MM-HH:MM,NMbps}`` notation is read by :func:`find_segments`; this
-#: pattern is the plain-language variant a real request uses.
-_PROSE_RATE_FIRST: Final[re.Pattern[str]] = re.compile(
-    r"(?P<rate>\d+(?:\.\d+)?)\s*(?:Mbit/s|Mbits?|Mbps)\b[^.\n]{0,24}?"
-    r"(?P<start>\d{1,2}:\d{2})(?::\d{2})?\s*(?:~|～|-|–|—|\bto\b|until|至|到)\s*"
-    r"(?P<end>\d{1,2}:\d{2})",
-    re.IGNORECASE,
-)
-
-#: One rate in a plain answer ("lower it to 5Mbps").
-_PROSE_RATE: Final[re.Pattern[str]] = re.compile(r"(\d+(?:\.\d+)?)\s*(?:Mbit/s|Mbits?|Mbps)\b", re.IGNORECASE)
-
-#: One clock range in a plain request ("from 08:00 to 18:00").
-_ANY_RANGE: Final[re.Pattern[str]] = re.compile(
-    r"(\d{1,2}:\d{2})(?::\d{2})?\s*(?:~|～|-|–|—|\bto\b|until|至|到)\s*(\d{1,2}:\d{2})",
-    re.IGNORECASE,
-)
+from testing.mock_ran_agent.ems_knowledge import parse_prose_segments, parse_request_facts
 
 #: Negotiation phases of the pure mode.
 PURE_PHASE_INFORMATION: Final[str] = "information"
@@ -57,6 +40,8 @@ class PureFinding:
     kind: Literal["information", "target", "region", "feasibility"]
     question: str
     proposal: str | None = None
+    #: Operation the request asks for (``Create`` or ``Modify``); it survives the negotiation.
+    operation: str = "Create"
 
 
 @dataclass(frozen=True)
@@ -82,66 +67,33 @@ class PureNegotiationState:
     max_rounds: int
     proposed_target: str | None = None
     resolved_target: str | None = None
+    #: Operation of the original request; a resolved Modify continues the Task in place.
+    operation: str = "Create"
 
 
 class PureTargetPolicy(Protocol):
-    """Business policy of a pure A2A target negotiation."""
+    """Business policy of a pure A2A target negotiation.
 
-    def inspect(self, text: str, language: str) -> PureFinding | None:
+    The methods are asynchronous because the live policy is a request-understanding agent: it
+    consults a chat model before the deterministic business checks. The regex policy implements the
+    same contract without I/O.
+    """
+
+    async def inspect(self, text: str, language: str) -> PureFinding | None:
         """Return a finding when ``text`` needs a negotiation, else ``None``."""
 
-    def resolve(
+    async def resolve(
         self, state: PureNegotiationState, answer: str, language: str
     ) -> PureResolution:
         """Evaluate one client answer and return the next protocol step."""
+
+    async def operation_for(self, text: str, language: str) -> str:
+        """Return the operation the request asks for (``Create`` or ``Modify``)."""
 
 
 def parse_target_segments(text: str) -> tuple[TargetSegment, ...]:
     """Extract every target segment of ``text``, in any notation the repository writes."""
     return tuple(find_segments(text))
-
-
-def parse_prose_segments(text: str) -> tuple[TargetSegment, ...]:
-    """Extract the rate-first prose windows of one request, e.g. "10 Mbit/s from 08:00 to 12:00".
-
-    A real request writes its target as sentences, not in the canonical ``{HH:MM-HH:MM,NMbps}``
-    notation the task templates use. The reference policy reads both so an overlap or an
-    infeasible outage in a plain request is found.
-    """
-    if not isinstance(text, str) or not text.strip():
-        return ()
-    paired = tuple(
-        TargetSegment(
-            _clock(match.group("start")),
-            _clock(match.group("end")),
-            float(match.group("rate")),
-            match.group(0),
-        )
-        for match in _PROSE_RATE_FIRST.finditer(text)
-    )
-    if paired:
-        return paired
-    # A single goal ("modify the guaranteed throughput to 10 Mbps") has no window of its own: the
-    # one time range the request states (the outage) is the window it applies to, which is the
-    # rule the Task-T slot extraction applies to a single/full-period target.
-    ranges = list(_ANY_RANGE.finditer(text))
-    rates = [float(match.group(1)) for match in _PROSE_RATE.finditer(text)]
-    if len(ranges) == 1 and len(rates) == 1:
-        return (
-            TargetSegment(
-                _clock(ranges[0].group(1)),
-                _clock(ranges[0].group(2)),
-                rates[0],
-                text.strip(),
-            ),
-        )
-    return ()
-
-
-def _clock(value: str) -> str:
-    """Normalize ``H:MM`` to the canonical ``HH:MM``."""
-    hour, _, minute = value.partition(":")
-    return f"{int(hour):02d}:{minute}"
 
 
 def format_target_segments(segments: tuple[TargetSegment, ...], language: str) -> str:
@@ -169,8 +121,9 @@ class RegexPureTargetPolicy:
         """Return the localized baseline target, or an empty string when none is configured."""
         return self._base_targets.get(language) or self._base_targets.get("en-US") or ""
 
-    def inspect(self, text: str, language: str) -> PureFinding | None:
+    async def inspect(self, text: str, language: str) -> PureFinding | None:
         """Return ``information`` for a missing target, ``target``/``feasibility`` for a conflict."""
+        operation = parse_request_facts(text).operation
         segments = parse_target_segments(text) or parse_prose_segments(text)
         if not segments:
             return PureFinding(
@@ -179,6 +132,7 @@ class RegexPureTargetPolicy:
                     "The request does not define the time-segmented guaranteed throughput target. "
                     "Please provide it in the form {HH:MM-HH:MM,NMbps}."
                 ),
+                operation=operation,
             )
         if has_overlap(segments):
             proposal = self.base_target(language)
@@ -190,6 +144,7 @@ class RegexPureTargetPolicy:
                     f"{proposal_text} Do you accept, or propose a non-overlapping target?"
                 ),
                 proposal=proposal or None,
+                operation=operation,
             )
         hours = energy_rules.outage_duration_hours(text)
         if energy_rules.is_outage_infeasible(hours, [segment.rate_mbps for segment in segments]):
@@ -203,10 +158,15 @@ class RegexPureTargetPolicy:
                     f"to {energy_rules.FEASIBILITY_RATE_MBPS:g}Mbps or less, or shorten the outage "
                     f"to {energy_rules.FEASIBILITY_OUTAGE_HOURS}h or less."
                 ),
+                operation=operation,
             )
         return None
 
-    def resolve(
+    async def operation_for(self, text: str, language: str) -> str:
+        """Return the operation the request asks for."""
+        return parse_request_facts(text).operation
+
+    async def resolve(
         self, state: PureNegotiationState, answer: str, language: str
     ) -> PureResolution:
         """Accept a non-overlapping target; retry or reject an unusable answer."""
@@ -251,7 +211,7 @@ class RegexPureTargetPolicy:
         corpus ladder) is still infeasible, so the server asks again; the floor ends the exchange.
         """
         hours = energy_rules.outage_duration_hours(answer)
-        rates = [float(match.group(1)) for match in _PROSE_RATE.finditer(answer)]
+        rates = parse_rates(answer)
         floor = energy_rules.FEASIBILITY_RATE_MBPS
         if rates and min(rates) <= floor:
             return PureResolution(

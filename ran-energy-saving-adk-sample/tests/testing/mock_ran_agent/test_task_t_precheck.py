@@ -135,6 +135,24 @@ def test_an_unknown_area_opens_an_information_negotiation() -> None:
     ]
 
 
+def test_the_precheck_offers_the_configured_region_as_a_candidate() -> None:
+    """A served region that is not in the demo catalog is still an option for the client."""
+    finding = RanDataTaskTPrecheck(served_region="A2ATestRegion")(
+        _filled(
+            operationType="Create",
+            region="A2ATestRegion3",
+            guaranteedThroughputTarget="{00:00~07:00,2Mbps}",
+        ),
+        TASK_PARAM_SCHEMA,
+    )
+
+    assert finding is not None
+    assert finding.kind is NegotiationKind.INFORMATION
+    assert "Served areas: A2ATestRegion;" in finding.proposal_text
+    assert finding.options is not None
+    assert [option["value"] for option in finding.options["options"]][0] == "A2ATestRegion"
+
+
 def test_an_alias_is_not_an_unknown_area() -> None:
     finding = RanDataTaskTPrecheck()(
         _filled(

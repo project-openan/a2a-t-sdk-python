@@ -11,7 +11,12 @@ from a2a.server.agent_execution.context import RequestContext
 from a2a.server.context import ServerCallContext, UnauthenticatedUser
 from a2a.types import Message, Role, SendMessageRequest, Task, TaskState, TaskStatus
 from a2a_t.core.errors.catalog import ErrorCatalog
-from a2a_t.core.errors.exceptions import A2ATError, ContentValidationError, SlotValidationError
+from a2a_t.core.errors.exceptions import (
+    A2ATError,
+    ContentValidationError,
+    NegotiationParamExtractionError,
+    SlotValidationError,
+)
 from a2a_t.core.metadata import (
     NEGOTIATION_CONTEXT_METADATA_KEY,
     NEGOTIATION_T_EXTENSION_URI,
@@ -275,9 +280,16 @@ def _negotiation_message(
     return message
 
 
-def _gate(server: FakePromptServer | None = None) -> tuple[PreTaskNegotiationHandler, FakePromptServer]:
+def _gate(
+    server: FakePromptServer | None = None, *, served_region: str = ""
+) -> tuple[PreTaskNegotiationHandler, FakePromptServer]:
     resolved = server or FakePromptServer()
-    return PreTaskNegotiationHandler(resolved, precheck=RanDataTaskTPrecheck()), resolved
+    return (
+        PreTaskNegotiationHandler(
+            resolved, precheck=RanDataTaskTPrecheck(served_region=served_region)
+        ),
+        resolved,
+    )
 
 
 def _assert_no_task(outcome: NegotiationOutcome) -> Message:
@@ -658,6 +670,89 @@ async def test_a_conflicting_accept_continues_the_negotiation_instead_of_ending(
     assert server.propose_generations
 
 
+class _SemanticRejectingServer(FakePromptServer):
+    """Prompt server whose accept validation rejects semantically on the first attempt."""
+
+    def __init__(self, *, always: bool = False) -> None:
+        super().__init__()
+        self._always = always
+        self.accept_attempts = 0
+
+    def validate_accept_prompt_and_data_filling(
+        self,
+        prompt: str | None,
+        context: NegotiationContext | None,
+        schema: Mapping[str, object],
+        template_uri: str,
+    ) -> FilledParamData:
+        self.accept_attempts += 1
+        if self._always or self.accept_attempts == 1:
+            raise NegotiationParamExtractionError(
+                ErrorCatalog.NEGOTIATION_SEMANTIC_REJECTED,
+                message="The negotiation message failed semantic validation",
+            )
+        return super().validate_accept_prompt_and_data_filling(
+            prompt, context, schema, template_uri
+        )
+
+
+async def test_a_semantic_rejection_is_retried_once() -> None:
+    """The SDK's LLM semantic gate is false-negative prone on identical accept content."""
+    gate, server = _gate(_SemanticRejectingServer())
+    message = _negotiation_message(
+        NegotiationPerformative.ACCEPT,
+        round_number=1,
+        template_uri=INFORMATION_NEGOTIATION_ACCEPT_REJECT_URI,
+        task_prompt=TASK_PROMPT,
+    )
+
+    outcome = await gate.handle(_make_context(message))
+
+    assert outcome.short_circuit is False
+    assert outcome.task_request is not None
+    assert server.accept_attempts == 2
+
+
+async def test_a_repeated_semantic_rejection_still_creates_no_task() -> None:
+    gate, server = _gate(_SemanticRejectingServer(always=True))
+    message = _negotiation_message(
+        NegotiationPerformative.ACCEPT,
+        round_number=1,
+        template_uri=INFORMATION_NEGOTIATION_ACCEPT_REJECT_URI,
+        task_prompt=TASK_PROMPT,
+    )
+
+    _assert_no_task(await gate.handle(_make_context(message)))
+
+    assert server.accept_attempts == 2
+
+
+async def test_an_accept_that_still_names_an_unserved_area_creates_no_task() -> None:
+    """A refilled value cannot smuggle an unserved area past the business precheck.
+
+    The accept is schema-valid, so the SDK validation succeeds; only the sample's own precheck
+    knows that the deployment does not serve A2ATestRegion3.
+    """
+    server = FakePromptServer()
+    server.task_params = {
+        "operationType": "Create",
+        "region": "A2ATestRegion3",
+        "guaranteedThroughputTarget": "{00:00~06:00,2Mbps}",
+    }
+    gate, server = _gate(server, served_region="A2ATestRegion")
+    message = _negotiation_message(
+        NegotiationPerformative.ACCEPT,
+        round_number=1,
+        template_uri=INFORMATION_NEGOTIATION_ACCEPT_REJECT_URI,
+        task_prompt=TASK_PROMPT,
+    )
+
+    result = _assert_no_task(await gate.handle(_make_context(message)))
+
+    assert server.task_calls
+    assert "A2ATestRegion3" in result.parts[0].text
+
+
 async def test_accept_validation_failure_returns_an_error_without_a_task() -> None:
     gate, server = _gate()
     server.accept_error = ValueError("bad accept")
@@ -671,6 +766,7 @@ async def test_accept_validation_failure_returns_an_error_without_a_task() -> No
     result = _assert_no_task(await gate.handle(_make_context(message)))
 
     assert NEGOTIATION_CONTEXT_METADATA_KEY not in result.metadata
+    assert len(server.accept_calls) == 1
 
 
 async def test_accept_without_a_task_prompt_returns_an_error_without_a_task() -> None:

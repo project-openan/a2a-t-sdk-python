@@ -115,6 +115,8 @@ expect:
         expected: true
         expected_rounds: 2
         kinds: null
+        # Reference client replies, not server proposals. The message oracle reads `messages:`
+        # and is intentionally not enabled here until the two sides' wording is reconciled.
         rounds:
           - OK, lower LTE_RF_1039 and NRDT_Peru_102_63_21_15 to 5Mbps during the outage.
           - OK, lower LTE_RF_1039 and NRDT_Peru_102_63_21_15 to 2Mbps during the outage.
@@ -135,4 +137,8 @@ runner:
   language: en-US
   approval: approve
   timeout_seconds: 300
-known_issue: null
+known_issue: >-
+  A2A: the automatic client may counter on the time dimension first (shorten the outage) and
+  still reach the same 2Mbps answer in 3 rounds instead of the reference 2. The tester contract
+  treats a round-count mismatch as a warning, not a failure, so the reference dialogue stays at
+  2 rounds instead of freezing this model's strategy into the corpus.

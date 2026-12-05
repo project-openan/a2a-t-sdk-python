@@ -126,6 +126,27 @@ print("reference-ok")
     assert "reference-ok" in result.stdout
 
 
+def test_the_pure_a2a_agent_source_does_not_import_the_a2a_t_sdk() -> None:
+    """The standard A2A agent is an independent implementation, not an A2A-T SDK wrapper."""
+    import ast
+
+    for relative in (
+        "testing/mock_ran_agent/ems_knowledge.py",
+        "testing/mock_ran_agent/pure_agent.py",
+    ):
+        tree = ast.parse((PROJECT_ROOT / relative).read_text(encoding="utf-8"))
+        imported: list[str] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                imported.append(node.module)
+            elif isinstance(node, ast.Import):
+                imported.extend(alias.name for alias in node.names)
+        forbidden = sorted(
+            name for name in imported if name == "a2a_t" or name.startswith("a2a_t.")
+        )
+        assert not forbidden, f"{relative} imports the A2A-T SDK: {forbidden}"
+
+
 def test_the_runtime_requires_a_run_catalog() -> None:
     """The core runtime has no default scenario catalog; the composition root supplies one."""
     script = """

@@ -115,6 +115,33 @@ async def test_a_pure_scenario_completes_end_to_end(scenario: str) -> None:
         assert "negotiationContext" not in metadata
 
 
+async def test_a_new_pure_negotiation_announces_the_task_as_submitted_first() -> None:
+    """A new Task is created in the A2A ``submitted`` state; the question is the next status.
+
+    The pure path creates the Task before it knows the request needs an answer, so the Task must
+    not be born in ``INPUT_REQUIRED``: a client would otherwise see a Task that was never
+    submitted and jumped straight to the negotiation state.
+    """
+    port = free_tcp_port()
+    config = offline_direct_config(port)
+
+    with running_server(
+        config,
+        protocol_mode=PROTOCOL_PURE,
+        pure_policy=build_demo_pure_policy(LANGUAGE_EN),
+    ):
+        runtime = await _build_pure_runtime(config, "target")
+        try:
+            result = await runtime.run()
+        finally:
+            await runtime.aclose()
+
+    states = [str(event.get("state")) for event in result.events if event.get("state")]
+    assert "TASK_STATE_SUBMITTED" in states
+    assert "TASK_STATE_INPUT_REQUIRED" in states
+    assert states.index("TASK_STATE_SUBMITTED") < states.index("TASK_STATE_INPUT_REQUIRED")
+
+
 async def test_a_pure_information_question_without_a_grounded_value_ends_incomplete() -> None:
     """A question the request cannot ground is relayed, not answered from a guessed value."""
     port = free_tcp_port()

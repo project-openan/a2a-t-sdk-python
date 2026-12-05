@@ -80,3 +80,23 @@ def test_the_configured_region_is_served() -> None:
 
 def test_the_demo_areas_stay_served_with_a_configured_region() -> None:
     assert serves_area("Region A", configured_region="A2ATestRegion") is True
+
+
+def test_the_configured_region_is_offered_when_it_is_not_in_the_demo_catalog() -> None:
+    """The deployment serves the configured region, so the client must be offered it."""
+    matches = match_served_areas("A2ATestRegion3", configured_region="A2ATestRegion")
+
+    assert matches[0].area.label("en-US") == "A2ATestRegion"
+    assert recommended_area(matches) is matches[0].area
+    proposal = build_area_proposal_text("A2ATestRegion3", matches, "en-US")
+    assert "Served areas: A2ATestRegion; Region A; Region B." in proposal
+    options = build_area_options("A2ATestRegion3", matches)["options"]
+    assert options[0]["value"] == "A2ATestRegion"
+    assert options[0]["recommended"] is True
+
+
+def test_a_configured_region_that_is_a_demo_area_is_not_duplicated() -> None:
+    matches = match_served_areas("Region Z", configured_region="Region A")
+
+    labels = [match.area.label("en-US") for match in matches]
+    assert labels.count("Region A") == 1

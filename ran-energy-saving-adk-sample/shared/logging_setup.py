@@ -144,12 +144,15 @@ def _now() -> str:
 
 
 class TextLogFormatter(logging.Formatter):
-    """Human-readable formatter: timestamp, level, logger, correlation fields, message."""
+    """Human-readable formatter: timestamp, level, logger, call site, context, message."""
 
     def format(self, record: logging.LogRecord) -> str:
         """Render one record as a single line (plus a traceback when present)."""
         context = _CONTEXT.get()
-        header = f"{_now()} {record.levelname:<7} {record.name}"
+        header = (
+            f"{_now()} {record.levelname:<7} {record.name} "
+            f"{record.filename}:{record.lineno}"
+        )
         if context:
             rendered = " ".join(f"{key}={context[key]}" for key, _ in CONTEXT_FIELDS if key in context)
             header = f"{header} [{rendered}]"
@@ -168,6 +171,8 @@ class JsonLogFormatter(logging.Formatter):
             "ts": _now(),
             "level": record.levelname,
             "logger": record.name,
+            "file": record.filename,
+            "line": record.lineno,
             "message": redact_text(record.getMessage()),
         }
         payload.update(_json_fields(_CONTEXT.get()))

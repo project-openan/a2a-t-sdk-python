@@ -9,6 +9,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from shared.config import MODEL_MODE_LIVE, SampleConfig
 from testing.mock_ran_agent import ran_data
+from testing.mock_ran_agent.agent.factory import build_server_agent
 from testing.mock_ran_agent.agent.graph import build_execution_graph
 from testing.mock_ran_agent.agent.langgraph_tools import (
     PlanGuard,
@@ -75,6 +76,47 @@ async def test_tool_guard_rejects_evaluate_before_profile() -> None:
     )
     assert result["ok"] is False
     assert result["error_code"] == "tool_order_violation"
+
+
+async def test_tool_guard_rejects_a_throughput_target_as_the_energy_saving_rate() -> None:
+    """The negotiated 2Mbps SLA is not the percentage energy-saving rate the tool expects."""
+    guard = PlanGuard()
+    tools = {tool.name: tool for tool in build_execution_tools(guard)}
+    await tools["get_cell_energy_profile"].ainvoke(
+        {"cell_id": "cell-001", "date": ran_data.dataset_date()}
+    )
+
+    result = tool_result_from_text(
+        await tools["evaluate_energy_saving_plan"].ainvoke(
+            {"cell_id": "cell-001", "window": "00:00~06:00", "target_rate": "2Mbps"}
+        )
+    )
+
+    assert result["ok"] is False
+    message = str(result["error_message"]).lower()
+    assert "energy-saving" in message
+    assert "throughput" in message
+
+
+def test_the_planner_prompt_separates_the_throughput_target_from_the_saving_rate() -> None:
+    """A Modify carries both a 2Mbps SLA and the existing plan's percentage; the model must not
+    confuse them."""
+    prompt = build_system_prompt()
+    assert "energy-saving target rate" in prompt
+    assert "Mbps" in prompt
+
+    modify = build_planner_input(
+        "Accepted Task-T",
+        None,
+        operation="Modify",
+        existing_plan={
+            "plan_id": "plan-cell-001-001",
+            "cell_id": "cell-001",
+            "window": "00:00~06:00",
+            "target_rate": "35",
+        },
+    )
+    assert "SLA constraint" in modify or "not the energy-saving rate" in modify
 
 
 async def test_tool_guard_rejects_apply_before_evaluation() -> None:
@@ -212,6 +254,38 @@ async def test_tool_guard_keeps_a_profile_per_cell() -> None:
         assert applied["ok"] is True
     finally:
         ran_data.reset()
+
+
+def test_the_planner_prompt_explains_the_deployment_region_and_the_plan_window() -> None:
+    """A served region such as A2ATestRegion is not a dataset region label; the planner must not
+    refuse the accepted task over it, and the requested range is not the plan window."""
+    prompt = build_system_prompt(served_region="A2ATestRegion")
+
+    assert "A2ATestRegion" in prompt
+    assert "inventory" in prompt
+    assert "not the plan window" in prompt
+
+
+def test_the_planner_prompt_without_a_served_region_keeps_the_demo_selection_rule() -> None:
+    prompt = build_system_prompt()
+
+    assert "deployment serves" not in prompt
+    assert "Prefer a dataset cell whose region matches" in prompt
+
+
+def test_build_server_agent_threads_the_served_region_into_the_prompt(
+    offline_config: SampleConfig,
+) -> None:
+    config = replace(offline_config, ems_region="A2ATestRegion")
+
+    spec = build_server_agent(
+        config,
+        task_prompt="Create a task.",
+        negotiation_context=None,
+        model=ScriptedChatModel(dataset_date=ran_data.dataset_date()),
+    )
+
+    assert "A2ATestRegion" in spec.system_prompt
 
 
 def test_build_planner_model_live_builds_chat_openai(offline_config: SampleConfig) -> None:

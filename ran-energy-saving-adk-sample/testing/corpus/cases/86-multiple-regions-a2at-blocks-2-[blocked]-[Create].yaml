@@ -124,4 +124,11 @@ runner:
   language: en-US
   approval: approve
   timeout_seconds: 300
-known_issue: null
+known_issue: >-
+  A2A-T: the original multi-region request is intercepted before send (slot.constraint_violated),
+  so it never negotiates. The tester then dispatches blocked_followup.input (single region
+  A2ATestRegion2), which opens one information round: the server offers A2ATestRegion, Region A
+  and Region B, and the client confirms A2ATestRegion (the closest served match, named in the
+  original request). That round belongs to the follow-up, not to the case's original request, so
+  the reference stays at 0 rounds; the tester reports the round-count difference as a warning, not
+  a failure.

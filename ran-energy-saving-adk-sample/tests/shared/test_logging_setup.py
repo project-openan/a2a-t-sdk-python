@@ -38,6 +38,8 @@ def test_text_formatter_carries_the_context() -> None:
 
     line = stream.getvalue()
     assert "INFO" in line
+    # The call site is part of the line: the log names the file and the line that emitted it.
+    assert "test_logging_setup.py:" in line
     assert "run_id=run-1" in line
     assert "conversation_id=conv-1" in line
     assert "negotiation_id=neg-1 round=2" in line
@@ -57,6 +59,8 @@ def test_json_formatter_carries_the_context_and_parses() -> None:
     assert payload["taskId"] == "task-1"
     assert payload["role"] == "server"
     assert payload["round"] == 2
+    assert payload["file"] == "test_logging_setup.py"
+    assert isinstance(payload["line"], int)
 
 
 def test_context_follows_a_child_task_and_does_not_leak_outside() -> None:

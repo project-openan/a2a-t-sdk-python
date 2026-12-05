@@ -97,6 +97,8 @@ expect:
       final_state: task_completed
       final_state_derived: true
     a2a:
+      # The A2A-T Task-T template supplies the "720p -> 2Mbps" mapping; the pure A2A agent has no
+      # such glossary, so it asks for the rate once.
       negotiation:
         expected: true
         expected_rounds: 1

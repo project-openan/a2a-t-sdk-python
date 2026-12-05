@@ -20,8 +20,11 @@ from shared.run_constants import LANGUAGE_EN, LANGUAGE_ZH
 #: Similarity at or above which the first candidate is recommended to the engineer.
 RECOMMENDATION_THRESHOLD: Final[float] = 0.62
 
-#: Words removed before matching so "Region A area" still matches the area name.
-_GENERIC_WORDS: Final[frozenset[str]] = frozenset({"area", "region", "zone", "the", "of", "in", "at"})
+#: Words removed before matching so "Region A area" still matches the area name and a Task-T
+#: value written as a sentence ("The area is Region A") still names Region A.
+_GENERIC_WORDS: Final[frozenset[str]] = frozenset(
+    {"area", "region", "zone", "the", "of", "in", "at", "is"}
+)
 
 #: Chinese suffixes removed before matching.
 _CJK_GENERIC_SUFFIXES: Final[tuple[str, ...]] = ("区域", "地区", "片区")
@@ -140,14 +143,29 @@ def _similarity(requested: str, candidate: str) -> float:
     return round(max(ratio, 0.7 * ratio + 0.3 * overlap), 4)
 
 
-def match_served_areas(requested: str) -> tuple[AreaMatch, ...]:
+def match_served_areas(
+    requested: str, *, configured_region: str = ""
+) -> tuple[AreaMatch, ...]:
     """Rank every served area against ``requested``, best first.
 
     Exact names and aliases score ``1``. Other text is matched by token overlap and edit
     similarity; an unrecognized name still returns every served area so the client can choose.
+
+    The deployment's configured region (``A2AT_SAMPLE_EMS_REGION``) is part of what it serves, so
+    it is part of the inventory offered to the client. It is not duplicated when it already names
+    one of the demo areas.
     """
+    areas = list(SERVED_AREAS)
+    configured = configured_region.strip()
+    if configured and resolve_served_area(configured) is None:
+        areas.append(
+            ServedArea(
+                area_id="configured-region",
+                labels={LANGUAGE_EN: configured, LANGUAGE_ZH: configured},
+            )
+        )
     matches: list[AreaMatch] = []
-    for area in SERVED_AREAS:
+    for area in areas:
         best_score = 0.0
         best_name = area.labels[LANGUAGE_EN]
         for name in area.names:
@@ -156,8 +174,17 @@ def match_served_areas(requested: str) -> tuple[AreaMatch, ...]:
                 best_score = score
                 best_name = name
         matches.append(AreaMatch(area=area, score=best_score, matched_name=best_name))
-    order = {area.area_id: index for index, area in enumerate(SERVED_AREAS)}
-    matches.sort(key=lambda match: (-match.score, order[match.area.area_id]))
+    order = {area.area_id: index for index, area in enumerate(areas)}
+    # Equal scores are common because a short demo label ("Region A" normalizes to "a") is a
+    # substring of an unrelated name. Prefer the more specific spelling in that case: a variant of
+    # the configured region outranks a one-letter coincidence.
+    matches.sort(
+        key=lambda match: (
+            -match.score,
+            -len(normalize_area(match.matched_name)),
+            order[match.area.area_id],
+        )
+    )
     return tuple(matches)
 
 

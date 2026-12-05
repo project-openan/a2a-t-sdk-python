@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from typing import Final
@@ -61,6 +62,21 @@ class RequestTrace:
 _CURRENT: ContextVar[RequestTrace | None] = ContextVar(
     "a2at_mock_ran_agent_request_trace", default=None
 )
+
+#: Stage override for frames whose protocol state alone does not identify their stage. The Task
+#: creation frame is ``SUBMITTED`` both for an accepted request (execution) and for one that opens
+#: a negotiation; only the caller knows which, so it sets the stage around the enqueue.
+_STAGE_HINT: ContextVar[str | None] = ContextVar("a2at_mock_status_stage_hint", default=None)
+
+
+@contextmanager
+def status_stage(stage: str) -> Iterator[None]:
+    """Group the Task frames enqueued inside the block under one trace stage."""
+    token = _STAGE_HINT.set(stage)
+    try:
+        yield
+    finally:
+        _STAGE_HINT.reset(token)
 
 
 def begin_request(
@@ -323,7 +339,13 @@ def emit_status_span(event: object) -> None:
         return
     if state is None:
         return
-    stage = "negotiation" if state in _NEGOTIATION_STATES else "execution"
+    hinted = _STAGE_HINT.get()
+    if hinted in _STAGES:
+        stage = str(hinted)
+    elif state in _NEGOTIATION_STATES:
+        stage = "negotiation"
+    else:
+        stage = "execution"
     trace = _CURRENT.get()
     parent = stage_span(stage)
     if trace is None or parent is None:

@@ -9,6 +9,7 @@ cannot observe each other's profile/evaluation/apply state.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -74,6 +75,12 @@ def _violation(name: str, message: str, **details: object) -> str:
     )
 
 
+def _looks_like_throughput_rate(value: object) -> bool:
+    """Return whether a value is a throughput rate (``2Mbps``) rather than a percentage."""
+    text = str(value).strip()
+    return bool(re.search(r"\d(?:\.\d+)?\s*(?:Mbps|Mbit/s|Mbit)\b", text, re.IGNORECASE))
+
+
 def _rate_key(value: object) -> str:
     """Normalize one rate value for comparison (``30``, ``30%`` and ``30.0`` match)."""
     text = str(value).strip().removesuffix("%").strip()
@@ -126,6 +133,14 @@ def build_execution_tools(guard: PlanGuard) -> list[BaseTool]:
         Requires the profile of the same cell to have been read first.
         """
         guard.record("evaluate_energy_saving_plan")
+        if _looks_like_throughput_rate(target_rate):
+            return _violation(
+                "evaluate_energy_saving_plan",
+                "target_rate is the energy-saving percentage (for example 30), not the "
+                "guaranteed throughput target (for example 2Mbps); use the plan's percentage.",
+                cell_id=str(cell_id),
+                target_rate=str(target_rate),
+            )
         if str(cell_id) not in guard.profiles:
             return _violation(
                 "evaluate_energy_saving_plan",
@@ -181,6 +196,15 @@ def build_execution_tools(guard: PlanGuard) -> list[BaseTool]:
         Requires the same cell/window/rate to have been evaluated successfully first.
         """
         guard.record("modify_energy_saving_plan")
+        if _looks_like_throughput_rate(target_rate):
+            return _violation(
+                "modify_energy_saving_plan",
+                "target_rate is the energy-saving percentage (for example 35), not the "
+                "guaranteed throughput target (for example 2Mbps); keep the existing plan's "
+                "percentage.",
+                plan_id=str(plan_id),
+                target_rate=str(target_rate),
+            )
         if guard.applied_any:
             return _violation(
                 "modify_energy_saving_plan",

@@ -752,16 +752,27 @@ class PreTaskNegotiationHandler:
                 build_error_message(context_id, "The accept message carries no Negotiation-T content.")
             )
         try:
-            await self._validate(
-                self._prompt_server.validate_accept_prompt_and_data_filling,
-                prompt,
-                session,
-                NEGOTIATION_PARAM_SCHEMA,
-                template_uri,
-                stage="negotiation_accept_validation",
-            )
+            await self._validate_accept(prompt, session, template_uri)
         except (A2ATError, ValueError) as exc:
-            return await self._negotiation_failure(context_id, session, f"Accept validation failed: {exc}")
+            if not _is_semantic_rejection(exc):
+                return await self._negotiation_failure(
+                    context_id, session, f"Accept validation failed: {exc}"
+                )
+            # The SDK's semantic gate is an LLM call: identical accept content has produced
+            # verdict=False in one round and verdict=True in the next. One retry removes that
+            # false negative; a genuinely invalid accept is rejected again below.
+            self._logger.warning(
+                "accept semantic validation rejected (%s); retrying once",
+                ", ".join(_validation_error_codes(exc)),
+            )
+            try:
+                await self._validate_accept(prompt, session, template_uri)
+            except (A2ATError, ValueError) as retry_exc:
+                return await self._negotiation_failure(
+                    context_id,
+                    session,
+                    f"Accept validation failed after one retry: {retry_exc}",
+                )
 
         task_prompt = task_prompt_from_metadata(metadata)
         if not task_prompt.strip():
@@ -799,6 +810,20 @@ class PreTaskNegotiationHandler:
             filled = _filled_from_error(exc)
         except (A2ATError, ValueError) as exc:
             return await self._negotiation_failure(context_id, session, f"Accepted Task-T validation failed: {exc}")
+
+        if self._precheck is not None:
+            finding = self._precheck(filled, self._task_schema, prompt=task_prompt)
+            if finding is not None:
+                # The schema accepts the refilled value, but the sample's business rules do not.
+                # A client must not be able to smuggle an unserved area (or another business
+                # violation) into a Task by accepting a negotiation: the deterministic precheck
+                # owns that verdict, not the accepted form.
+                return await self._negotiation_failure(
+                    context_id,
+                    session,
+                    "Accepted Task-T still fails the precheck: "
+                    f"{finding.detail or finding.kind.value}",
+                )
 
         params = filled.data if isinstance(filled.data, dict) else {}
         return _AcceptedTask(prompt=task_prompt, params=dict(params))
@@ -1084,6 +1109,19 @@ class PreTaskNegotiationHandler:
         with trace_stage(stage):
             return await asyncio.to_thread(function, *args)
 
+    async def _validate_accept(
+        self, prompt: str, session: NegotiationContext, template_uri: str
+    ) -> None:
+        """Run the SDK's Negotiation-T accept validation once."""
+        await self._validate(
+            self._prompt_server.validate_accept_prompt_and_data_filling,
+            prompt,
+            session,
+            NEGOTIATION_PARAM_SCHEMA,
+            template_uri,
+            stage="negotiation_accept_validation",
+        )
+
     async def _validate(
         self,
         function: Callable[..., _ResultT],
@@ -1125,6 +1163,15 @@ class PreTaskNegotiationHandler:
         message.ClearField("parts")
         message.parts.add(text=prompt)
         message.metadata[TASK_T_EXTENSION_URI] = prompt
+
+
+#: SDK catalog code of an LLM semantic rejection of a negotiation message.
+SEMANTIC_REJECTION_CODE: Final[str] = "negotiation.semantic_rejected"
+
+
+def _is_semantic_rejection(exc: BaseException) -> bool:
+    """Return whether one validation failure is the SDK's (LLM) semantic rejection."""
+    return SEMANTIC_REJECTION_CODE in _validation_error_codes(exc)
 
 
 def _validation_error_codes(exc: BaseException) -> list[str]:

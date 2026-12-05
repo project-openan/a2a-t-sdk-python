@@ -18,6 +18,7 @@ import logging
 import re
 import uuid
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Final, Protocol
 
 from a2a.helpers.proto_helpers import new_task_from_user_message
@@ -33,6 +34,11 @@ from ossagent.business.served_areas import (
 )
 from protocol.messages import build_agent_message, metadata_to_dict
 
+from testing.mock_ran_agent.ems_knowledge import (
+    OPERATION_CREATE,
+    OPERATION_MODIFY,
+    find_region,
+)
 from testing.mock_ran_agent.pre_task_negotiation import NegotiationOutcome
 from testing.mock_ran_agent.pure_target_policy import (
     PURE_PHASE_INFORMATION,
@@ -147,13 +153,17 @@ class PureTaskHandler:
             # a Modify can introduce an overlap or name a region this deployment does not serve.
             # The A2A-T gate inspects every message the same way, so the pure hop must too.
             text = _message_text(context.message)
-            finding = self._inspect(text)
+            finding = await self._inspect(text)
             if finding is None:
-                # A follow-up that passes the checks is the caller's new request for the Task: it
-                # must be executed against the existing Task, not answered with the Task snapshot
-                # the generic executor returns for a follow-up (a Modify used to be a no-op).
+                # A follow-up that passes the checks is the caller's new request for the Task. A
+                # Modify updates the existing plan; anything else resumes the Task with the new
+                # text instead of answering with the snapshot the generic executor returns.
+                if await self._operation(text) == OPERATION_MODIFY:
+                    return NegotiationOutcome.modify(context, text, {})
                 return NegotiationOutcome.resume(context, text)
-            task = self._new_input_required_task(context, context.message, text, finding)
+            task = self._new_input_required_task(
+                context, context.message, text, finding, operation=finding.operation
+            )
             self._logger.info(
                 "pure follow-up opens a %s negotiation: task=%s", finding.kind, task.id
             )
@@ -168,34 +178,97 @@ class PureTaskHandler:
                 )
             )
 
-        finding = self._inspect(text)
+        # A Modify continues an existing Task. Reject it before opening any negotiation: a
+        # question about a Task that does not exist would only end in a failed modify.
+        if await self._operation(text) == OPERATION_MODIFY:
+            return NegotiationOutcome.short(
+                build_agent_message(
+                    context_id=context.context_id or "",
+                    text=(
+                        "A Modify request must continue an existing WORKING Task; no Task "
+                        "was loaded."
+                    ),
+                )
+            )
+
+        finding = await self._inspect(text)
         if finding is None:
             self._logger.info("pure request accepted; handing it to the deterministic executor")
             return NegotiationOutcome.execution(context)
 
-        task = self._new_input_required_task(context, message, text, finding)
+        task = self._new_input_required_task(
+            context, message, text, finding, operation=finding.operation
+        )
         self._logger.info(
             "pure request opens a %s negotiation: task=%s", finding.kind, task.id
         )
         return NegotiationOutcome.input_required(task)
 
-    def _inspect(self, text: str) -> PureFinding | None:
+    async def _inspect(self, text: str) -> PureFinding | None:
         """Return the negotiation this text needs: target first, then the served-region gate.
 
         The order matches the A2A-T precheck: a target conflict is what the client must answer,
         and only a request whose target is fine is judged on its region.
         """
-        finding = self._policy.inspect(text, self._language)
+        operation = await self._operation(text)
+        finding = await self._policy.inspect(text, self._language)
         if finding is not None:
-            return finding
-        return self._region_finding(text)
+            return _with_operation(finding, operation)
+        region = self._region_finding(text)
+        if region is not None:
+            return _with_operation(region, operation)
+        return None
+
+    async def _operation(self, text: str) -> str:
+        """Return the operation the request asks for, defaulting to Create."""
+        return await self._policy.operation_for(text, self._language)
+
+    def _region_retry_or_reject(
+        self,
+        context: RequestContext,
+        task: Task,
+        state: PureNegotiationState,
+        named: str | None,
+    ) -> NegotiationOutcome:
+        """Ask the served-area question again, or reject once the round budget is spent."""
+        if state.round >= state.max_rounds:
+            self._states.pop(task.id, None)
+            self._logger.info("pure region negotiation rejected: task=%s", task.id)
+            return NegotiationOutcome.rejected(
+                _build_rejected_task(
+                    context,
+                    "The negotiation did not confirm an area this deployment serves within "
+                    f"{state.max_rounds} rounds.",
+                )
+            )
+        requested = (
+            named
+            or find_region(state.original_text, configured_region=self._served_region)
+            or state.original_text
+        )
+        matches = match_served_areas(requested, configured_region=self._served_region)
+        question = build_area_proposal_text(requested, matches, self._language)
+        state.round += 1
+        finding = PureFinding(kind=PURE_PHASE_REGION, question=question, operation=state.operation)
+        self._apply_input_required(
+            task, state.original_text, finding, state.round, None, state.operation
+        )
+        return NegotiationOutcome.input_required(task)
+
+    def _resolved_outcome(
+        self, context: RequestContext, state: PureNegotiationState, prompt: str
+    ) -> NegotiationOutcome:
+        """Dispatch a resolved negotiation as Modify or as a resumed execution."""
+        if state.operation == OPERATION_MODIFY:
+            return NegotiationOutcome.modify(context, prompt, {})
+        return NegotiationOutcome.resume(context, prompt)
 
     def _region_finding(self, text: str) -> PureFinding | None:
         """Return an information question when the text names a region this deployment lacks."""
         requested = _unserved_region(text, self._served_region)
         if requested is None:
             return None
-        matches = match_served_areas(requested)
+        matches = match_served_areas(requested, configured_region=self._served_region)
         question = build_area_proposal_text(requested, matches, detect_language(text))
         return PureFinding(kind=PURE_PHASE_REGION, question=question)
 
@@ -208,12 +281,13 @@ class PureTaskHandler:
         *,
         round_number: int = 1,
         proposal: str | None = None,
+        operation: str = OPERATION_CREATE,
     ) -> Task:
         """Build the non-terminal Task carrying one question/proposal."""
         task = new_task_from_user_message(message) if message is not None else Task()
         task.id = context.task_id or str(uuid.uuid4())
         task.context_id = context.context_id or task.id
-        self._apply_input_required(task, text, finding, round_number, proposal)
+        self._apply_input_required(task, text, finding, round_number, proposal, operation)
         return task
 
     def _apply_input_required(
@@ -223,6 +297,7 @@ class PureTaskHandler:
         finding: PureFinding,
         round_number: int,
         proposal: str | None,
+        operation: str = OPERATION_CREATE,
     ) -> None:
         """Write one question/proposal onto an existing Task and refresh the in-memory state."""
         pure = {
@@ -251,8 +326,10 @@ class PureTaskHandler:
                 kind=finding.kind,
                 round=round_number,
                 max_rounds=self._max_rounds,
+                operation=operation,
             )
         state.round = round_number
+        state.operation = operation
         state.proposed_target = (
             pure.get("proposal") if isinstance(pure.get("proposal"), str) else None
         )
@@ -278,21 +355,28 @@ class PureTaskHandler:
             phase=state.kind,
         )
         if state.kind == PURE_PHASE_REGION:
-            # The client names the region it wants; the reference server has no inventory to
-            # verify a name against, so a stated region is the answer. The original request and
-            # the answer travel together to the executor.
-            self._states.pop(task.id, None)
-            self._logger.info("pure region negotiation resolved: task=%s", task.id)
-            return NegotiationOutcome.resume(
-                context, _region_resume_prompt(state.original_text, answer)
-            )
-        resolution = self._policy.resolve(state, answer, self._language)
+            # The client must confirm an area this deployment serves. The answer is checked
+            # against the same catalog as the A2A-T precheck: a reply that names nothing, or still
+            # names an unserved area, is not a resolution.
+            named = find_region(answer, configured_region=self._served_region)
+            if named is not None and serves_area(named, configured_region=self._served_region):
+                self._states.pop(task.id, None)
+                self._logger.info("pure region negotiation resolved: task=%s", task.id)
+                return self._resolved_outcome(
+                    context,
+                    state,
+                    _region_resume_prompt(state.original_text, answer),
+                )
+            return self._region_retry_or_reject(context, task, state, named)
+        resolution = await self._policy.resolve(state, answer, self._language)
         if resolution.kind == "resolved" and resolution.target:
             self._states.pop(task.id, None)
             state.resolved_target = resolution.target
             self._logger.info("pure negotiation resolved: task=%s", task.id)
-            return NegotiationOutcome.resume(
-                context, _resume_prompt(state.original_text, resolution.target)
+            return self._resolved_outcome(
+                context,
+                state,
+                _resume_prompt(state.original_text, resolution.target),
             )
         if resolution.kind == "retry":
             state.round += 1
@@ -300,9 +384,15 @@ class PureTaskHandler:
                 kind="target" if state.kind == "target" else "information",
                 question=resolution.question or "Please provide the target again.",
                 proposal=resolution.proposal,
+                operation=state.operation,
             )
             self._apply_input_required(
-                task, state.original_text, finding, state.round, resolution.proposal
+                task,
+                state.original_text,
+                finding,
+                state.round,
+                resolution.proposal,
+                state.operation,
             )
             return NegotiationOutcome.input_required(task)
 
@@ -310,6 +400,13 @@ class PureTaskHandler:
         reason = resolution.reason or "The pure A2A negotiation was rejected."
         self._logger.info("pure negotiation rejected: task=%s reason=%s", task.id, reason)
         return NegotiationOutcome.rejected(_build_rejected_task(context, reason))
+
+def _with_operation(finding: PureFinding, operation: str) -> PureFinding:
+    """Return the finding carrying the request's operation."""
+    if finding.operation == operation:
+        return finding
+    return replace(finding, operation=operation)
+
 
 def pure_metadata(task: Task) -> dict[str, object]:
     """Return the ``pure`` metadata map of one Task, falling back to its status message."""

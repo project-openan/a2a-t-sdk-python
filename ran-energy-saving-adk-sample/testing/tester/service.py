@@ -39,6 +39,7 @@ from shared.run_constants import (
     FINAL_STATE_TASK_FAILED,
     FINAL_STATE_TASK_REJECTED,
     LANGUAGE_ZH,
+    RUN_MODE_MODIFY,
     TASK_STATE_SUBMITTED,
 )
 from shared.run_constants import (
@@ -2016,7 +2017,10 @@ class EvalBatchManager:
 
         An accepted Task also ends the wait: once the create is accepted the vendor cannot ask
         another question, so waiting for a round it will never send only burns the transport's
-        silence budget (120 s on the live EMS) or the tester timeout.
+        silence budget (120 s on the live EMS) or the tester timeout. A Modify is the exception:
+        its target Task is already WORKING when the request is sent, so that inherited state is
+        not the answer to this request. The wait keeps going until the run has seen a proposal of
+        its own or the acceptance (or the run end/timeout) follows one.
 
         Returns:
             ``True`` when the wait ended because the Task was accepted before the expected
@@ -2029,7 +2033,8 @@ class EvalBatchManager:
                     return False
             elif run.proposals or run.remote_task_id or run.remote_context_id:
                 return False
-            if expected_rounds > 0 and verdicts._negotiation_ended_by_acceptance(run):
+            accepted = expected_rounds > 0 and verdicts._negotiation_ended_by_acceptance(run)
+            if accepted and not (run.run_mode == RUN_MODE_MODIFY and not run.proposals):
                 return True
             if run.finished():
                 return False

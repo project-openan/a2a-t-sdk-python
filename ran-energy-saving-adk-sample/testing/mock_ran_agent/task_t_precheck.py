@@ -267,7 +267,7 @@ class RanDataTaskTPrecheck:
             and region.strip()
             and not serves_area(region, configured_region=self._served_region)
         ):
-            matches = match_served_areas(region)
+            matches = match_served_areas(region, configured_region=self._served_region)
             language = detect_language(f"{region} {prompt or ''}")
             return PrecheckFinding(
                 kind=NegotiationKind.INFORMATION,

@@ -29,6 +29,7 @@ from shared.run_constants import (
     LANGUAGE_EN,
     LANGUAGE_ZH,
     PROTOCOL_PURE,
+    RUN_MODE_MODIFY,
     TASK_STATE_SUBMITTED,
 )
 from testing.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog
@@ -696,6 +697,55 @@ async def test_negotiation_wait_ends_when_the_vendor_accepts_without_asking(
 
     assert accepted_early is True
     assert elapsed < 1.0
+
+
+async def test_negotiation_wait_ignores_the_inherited_working_state_of_a_modify(
+    tmp_path: Path,
+) -> None:
+    """A Modify starts on an already-WORKING Task, so that state cannot end its dialogue.
+
+    The target Task is WORKING before the Modify is sent and keeps pushing during the run. The
+    tester used to treat the first such push as acceptance and record zero rounds for a dialogue
+    that then asked three questions; the wait must not end until this run saw its own proposal.
+    """
+    manager = _manager(tmp_path, _FakeRuns(_finish))
+    run = RunState(run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="sse")
+    run.status = "running"
+    run.run_mode = RUN_MODE_MODIFY
+    run.remote_task_id = "task-1"
+    run.remote_context_id = "ctx-1"
+    run.latest_task_state = TASK_STATE_WORKING
+
+    async def append_proposal() -> None:
+        await asyncio.sleep(0.05)
+        run.proposals.append(SimpleNamespace())  # type: ignore[arg-type]
+
+    appender = asyncio.create_task(append_proposal())
+    try:
+        accepted_early = await manager._wait_for_negotiation(run, 1, timeout_seconds=2.0)
+    finally:
+        await appender
+
+    assert accepted_early is False
+    assert len(run.proposals) == 1
+
+
+async def test_negotiation_wait_ends_a_modify_after_it_asked_a_question(
+    tmp_path: Path,
+) -> None:
+    """Acceptance still ends a Modify's wait once this run has seen a question of its own."""
+    manager = _manager(tmp_path, _FakeRuns(_finish))
+    run = RunState(run_id="run", scenario="night", mode=MODE_SCRIPTED, transport="sse")
+    run.status = "running"
+    run.run_mode = RUN_MODE_MODIFY
+    run.remote_task_id = "task-1"
+    run.remote_context_id = "ctx-1"
+    run.latest_task_state = TASK_STATE_WORKING
+    run.proposals.append(SimpleNamespace())  # type: ignore[arg-type]
+
+    accepted_early = await manager._wait_for_negotiation(run, 2, timeout_seconds=0.2)
+
+    assert accepted_early is True
 
 
 async def test_negotiation_wait_keeps_waiting_for_a_pending_question(tmp_path: Path) -> None:

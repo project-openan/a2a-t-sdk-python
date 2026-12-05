@@ -170,7 +170,8 @@ async def test_a_complete_pure_modify_is_executed_on_the_existing_task() -> None
 
     assert outcome.input_required_task is None
     assert outcome.task_request is not None
-    assert outcome.resume_prompt == text
+    assert outcome.resume_prompt is None
+    assert outcome.modify_prompt == text
 
 
 async def test_an_unserved_region_opens_an_information_question() -> None:
@@ -222,6 +223,7 @@ async def test_a_variant_of_the_configured_region_is_not_served() -> None:
     assert state.kind == "region"
     question = task.status.message.parts[0].text
     assert "A2ATestRegion3" in question
+    assert "Served areas: A2ATestRegion;" in question
 
 
 async def test_a_pure_modify_naming_an_unserved_region_opens_the_question() -> None:
@@ -243,7 +245,31 @@ async def test_a_pure_modify_naming_an_unserved_region_opens_the_question() -> N
     assert state.kind == "region"
 
 
-async def test_a_region_answer_resumes_with_the_named_region() -> None:
+async def test_a_region_answer_naming_a_served_area_resumes() -> None:
+    handler = _handler(served_region="A2ATestRegion")
+    first = await handler.handle(
+        _context("Enable energy saving in Region Z. Guarantee {00:00-07:00,2Mbps}.")
+    )
+    task = first.input_required_task
+    assert task is not None
+
+    outcome = await handler.handle(
+        _context(
+            "The region is Region A.",
+            task=task,
+            task_id=task.id,
+            context_id=task.context_id,
+        )
+    )
+
+    assert outcome.short_circuit is False
+    assert outcome.resume_prompt is not None
+    assert "Negotiated region (authoritative): The region is Region A." in outcome.resume_prompt
+    assert handler.state_for(task.id) is None
+
+
+async def test_a_region_answer_naming_an_unserved_area_asks_again() -> None:
+    """The client's answer is checked against the served catalog, exactly like A2A-T."""
     handler = _handler(served_region="A2ATestRegion")
     first = await handler.handle(
         _context("Enable energy saving in Region Z. Guarantee {00:00-07:00,2Mbps}.")
@@ -260,20 +286,74 @@ async def test_a_region_answer_resumes_with_the_named_region() -> None:
         )
     )
 
-    assert outcome.short_circuit is False
-    assert outcome.resume_prompt is not None
-    assert "Negotiated region (authoritative): The region is Region Z." in outcome.resume_prompt
+    retried = outcome.input_required_task
+    assert retried is not None
+    state = handler.state_for(task.id)
+    assert state is not None
+    assert state.round == 2
+    question = retried.status.message.parts[0].text
+    assert "Region Z" in question
+    assert "Served areas: A2ATestRegion;" in question
+
+
+async def test_a_region_answer_that_names_no_area_asks_again() -> None:
+    handler = _handler(served_region="A2ATestRegion")
+    first = await handler.handle(
+        _context("Enable energy saving in Region Z. Guarantee {00:00-07:00,2Mbps}.")
+    )
+    task = first.input_required_task
+    assert task is not None
+
+    outcome = await handler.handle(
+        _context(
+            "Please provide the available value.",
+            task=task,
+            task_id=task.id,
+            context_id=task.context_id,
+        )
+    )
+
+    assert outcome.input_required_task is not None
+
+
+async def test_a_region_negotiation_rejects_after_the_round_budget() -> None:
+    handler = _handler(served_region="A2ATestRegion")
+    first = await handler.handle(
+        _context("Enable energy saving in Region Z. Guarantee {00:00-07:00,2Mbps}.")
+    )
+    task = first.input_required_task
+    assert task is not None
+
+    outcome = first
+    for _ in range(3):
+        outcome = await handler.handle(
+            _context(
+                "The region is Region Z.",
+                task=task,
+                task_id=task.id,
+                context_id=task.context_id,
+            )
+        )
+        if outcome.input_required_task is not None:
+            task = outcome.input_required_task
+
+    assert outcome.terminal_task is not None
+    assert outcome.terminal_task.status.state == TaskState.TASK_STATE_REJECTED
     assert handler.state_for(task.id) is None
 
 
 async def test_a_prose_target_with_overlapping_windows_opens_a_target_negotiation() -> None:
     """The corpus writes its target in prose ("10 Mbit/s from 08:00 to 12:00")."""
     handler = _handler()
+    task = _settled_task()
 
     outcome = await handler.handle(
         _context(
             "The guaranteed bandwidth needs to be modified to 10 Mbit/s from 08:00 to 12:00 "
-            "and 5 Mbit/s from 11:00 to 18:00."
+            "and 5 Mbit/s from 11:00 to 18:00.",
+            task=task,
+            task_id=task.id,
+            context_id=task.context_id,
         )
     )
 
@@ -286,11 +366,15 @@ async def test_a_prose_target_with_overlapping_windows_opens_a_target_negotiatio
 
 async def test_a_prose_long_outage_opens_a_feasibility_question() -> None:
     handler = _handler()
+    task = _settled_task()
 
     outcome = await handler.handle(
         _context(
             "Due to a power outage from 08:00 to 18:00 on Day 2, modify the guaranteed "
-            "throughput to 10 Mbps."
+            "throughput to 10 Mbps.",
+            task=task,
+            task_id=task.id,
+            context_id=task.context_id,
         )
     )
 
@@ -303,10 +387,14 @@ async def test_a_prose_long_outage_opens_a_feasibility_question() -> None:
 
 async def test_a_feasibility_answer_above_the_floor_asks_again_and_the_floor_resolves() -> None:
     handler = _handler()
+    settled = _settled_task()
     first = await handler.handle(
         _context(
             "Due to a power outage from 08:00 to 18:00 on Day 2, modify the guaranteed "
-            "throughput to 10 Mbps."
+            "throughput to 10 Mbps.",
+            task=settled,
+            task_id=settled.id,
+            context_id=settled.context_id,
         )
     )
     task = first.input_required_task
@@ -330,8 +418,8 @@ async def test_a_feasibility_answer_above_the_floor_asks_again_and_the_floor_res
             context_id=task.context_id,
         )
     )
-    assert resolved.resume_prompt is not None
-    assert "2Mbps" in resolved.resume_prompt
+    assert resolved.modify_prompt is not None
+    assert "2Mbps" in resolved.modify_prompt
 
 
 async def test_a_counter_proposal_gets_a_second_proposal_then_resolves() -> None:

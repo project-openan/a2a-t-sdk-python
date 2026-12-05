@@ -310,18 +310,12 @@ class EmsClient:
         """
         span_header = span_traceparent(span)
         if span_header:
-            _LOGGER.info("EMS call traceparent=%s", span_header)
             return span_header
         trace_id = current_downstream_trace_id() or str(current_trace().run_id or "").strip().lower()
         if not _is_hex(trace_id, 32) or trace_id == "0" * 32:
             return ""
         span_id = current_parent_span_id() or uuid.uuid4().hex[:16]
-        injected = f"00-{trace_id}-{span_id}-01"
-        # Print the id the vendor actually receives: this log can belong to another process
-        # (UI vs downstream process), and without it the Langfuse trace id cannot be matched to a
-        # hop.
-        _LOGGER.info("EMS call traceparent=%s", injected)
-        return injected
+        return f"00-{trace_id}-{span_id}-01"
 
     async def stream_message(
         self,
@@ -345,7 +339,12 @@ class EmsClient:
         with vendor_request_span("EMS message:stream", attributes={"url": url}) as span:
             headers = self._headers(token, extension_header, span=span)
             with self._client_call("SendStreamingMessage", payload, headers):
-                _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
+                # Debug only: one line per EMS call is noise at INFO, and the wire log already
+                # keeps the exact header. This copy names the id the vendor receives, including
+                # ``<empty>`` when the call runs untraced.
+                _LOGGER.debug(
+                    "EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>"
+                )
                 self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
                 _ems_span(
                     phase=PHASE_DISPATCH,
@@ -485,7 +484,12 @@ class EmsClient:
             headers = self._headers(token, extension_header, span=span)
             headers["Accept"] = "application/json"
             with self._client_call("SendMessage", payload, headers):
-                _LOGGER.info("EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>")
+                # Debug only: one line per EMS call is noise at INFO, and the wire log already
+                # keeps the exact header. This copy names the id the vendor receives, including
+                # ``<empty>`` when the call runs untraced.
+                _LOGGER.debug(
+                    "EMS wire traceparent: %s", headers.get("traceparent", "") or "<empty>"
+                )
                 self._write_wire("out", method="POST", url=url, headers=headers, body=dict(payload))
                 _ems_span(
                     phase=PHASE_DISPATCH,

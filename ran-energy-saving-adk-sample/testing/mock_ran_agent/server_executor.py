@@ -73,6 +73,7 @@ from testing.mock_ran_agent.request_trace import (
     request_detail,
     reset_request_trace,
     stage_span,
+    status_stage,
 )
 from testing.mock_ran_agent.request_trace import (
     now as trace_now,
@@ -265,6 +266,20 @@ def _request_headers(context: RequestContext) -> dict[str, str]:
     if not isinstance(headers, Mapping):
         return {}
     return {str(key).lower(): str(value) for key, value in headers.items()}
+
+
+def _submitted_snapshot(task: Task) -> Task:
+    """Return the Task as the A2A ``submitted`` creation snapshot.
+
+    A Task starts in ``submitted``; the question of a negotiation belongs to the status update
+    that follows it, not to the creation event. Keeping the question message on the submitted
+    snapshot would make the client display a question before the Task is in ``INPUT_REQUIRED``.
+    """
+    snapshot = Task()
+    snapshot.CopyFrom(task)
+    snapshot.status.state = TaskState.TASK_STATE_SUBMITTED
+    snapshot.status.ClearField("message")
+    return snapshot
 
 
 def _run_id(context: RequestContext) -> str:
@@ -1213,10 +1228,13 @@ class NegotiationAgentExecutor(AgentExecutor):
                 phase=pure_map.get("phase") if isinstance(pure_map.get("phase"), str) else None,
             )
             if context.current_task is None:
-                # A new Task is announced as a Task event. A follow-up already has a Task in the
-                # framework's active registry, which refuses a replacement ("Ignoring task
-                # replacement"); the status update below is the event that carries the question.
-                await event_queue.enqueue_event(task)
+                # A new Task is announced as a Task event in the A2A initial state; the question
+                # is the status update below. Enqueueing the already-INPUT_REQUIRED Task would
+                # present a Task that skipped SUBMITTED and was born in a negotiation state. A
+                # follow-up already has a Task in the framework's active registry, which refuses
+                # a replacement; the status update is then the only event it needs.
+                with status_stage("negotiation"):
+                    await event_queue.enqueue_event(_submitted_snapshot(task))
             updater = TaskUpdater(event_queue, task.id, task.context_id)
             status_message = task.status.message if task.status.HasField("message") else None
             await updater.update_status(
