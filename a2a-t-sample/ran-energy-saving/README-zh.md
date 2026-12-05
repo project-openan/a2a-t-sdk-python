@@ -165,6 +165,7 @@ PYTHONPATH=. ../../.venv/Scripts/python.exe -m pytest tests -q
 
 | 文档 | 内容 |
 |---|---|
+| [`docs/GLOSSARY.md`](docs/GLOSSARY.md) | 中英对照词汇表：角色、协议、运行时、tester 与 RAN 节能术语 |
 | [`docs/TECHNICAL-zh.md`](docs/TECHNICAL-zh.md) | 进程拓扑、run 流水线、决策职责、持久化、故障处理 |
 | [`docs/EMS-INTEGRATION-zh.md`](docs/EMS-INTEGRATION-zh.md) | 客户网管对接、`.env`、接口白名单、现场故障 |
 | [`docs/TESTER-ARCHITECTURE-zh.md`](docs/TESTER-ARCHITECTURE-zh.md) | `/tester` 批次、语料、报告工作表 |
