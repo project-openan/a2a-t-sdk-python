@@ -31,9 +31,9 @@ spans exist only in the Langfuse exporter and in the A2A-T SDK observability lay
 | ADK model turns (decision and intent) | `shared/adk_tracing.py` (`TracingLlm`, `TracePlugin`) | one `llm` span per model turn, one `tool` span per tool call |
 | SDK structured calls | `shared/traced_llm.py` | one `llm` span per `LLMClient.structured` call: Task-T slot extraction, validation, Negotiation-T extraction |
 | EMS transport | `ossagent/runtime/transport/helpers.py` | `transport` spans (token, stream open, poll), exported only at `full` level |
-| Reference server execution | `testing/mock_ems/server_executor.py` | `execution`, `tool`, `llm`, cancelled |
-| Reference server request/stage/validation | `testing/mock_ems/request_trace.py` | `request`, `stage`, `validation`, `question`, `answer` |
-| Reference server pre-task negotiation | `testing/mock_ems/pre_task_negotiation.py` | `negotiation_started` |
+| Reference server execution | `testing/mock_ran_agent/server_executor.py` | `execution`, `tool`, `llm`, cancelled |
+| Reference server request/stage/validation | `testing/mock_ran_agent/request_trace.py` | `request`, `stage`, `validation`, `question`, `answer` |
+| Reference server pre-task negotiation | `testing/mock_ran_agent/pre_task_negotiation.py` | `negotiation_started` |
 | OTel vendor request child | `shared/trace_propagation.py`, `shared/langfuse_tracing.py` | one child span per outbound vendor request |
 | SDK protocol spans (`both` mode) | `shared/sdk_observability.py`, `ossagent/runtime/assembly/observed.py` | `a2at_client_call` CLIENT span per send, LINK span per push |
 

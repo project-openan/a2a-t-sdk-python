@@ -29,7 +29,7 @@ Four constraints shape the design:
 | Process | Module | Port | Role |
 |---|---|---:|---|
 | Web UI / OSS Agent | `web.serve` | 8080 | presentation, run APIs, `/tester`, `/status`, webhook receiver |
-| Reference RAN server | `testing.mock_ems.server_app` | 8000 | A2A-T + standard A2A server for pre-lab runs |
+| Reference RAN server | `testing.mock_ran_agent.server_app` | 8000 | A2A-T + standard A2A server for pre-lab runs |
 | Webhook receiver | inside the Web UI | 9000 | inbound EMS push, attributed by task/context id |
 
 ```mermaid
