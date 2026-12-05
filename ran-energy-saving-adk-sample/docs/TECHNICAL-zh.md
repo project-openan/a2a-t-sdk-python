@@ -243,7 +243,7 @@ webhook 端口与公网 URL 成组校验；不一致会报告，除非显式使�
 
 ## 7. 测试门禁
 
-- 单元测试：`pytest tests -q`，使用 `tests/support/` 的 test-only double。
+- 单元测试：`uv run pytest tests -q`，使用 `tests/support/` 的 test-only double。
 - 验收：`/tester` 对真机网管执行，覆盖 UC1 与 UC2；参考服务端只用于演练。
-- 静态检查：`ruff check ossagent testing web protocol shared tests run_demo.py`。
+- 静态检查：`uv run ruff check ossagent testing web protocol shared tests run_demo.py`。
 - 样例不在 CI 中运行；本地全量套件是唯一自动化门禁。
