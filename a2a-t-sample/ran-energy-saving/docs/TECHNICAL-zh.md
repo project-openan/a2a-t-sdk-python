@@ -24,7 +24,7 @@ Task。同一套代码也驱动验收批次，使现场行为在正式割接前�
 | 进程 | 模块 | 端口 | 职责 |
 |---|---|---:|---|
 | Web UI / OSS Agent | `web.serve` | 8080 | presentation、run API、`/tester`、`/status`、webhook 接收端 |
-| 参考 RAN 服务端 | `testing.mock_ems.server_app` | 8000 | 进场前自测的 A2A-T + 标准 A2A 服务端 |
+| 参考 RAN 服务端 | `testing.mock_ran_agent.server_app` | 8000 | 进场前自测的 A2A-T + 标准 A2A 服务端 |
 | Webhook 接收端 | Web UI 内部 | 9000 | 入站网管推送，按 task/context id 归属 |
 
 ```mermaid

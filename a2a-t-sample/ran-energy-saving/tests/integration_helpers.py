@@ -39,12 +39,12 @@ from shared.config import (
     TRANSPORT_SSE,
     SampleConfig,
 )
-from testing.mock_ems.agent.factory import build_server_agent
-from testing.mock_ems.composition import (
+from testing.mock_ran_agent.agent.factory import build_server_agent
+from testing.mock_ran_agent.composition import (
     build_demo_negotiation_policy,
     build_demo_task_t_precheck,
 )
-from testing.mock_ems.server_app import ServerRuntime, build_server_runtime
+from testing.mock_ran_agent.server_app import ServerRuntime, build_server_runtime
 
 from tests.support.adk_fake_model import build_client_script, build_fake_model
 from tests.support.scenario_scripts import scripted_decisions_for

@@ -28,9 +28,9 @@ UI 模式下服务端改为 POST 到 `/api/runs/<runId>/trace`；真机 run 没�
 | ADK 模型回合（决策与意图） | `shared/adk_tracing.py`（`TracingLlm`、`TracePlugin`） | 每个模型回合一个 `llm` span，每次工具调用一个 `tool` span |
 | SDK 结构化调用 | `shared/traced_llm.py` | 每次 `LLMClient.structured` 调用一个 `llm` span：Task-T slot 抽取、校验、Negotiation-T 抽取 |
 | EMS transport | `ossagent/runtime/transport/helpers.py` | `transport` span（token、开流、轮询），仅在 `full` 级别导出 |
-| 参考服务端执行 | `testing/mock_ems/server_executor.py` | `execution`、`tool`、`llm`、cancelled |
-| 参考服务端请求/阶段/校验 | `testing/mock_ems/request_trace.py` | `request`、`stage`、`validation`、`question`、`answer` |
-| 参考服务端协商前处理 | `testing/mock_ems/pre_task_negotiation.py` | `negotiation_started` |
+| 参考服务端执行 | `testing/mock_ran_agent/server_executor.py` | `execution`、`tool`、`llm`、cancelled |
+| 参考服务端请求/阶段/校验 | `testing/mock_ran_agent/request_trace.py` | `request`、`stage`、`validation`、`question`、`answer` |
+| 参考服务端协商前处理 | `testing/mock_ran_agent/pre_task_negotiation.py` | `negotiation_started` |
 | OTel 厂商请求子 span | `shared/trace_propagation.py`、`shared/langfuse_tracing.py` | 每个出站厂商请求一个子 span |
 | SDK 协议 span（`both` 模式） | `shared/sdk_observability.py`、`ossagent/runtime/assembly/observed.py` | 每次发送一个 `a2at_client_call` CLIENT span，每次推送一个 LINK span |
 

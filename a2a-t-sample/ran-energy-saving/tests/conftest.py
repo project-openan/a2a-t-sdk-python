@@ -139,8 +139,8 @@ def stub_live_models(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(intent_module, "build_traced_adk_model", traced_model)
 
-    import testing.mock_ems.agent.factory as server_factory
-    from testing.mock_ems import ran_data
+    import testing.mock_ran_agent.agent.factory as server_factory
+    from testing.mock_ran_agent import ran_data
 
     def planner_model(config: object = None, *, operation: str = "Create", existing_plan_id: str = "") -> object:
         del config

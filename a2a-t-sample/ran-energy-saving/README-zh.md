@@ -83,7 +83,7 @@ flowchart LR
 | `web/` | Web 呈现、run API、wire/trace API、`/status` |
 | `testing/tester/` | `/tester` 控制台：批次、阶段判定、xlsx 报告 |
 | `testing/corpus/` | 100 个手工维护的 YAML 用例及其契约模块 |
-| `testing/mock_ems/` | 本地参考 RAN 服务端：A2A-T + 标准 A2A，确定性协商 |
+| `testing/mock_ran_agent/` | 本地参考 RAN 服务端：A2A-T + 标准 A2A，确定性协商 |
 | `protocol/` | 仅共享 A2A/A2A-T 词汇：消息、协商类型、目标语法 |
 | `shared/` | 配置、trace、webhook 接收端、模型工厂、Prometheus 指标 |
 | `run_demo.py` | Web UI 与参考服务端的启动器 |
