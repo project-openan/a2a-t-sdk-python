@@ -14,15 +14,16 @@
    用 `/tester` 批次，本地约定 4 并发、`stopAfter: accepted`。
 5. **看证据**：批次历史在 `runs/tester/<batchId>.json`，原始报文在 `runs/<runId>/wire.jsonl`。
 
-以下命令在样例根目录 `a2a-t-sample/ran-energy-saving` 下执行。
+以下命令在样例根目录 `a2a-t-sample/ran-energy-saving` 下执行；首次先 `uv sync`。pip 用户先激活
+`.venv`，把 `uv run pytest` 换成 `python -m pytest`。
 
 ```bash
 # 离线契约测试
-../../.venv/Scripts/python.exe -m pytest tests/testing/corpus -q
+uv run pytest tests/testing/corpus -q
 
 # 单用例 live 探针（示例：case 26）
 A2AT_CORPUS_LIVE=1 A2AT_CORPUS_LIVE_ENV=.env A2AT_CORPUS_LIVE_IDS=26 \
-  ../../.venv/Scripts/python.exe -m pytest tests/testing/corpus/test_corpus_live_eval.py -q
+  uv run pytest tests/testing/corpus/test_corpus_live_eval.py -q
 ```
 
 批次 API 与报告口径见“验证与失败归类”。新增第 101+ 条用例时，先按“新增一条用例”第 6 步同步
@@ -231,11 +232,11 @@ known_issue: null
 
 ```bash
 # 离线先确认 YAML 能加载、契约字段齐全（不需要模型）
-../../.venv/Scripts/python.exe -m pytest tests/testing/corpus -q
+uv run pytest tests/testing/corpus -q
 
 # 单用例 live 探针：只跑 intent/task_t/validate，不发送、不协商
 A2AT_CORPUS_LIVE=1 A2AT_CORPUS_LIVE_ENV=.env A2AT_CORPUS_LIVE_IDS=101 \
-  ../../.venv/Scripts/python.exe -m pytest tests/testing/corpus/test_corpus_live_eval.py -q
+  uv run pytest tests/testing/corpus/test_corpus_live_eval.py -q
 ```
 
 live 探针需要源 `.env` 里有可用的 live 模型配置；推理模型曾被 `A2AT_LLM_MAX_TOKENS=2000` 截成空
@@ -302,7 +303,7 @@ def test_case_count(cases: dict[int, dict[str, Any]]) -> None:
 ### 7. 跑离线门禁
 
 ```bash
-../../.venv/Scripts/python.exe -m pytest tests/testing/corpus -q
+uv run pytest tests/testing/corpus -q
 ```
 
 这一层不调用模型，覆盖：YAML 加载、文件名契约、顶层字段、11 个意图键、8 个 Task-T 小节、
@@ -316,7 +317,7 @@ validate 映射、可选块的形状、`blocked_followup` 的派生逻辑。失�
 
 ```bash
 # 1) 启动本地参考服务端和 UI（按当前环境的 .env 配置）
-../../.venv/Scripts/python.exe run_demo.py --ui --protocol both
+uv run run_demo.py --ui --protocol both
 
 # 2) YAML 改完后让运行中的 catalog 重新加载，不必重启 UI
 curl -X POST http://127.0.0.1:8080/api/tester/catalog/reload

@@ -263,8 +263,8 @@ escape hatch is used.
 
 ## 7. Test gate
 
-- Unit tests: `pytest tests -q` with the test-only doubles in `tests/support/`.
+- Unit tests: `uv run pytest tests -q` with the test-only doubles in `tests/support/`.
 - Acceptance: `/tester` against the real EMS, covering UC1 and UC2; the reference server is for
   rehearsal only.
-- Lint: `ruff check ossagent testing web protocol shared tests run_demo.py`.
+- Lint: `uv run ruff check ossagent testing web protocol shared tests run_demo.py`.
 - The sample is not part of CI; the local suite is the only automated gate.

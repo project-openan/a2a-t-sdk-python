@@ -98,20 +98,37 @@ module import time; `ossagent/composition.py` is the only place that wires them.
 
 ## 4. Quick start
 
-Requires Python 3.12+ and the repository virtualenv at `../../.venv` (the commands below assume
-it). Copy `env.example` to `.env` and fill in:
+This directory is its own project root. Dependencies are declared in `pyproject.toml`; the
+repository virtualenv is not used. Requires Python 3.12+. Copy `env.example` to `.env` and fill in:
 
 - `ADK_MODEL_*` (required; the sample is live-only) and, when different, `A2AT_LLM_*` for the
   SDK structured calls;
 - `A2AT_SAMPLE_EMS_*` (A2A endpoint, token endpoint, user/password, served region);
 - `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL` when the EMS reaches this host through NAT or a proxy.
 
+**uv**
+
 ```bash
-python run_demo.py --ems --ui --protocol both      # vendor EMS
-python run_demo.py --ui                            # local reference server + UI
-python run_demo.py --stop                          # stop this instance's processes
-python run_demo.py --stop --reclaim-port            # also reclaim this instance's orphaned UI
+uv sync
+uv run run_demo.py --ems --ui --protocol both      # vendor EMS
+uv run run_demo.py --ui                            # local reference server + UI
+uv run run_demo.py --stop                          # stop this instance's processes
+uv run run_demo.py --stop --reclaim-port            # also reclaim this instance's orphaned UI
 ```
+
+**pip**
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+source .venv/bin/activate     # Linux/macOS
+pip install -e ".[dev]"
+python run_demo.py --ems --ui --protocol both      # same arguments as the uv commands
+```
+
+The SDK dependency is `a2a-t-sdk` from the upstream `dev` branch. To develop against this working
+tree instead, uncomment the `[tool.uv.sources]` block in `pyproject.toml` for uv, or run
+`pip install -e ../..` before `pip install -e ".[dev]"` for pip.
 
 Open `http://127.0.0.1:8080/`, choose the protocol, enter the request, and inspect
 `runs/<runId>/wire.jsonl` or the UI timeline. `--ems` forces the webhook transport. The delivered
@@ -144,9 +161,12 @@ overrides the per-run `.env`. See `docs/EMS-INTEGRATION.md` §2.
 ## 5. Tests
 
 ```bash
-PYTHONPATH=. ../../.venv/Scripts/python.exe -m pytest tests -q
-../../.venv/Scripts/python.exe -m ruff check ossagent testing web protocol shared tests run_demo.py
+uv run pytest tests -q
+uv run ruff check ossagent testing web protocol shared tests run_demo.py
 ```
+
+With an activated pip virtualenv, the same commands are `python -m pytest tests -q` and
+`ruff check ossagent testing web protocol shared tests run_demo.py`.
 
 Unit tests replace ADK models and SDK structured calls with test-only doubles from
 `tests/support/`; integration and acceptance runs use the configured live endpoint. The sample

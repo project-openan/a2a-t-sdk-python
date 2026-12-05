@@ -93,19 +93,36 @@ flowchart LR
 
 ## 4. 快速开始
 
-需要 Python 3.12+ 与仓库根目录的虚拟环境 `../../.venv`（下列命令均假设使用它）。复制
-`env.example` 为 `.env` 并填写：
+本目录是独立项目根，依赖声明在 `pyproject.toml`，不使用仓库根的虚拟环境。需要 Python 3.12+。
+复制 `env.example` 为 `.env` 并填写：
 
 - `ADK_MODEL_*`（必填；样例只支持 live 模型），以及需要单独配置的 `A2AT_LLM_*`（SDK 结构化调用）；
 - `A2AT_SAMPLE_EMS_*`（A2A 地址、token 接口、用户名/密码、服务区域）；
 - 网管经 NAT 或代理访问本机时，填写 `A2AT_SAMPLE_WEBHOOK_PUBLIC_URL`。
 
+**uv**
+
 ```bash
-python run_demo.py --ems --ui --protocol both      # 对接厂商网管
-python run_demo.py --ui                            # 本地参考服务端 + UI
-python run_demo.py --stop                          # 只停本实例启动的进程
-python run_demo.py --stop --reclaim-port            # 另回收本实例遗留的 UI
+uv sync
+uv run run_demo.py --ems --ui --protocol both      # 对接厂商网管
+uv run run_demo.py --ui                            # 本地参考服务端 + UI
+uv run run_demo.py --stop                          # 只停本实例启动的进程
+uv run run_demo.py --stop --reclaim-port            # 另回收本实例遗留的 UI
 ```
+
+**pip**
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+source .venv/bin/activate     # Linux/macOS
+pip install -e ".[dev]"
+python run_demo.py --ems --ui --protocol both      # 参数与上面的 uv 命令相同
+```
+
+SDK 依赖是上游 `dev` 分支的 `a2a-t-sdk`。如果要用当前工作树的 SDK 联调，uv 用户取消
+`pyproject.toml` 中 `[tool.uv.sources]` 的注释；pip 用户先执行 `pip install -e ../..`，再执行
+`pip install -e ".[dev]"`。
 
 打开 `http://127.0.0.1:8080/`，选择协议、输入请求，在 `runs/<runId>/wire.jsonl` 或 UI 时间线
 查看证据。`--ems` 强制 webhook 传输。交付的 `env.example` 设置了
@@ -136,9 +153,12 @@ webhook 地址与端口、公网 URL、token、UI 端口与每 run trace 目录�
 ## 5. 测试
 
 ```bash
-PYTHONPATH=. ../../.venv/Scripts/python.exe -m pytest tests -q
-../../.venv/Scripts/python.exe -m ruff check ossagent testing web protocol shared tests run_demo.py
+uv run pytest tests -q
+uv run ruff check ossagent testing web protocol shared tests run_demo.py
 ```
+
+使用已激活的 pip 虚拟环境时，对应命令为 `python -m pytest tests -q` 与
+`ruff check ossagent testing web protocol shared tests run_demo.py`。
 
 单元测试用 `tests/support/` 下的 test-only double 替换 ADK 模型与 SDK 结构化调用；集成与验收
 使用配置的 live 端点。样例不在 CI 中运行，本地全量套件是唯一自动化门禁。
