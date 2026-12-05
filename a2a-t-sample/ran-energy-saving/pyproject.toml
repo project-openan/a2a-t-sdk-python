@@ -73,7 +73,7 @@ langfuse_export = ["*.md"]
 testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "fixture-scope"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-p no:cacheprovider"
 
 [tool.ruff]
