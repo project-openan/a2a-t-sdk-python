@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import Final
 
@@ -15,7 +14,6 @@ from ossagent.runtime.assembly.sdk_env import _env_values
 #: Discovery key of the direct server base URL.
 DIRECT_SERVER_URL_ENV_KEY: Final[str] = "A2AT_SAMPLE_DIRECT_SERVER_URL"
 
-_LOGGER = logging.getLogger("ran_energy_saving.client_runtime")
 
 def _direct_base_url(config: SampleConfig, env_path: Path | None) -> str:
     """Return the direct-discovery server URL (configured value or the sample bind address)."""

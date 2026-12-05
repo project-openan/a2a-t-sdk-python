@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import Final
 
@@ -16,7 +15,6 @@ from shared.sdk_env import SdkEnvFile, prepare_sdk_env
 #: Prefix of the temporary SDK ``.env`` directories.
 _SDK_ENV_PREFIX: Final[str] = "a2at-ran-client-env-"
 
-_LOGGER = logging.getLogger("ran_energy_saving.client_runtime")
 
 def _env_values(env_path: Path | None) -> dict[str, str]:
     """Read the source ``.env`` values with the shell overlay (empty when the file is missing)."""

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import inspect
-import logging
 from collections.abc import Awaitable, Callable, Mapping
 
 from a2a_t.core.metadata import NegotiationContext
@@ -14,7 +13,6 @@ from ossagent.runtime.client_flow import (
 )
 from ossagent.runtime.pure_client_flow import pure_proposal_view
 
-_LOGGER = logging.getLogger("ran_energy_saving.client_runtime")
 
 def _configure_pure_answer(
     answer: object,

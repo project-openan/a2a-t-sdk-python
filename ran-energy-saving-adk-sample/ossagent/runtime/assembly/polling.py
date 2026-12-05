@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,7 +26,6 @@ from ossagent.runtime.ems_client import (
     EmsConfig,
 )
 
-_LOGGER = logging.getLogger("ran_energy_saving.client_runtime")
 
 @dataclass
 class PollRuntime:
