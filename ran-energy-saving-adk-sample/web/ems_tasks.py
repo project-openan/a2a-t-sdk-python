@@ -9,12 +9,21 @@ Task envelope but may fill different optional fields.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Mapping
 from typing import Final
 
-from ossagent.runtime.ems_client import EmsClient, EmsConfig, EmsProtocolError
-from shared.config import SampleConfig
+from ossagent.runtime.ems_client import EmsClient, EmsConfig, EmsConfigError, EmsError, EmsProtocolError
+from ossagent.runtime.service import RunManager
+from ossagent.runtime.store import ClientStore
+from shared.config import DISCOVERY_EMS, SampleConfig
+from shared.run_constants import PROTOCOL_PURE
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+_LOGGER = logging.getLogger("ran_energy_saving.ems_tasks")
 
 #: Non-terminal states a Modify can continue (the vendor spelling).
 EMS_WORKING_STATE: Final[str] = "TASK_STATE_WORKING"
@@ -215,6 +224,173 @@ def _excerpt(text: str) -> str:
     if len(collapsed) <= _EXCERPT_LENGTH:
         return collapsed
     return f"{collapsed[:_EXCERPT_LENGTH - 1]}…"
+
+
+async def _pure_run_mapping(client_store: ClientStore | None) -> dict[str, tuple[str, str]]:
+    """Map each observed vendor Task id to the pure-A2A outer Task that owns it.
+
+    The newest run wins: a Task can be continued by more than one run, and the latest attempt holds
+    the outer Task the page should address.
+    """
+    if client_store is None:
+        return {}
+    try:
+        runs = await client_store.list_runs(limit=500)
+    except Exception:  # noqa: BLE001 - the picker must still show the EMS list
+        _LOGGER.warning("could not read pure runs for the task picker", exc_info=True)
+        return {}
+    mapping: dict[str, tuple[str, str]] = {}
+    for run in runs:
+        # A direct standard-A2A run addresses the vendor Task itself; it has no outer Task to map.
+        if (
+            run.protocol != PROTOCOL_PURE
+            or run.discovery == DISCOVERY_EMS
+            or not run.downstream_task_id
+            or not run.server_task_id
+        ):
+            continue
+        mapping.setdefault(
+            run.downstream_task_id,
+            (run.server_task_id, run.server_context_id or ""),
+        )
+    return mapping
+
+
+async def _annotate_server_tasks(
+    client_store: ClientStore | None,
+    rows: list[dict[str, object]],
+) -> None:
+    """Add the pure-A2A outer Task ids to the picker rows.
+
+    In pure mode a picker row names the OSS Agent's downstream Task. The A2A peer the page may
+    continue is the outer Task, and every pure run that observed the downstream already
+    recorded both identities in the client store. Joining them here keeps the vendor task id (used
+    for the EMS state checks) next to the id the A2A message must carry.
+    """
+    if client_store is None or not rows:
+        return
+    mapping = await _pure_run_mapping(client_store)
+    for row in rows:
+        pair = mapping.get(str(row.get("taskId") or ""))
+        if pair is not None:
+            row["serverTaskId"], row["serverContextId"] = pair
+
+
+def build_ems_task_routes(
+    *,
+    config: SampleConfig,
+    manager: RunManager,
+    client_store: ClientStore | None,
+) -> list[Route]:
+    """Build the EMS task-list and cancel routes of the presentation."""
+
+    async def ems_tasks(request: Request) -> Response:
+        """Return the Tasks the Running-tasks picker may select.
+
+        The list comes from the vendor EMS itself, not the local A2A task store: a Task can be
+        modified while the EMS holds it in ``TASK_STATE_SUBMITTED`` or ``TASK_STATE_WORKING``,
+        and any non-terminal Task, including ``TASK_STATE_INPUT_REQUIRED``, can be cancelled.
+        ``state=active`` returns all three; ``state=working`` is kept for older callers and
+        ``state=submitted`` returns only the newly accepted Tasks.
+        """
+        if config.discovery != DISCOVERY_EMS:
+            return JSONResponse(
+                {
+                    "enabled": False,
+                    "tasks": [],
+                    "reason": "The task picker needs the real EMS discovery mode.",
+                }
+            )
+        state = request.query_params.get("state", "modifiable").strip().lower()
+        if state not in ("", "active", "modifiable", "working", "submitted"):
+            return JSONResponse(
+                {
+                    "error": "state must be 'active', 'modifiable', 'working' or 'submitted'.",
+                    "code": "unsupported_task_state",
+                },
+                status_code=400,
+            )
+        try:
+            rows = await (
+                list_active_tasks(config) if state == "active" else list_modifiable_tasks(config)
+            )
+        except EmsConfigError as exc:
+            return JSONResponse({"error": str(exc), "code": "ems_not_configured"}, status_code=503)
+        except EmsError as exc:
+            return JSONResponse(
+                {"error": f"The EMS task list could not be read: {exc}", "code": "ems_unavailable"},
+                status_code=502,
+            )
+        if state == "working":
+            rows = [row for row in rows if row.get("state") == EMS_WORKING_STATE]
+        elif state == "submitted":
+            rows = [row for row in rows if row.get("state") == EMS_SUBMITTED_STATE]
+        await _annotate_server_tasks(client_store, rows)
+        return JSONResponse(
+            {
+                "enabled": True,
+                "states": sorted(ACTIVE_STATES if state == "active" else MODIFIABLE_STATES),
+                "tasks": rows,
+            }
+        )
+
+    async def cancel_ems_task_route(request: Request) -> Response:
+        """Cancel one EMS Task and stop the local runs that track it.
+
+        The EMS cancel comes first: when the vendor answers the known HTTP 503, the Task keeps
+        running and no local run is stopped (the operator still sees the warning). A successful
+        cancel then stops every in-process run whose remote or target Task is this one.
+        """
+        if config.discovery != DISCOVERY_EMS:
+            return JSONResponse(
+                {
+                    "error": "Cancelling an EMS Task needs the real EMS discovery mode.",
+                    "code": "ems_discovery_required",
+                },
+                status_code=400,
+            )
+        task_id = request.path_params["task_id"]
+        try:
+            cancelled = await cancel_ems_task(config, task_id)
+        except EmsConfigError as exc:
+            return JSONResponse({"error": str(exc), "code": "ems_not_configured"}, status_code=503)
+        except EmsError as exc:
+            if "HTTP 404" in str(exc):
+                return JSONResponse(
+                    {"error": "The Task does not exist on the EMS.", "code": "task_missing"},
+                    status_code=404,
+                )
+            return JSONResponse(
+                {"error": f"The Task could not be cancelled: {exc}", "code": "ems_unavailable"},
+                status_code=502,
+            )
+        if not cancelled:
+            return JSONResponse(
+                {
+                    "taskId": task_id,
+                    "cancelled": False,
+                    "supported": False,
+                    "reason": "ems_cancel_unsupported",
+                    "stoppedRuns": [],
+                }
+            )
+        stopped: list[str] = []
+        for run in manager.active_runs_for_task(task_id):
+            if await manager.cancel(run.run_id, remote=False):
+                stopped.append(run.run_id)
+        return JSONResponse(
+            {
+                "taskId": task_id,
+                "cancelled": True,
+                "supported": True,
+                "stoppedRuns": stopped,
+            }
+        )
+
+    return [
+        Route("/api/ems/tasks", ems_tasks),
+        Route("/api/ems/tasks/{task_id}/cancel", cancel_ems_task_route, methods=["POST"]),
+    ]
 
 
 __all__ = [

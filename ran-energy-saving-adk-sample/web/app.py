@@ -25,8 +25,7 @@ import json
 import logging
 import os
 import re
-import time
-from collections.abc import AsyncGenerator, AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -45,7 +44,6 @@ from ossagent.business.scenario import (
 from ossagent.runtime.client_runtime import MODE_AUTO
 from ossagent.runtime.ems_client import EmsConfigError, EmsError
 from ossagent.runtime.service import (
-    STATUS_RUNNING,
     UI_MODES,
     ClientRuntimeLike,
     RunConflictError,
@@ -73,7 +71,6 @@ from shared.http_security import (
     sqlite_ready,
     validate_bind_security,
 )
-from shared.models import NegotiationDecision
 from shared.run_constants import (
     BRAND_ORANGE,
     DEMO_PROTOCOLS,
@@ -89,7 +86,6 @@ from shared.trace import (
     set_global_sink,
 )
 from shared.trace_propagation import TracePropagationMiddleware
-from sse_starlette.sse import EventSourceResponse
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -100,18 +96,14 @@ from testing.corpus.catalog import CaseCatalog
 from testing.tester import build_tester_routes
 
 from web.ems_tasks import (
-    ACTIVE_STATES,
-    EMS_SUBMITTED_STATE,
-    EMS_WORKING_STATE,
     MODIFIABLE_STATES,
-    cancel_ems_task,
-    list_active_tasks,
-    list_modifiable_tasks,
+    _pure_run_mapping,
+    build_ems_task_routes,
     read_task,
 )
 from web.request_source import request_source
+from web.run_routes import build_run_routes
 from web.status_routes import build_status_routes
-from web.wire_records import read_wire_records
 
 _LOGGER = logging.getLogger("ran_energy_saving.web")
 
@@ -145,109 +137,6 @@ def _resolve_default(
     if value not in allowed:
         raise ValueError(f"Unsupported default {label}: {value}; expected one of {allowed}")
     return value
-
-
-async def _pure_run_mapping(client_store: ClientStore | None) -> dict[str, tuple[str, str]]:
-    """Map each observed vendor Task id to the pure-A2A outer Task that owns it.
-
-    The newest run wins: a Task can be continued by more than one run, and the latest attempt holds
-    the outer Task the page should address.
-    """
-    if client_store is None:
-        return {}
-    try:
-        runs = await client_store.list_runs(limit=500)
-    except Exception:  # noqa: BLE001 - the picker must still show the EMS list
-        _LOGGER.warning("could not read pure runs for the task picker", exc_info=True)
-        return {}
-    mapping: dict[str, tuple[str, str]] = {}
-    for run in runs:
-        # A direct standard-A2A run addresses the vendor Task itself; it has no outer Task to map.
-        if (
-            run.protocol != PROTOCOL_PURE
-            or run.discovery == DISCOVERY_EMS
-            or not run.downstream_task_id
-            or not run.server_task_id
-        ):
-            continue
-        mapping.setdefault(
-            run.downstream_task_id,
-            (run.server_task_id, run.server_context_id or ""),
-        )
-    return mapping
-
-
-async def _annotate_server_tasks(
-    client_store: ClientStore | None,
-    rows: list[dict[str, object]],
-) -> None:
-    """Add the pure-A2A outer Task ids to the picker rows.
-
-    In pure mode a picker row names the OSS Agent's downstream Task. The A2A peer the page may
-    continue is the outer Task, and every pure run that observed the downstream already
-    recorded both identities in the client store. Joining them here keeps the vendor task id (used
-    for the EMS state checks) next to the id the A2A message must carry.
-    """
-    if client_store is None or not rows:
-        return
-    mapping = await _pure_run_mapping(client_store)
-    for row in rows:
-        pair = mapping.get(str(row.get("taskId") or ""))
-        if pair is not None:
-            row["serverTaskId"], row["serverContextId"] = pair
-
-
-async def _stream_run_events(
-    request: Request,
-    *,
-    manager: RunManager,
-    finished_grace_seconds: float,
-) -> Response:
-    """Stream one run's recorded and live events over SSE."""
-    run = manager.get(request.path_params["run_id"])
-    if run is None:
-        return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
-    snapshot, queue = run.subscribe()
-
-    async def stream() -> AsyncIterator[dict[str, str]]:
-        """Replay recorded messages, then forward live ones (including post-``finished`` spans).
-
-        The stream does not return the moment ``finished`` is seen: the server process posts its
-        last trace batch a flush interval later, and those spans belong to this run. A short
-        grace window keeps the subscriber attached so the browser sees the server LLM/tool
-        rows of a fresh run (design §8: reconnect must not lose events).
-        """
-        try:
-            for message in snapshot:
-                yield _sse_data(message)
-            deadline: float | None = None
-            finished_at = run.finished_at
-            if run.finished() and finished_at is not None:
-                deadline = finished_at + finished_grace_seconds
-            while True:
-                # Frames broadcast between ``subscribe`` and the first iteration are already
-                # queued; drain them before the deadline can end the stream.
-                try:
-                    message = queue.get_nowait()
-                except asyncio.QueueEmpty:
-                    if deadline is not None:
-                        remaining = deadline - time.monotonic()
-                        if remaining <= 0:
-                            return
-                        try:
-                            message = await asyncio.wait_for(queue.get(), timeout=remaining)
-                        except TimeoutError:
-                            return
-                    else:
-                        message = await queue.get()
-                yield _sse_data(message)
-                if message.get("type") == "finished":
-                    finished_at = run.finished_at or time.monotonic()
-                    deadline = finished_at + finished_grace_seconds
-        finally:
-            run.unsubscribe(queue)
-
-    return EventSourceResponse(stream(), ping=15)
 
 
 async def _persisted_trace(
@@ -1006,114 +895,6 @@ def create_app(
             }
         )
 
-    async def ems_tasks(request: Request) -> Response:
-        """Return the Tasks the Running-tasks picker may select.
-
-        The list comes from the vendor EMS itself, not the local A2A task store: a Task can be
-        modified while the EMS holds it in ``TASK_STATE_SUBMITTED`` or ``TASK_STATE_WORKING``,
-        and any non-terminal Task, including ``TASK_STATE_INPUT_REQUIRED``, can be cancelled.
-        ``state=active`` returns all three; ``state=working`` is kept for older callers and
-        ``state=submitted`` returns only the newly accepted Tasks.
-        """
-        if config.discovery != DISCOVERY_EMS:
-            return JSONResponse(
-                {
-                    "enabled": False,
-                    "tasks": [],
-                    "reason": "The task picker needs the real EMS discovery mode.",
-                }
-            )
-        state = request.query_params.get("state", "modifiable").strip().lower()
-        if state not in ("", "active", "modifiable", "working", "submitted"):
-            return JSONResponse(
-                {
-                    "error": "state must be 'active', 'modifiable', 'working' or 'submitted'.",
-                    "code": "unsupported_task_state",
-                },
-                status_code=400,
-            )
-        try:
-            rows = await (list_active_tasks(config) if state == "active" else list_modifiable_tasks(config))
-        except EmsConfigError as exc:
-            return JSONResponse({"error": str(exc), "code": "ems_not_configured"}, status_code=503)
-        except EmsError as exc:
-            return JSONResponse(
-                {"error": f"The EMS task list could not be read: {exc}", "code": "ems_unavailable"},
-                status_code=502,
-            )
-        if state == "working":
-            rows = [row for row in rows if row.get("state") == EMS_WORKING_STATE]
-        elif state == "submitted":
-            rows = [row for row in rows if row.get("state") == EMS_SUBMITTED_STATE]
-        await _annotate_server_tasks(client_store, rows)
-        return JSONResponse(
-            {
-                "enabled": True,
-                "states": sorted(ACTIVE_STATES if state == "active" else MODIFIABLE_STATES),
-                "tasks": rows,
-            }
-        )
-
-    async def cancel_ems_task_route(request: Request) -> Response:
-        """Cancel one EMS Task and stop the local runs that track it.
-
-        The EMS cancel comes first: when the vendor answers the known HTTP 503, the Task keeps
-        running and no local run is stopped (the operator still sees the warning). A successful
-        cancel then stops every in-process run whose remote or target Task is this one.
-        """
-        if config.discovery != DISCOVERY_EMS:
-            return JSONResponse(
-                {
-                    "error": "Cancelling an EMS Task needs the real EMS discovery mode.",
-                    "code": "ems_discovery_required",
-                },
-                status_code=400,
-            )
-        task_id = request.path_params["task_id"]
-        try:
-            cancelled = await cancel_ems_task(config, task_id)
-        except EmsConfigError as exc:
-            return JSONResponse({"error": str(exc), "code": "ems_not_configured"}, status_code=503)
-        except EmsError as exc:
-            if "HTTP 404" in str(exc):
-                return JSONResponse(
-                    {"error": "The Task does not exist on the EMS.", "code": "task_missing"},
-                    status_code=404,
-                )
-            return JSONResponse(
-                {"error": f"The Task could not be cancelled: {exc}", "code": "ems_unavailable"},
-                status_code=502,
-            )
-        if not cancelled:
-            return JSONResponse(
-                {
-                    "taskId": task_id,
-                    "cancelled": False,
-                    "supported": False,
-                    "reason": "ems_cancel_unsupported",
-                    "stoppedRuns": [],
-                }
-            )
-        stopped: list[str] = []
-        for run in manager.active_runs_for_task(task_id):
-            if await manager.cancel(run.run_id, remote=False):
-                stopped.append(run.run_id)
-        return JSONResponse(
-            {
-                "taskId": task_id,
-                "cancelled": True,
-                "supported": True,
-                "stoppedRuns": stopped,
-            }
-        )
-
-    async def run_wire(request: Request) -> Response:
-        """Return the redacted EMS exchanges of one run, as the wire inspector shows them."""
-        run_id = request.path_params["run_id"]
-        root = runs_dir or Path(config.runs_dir)
-        records = await asyncio.to_thread(read_wire_records, root, run_id)
-        return JSONResponse({"runId": run_id, "records": records, "enabled": bool(records)})
-
     async def start_run(request: Request) -> Response:
         try:
             body = await request.json()
@@ -1167,97 +948,6 @@ def create_app(
             status_code=200 if reused else 202,
         )
 
-    async def run_status(request: Request) -> Response:
-        run = manager.get(request.path_params["run_id"])
-        if run is None:
-            return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
-        return JSONResponse(run.snapshot())
-
-    async def cancel_run(request: Request) -> Response:
-        """Stop one running task (presentation UI cancel button).
-
-        The manager asks the remote transport to cancel its Task first (best effort; the vendor
-        EMS is known to answer HTTP 503), then stops the local run. The run task still publishes
-        its terminal ``finished`` frame, so every subscriber sees the cancellation.
-        """
-        run = manager.get(request.path_params["run_id"])
-        if run is None:
-            return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
-        if not await manager.cancel(run.run_id):
-            return JSONResponse(
-                {"error": "The run is already finished.", "code": "run_not_active"},
-                status_code=409,
-            )
-        return JSONResponse({"runId": run.run_id, "status": "cancelled"}, status_code=202)
-
-    async def run_events(request: Request) -> Response:
-        return await _stream_run_events(
-            request, manager=manager, finished_grace_seconds=finished_grace_seconds
-        )
-
-    async def submit_decision(request: Request) -> Response:
-        run = manager.get(request.path_params["run_id"])
-        if run is None:
-            return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
-        try:
-            body = await request.json()
-            # ``answerSource``/``answerText`` are page provenance, not protocol fields: read them
-            # before validation because the decision model ignores unknown keys. The text is the
-            # operator's own wording; a pure A2A answer is sent verbatim downstream.
-            source = body.get("answerSource") if isinstance(body, dict) else None
-            answer_text = body.get("answerText") if isinstance(body, dict) else None
-            decision = NegotiationDecision.model_validate(body)
-        except (ValueError, TypeError):
-            return JSONResponse(
-                {
-                    "error": "The body must be a NegotiationDecision JSON object.",
-                    "code": "decision_body_invalid",
-                },
-                status_code=400,
-            )
-        provider = run.manual_provider
-        if run.status != STATUS_RUNNING or not run.pending_decision or provider is None:
-            return JSONResponse(
-                {"error": "No manual decision is pending for this run."},
-                status_code=409,
-            )
-        run.pending_decision = False
-        run.pending_answer_source = source.strip() if isinstance(source, str) and source.strip() else None
-        # Acceptance-report `AQ`: the answer moment is here, not when the grounded decision is recorded later.
-        run.mark_decision_answered()
-        set_answer_text = getattr(provider, "set_answer_text", None)
-        if callable(set_answer_text):
-            set_answer_text(answer_text if isinstance(answer_text, str) else None)
-        provider.submit(decision)
-        return JSONResponse({"accepted": True, "runId": run.run_id})
-
-    async def submit_intent(request: Request) -> Response:
-        """Resolve approval 1: the engineer confirms or rejects the structured intent."""
-        run = manager.get(request.path_params["run_id"])
-        if run is None:
-            return JSONResponse({"error": "Unknown run.", "code": "unknown_run"}, status_code=404)
-        try:
-            body = await request.json()
-        except ValueError:
-            return JSONResponse(
-                {"error": "The body must be a JSON object.", "code": "body_not_object"},
-                status_code=400,
-            )
-        if not isinstance(body, dict) or not isinstance(body.get("approved"), bool):
-            return JSONResponse(
-                {
-                    "error": "The approved field must be a boolean.",
-                    "code": "approved_invalid",
-                },
-                status_code=400,
-            )
-        if run.status != STATUS_RUNNING or not run.resolve_intent(body["approved"]):
-            return JSONResponse(
-                {"error": "No intent review is pending for this run."},
-                status_code=409,
-            )
-        return JSONResponse({"accepted": True, "runId": run.run_id})
-
     async def run_trace_json(request: Request) -> Response:
         return await _run_trace_json(
             request, manager=manager, client_db_path=config.client_db_path
@@ -1266,19 +956,21 @@ def create_app(
     async def ingest_trace(request: Request) -> Response:
         return await _ingest_run_trace(request, manager=manager)
 
+    ems_task_routes = build_ems_task_routes(
+        config=config, manager=manager, client_store=client_store
+    )
+    run_routes = build_run_routes(
+        manager=manager,
+        runs_dir=resolved_runs_dir,
+        finished_grace_seconds=finished_grace_seconds,
+    )
     app = Starlette(
         routes=[
             Route("/", index),
             Route("/api/meta", meta),
-            Route("/api/ems/tasks", ems_tasks),
-            Route("/api/ems/tasks/{task_id}/cancel", cancel_ems_task_route, methods=["POST"]),
-            Route("/api/runs/{run_id}/wire", run_wire),
+            *ems_task_routes,
             Route("/api/runs", start_run, methods=["POST"]),
-            Route("/api/runs/{run_id}", run_status),
-            Route("/api/runs/{run_id}/cancel", cancel_run, methods=["POST"]),
-            Route("/api/runs/{run_id}/events", run_events),
-            Route("/api/runs/{run_id}/decisions", submit_decision, methods=["POST"]),
-            Route("/api/runs/{run_id}/intent", submit_intent, methods=["POST"]),
+            *run_routes,
             Route("/api/runs/{run_id}/trace", ingest_trace, methods=["POST"]),
             Route("/api/runs/{run_id}/trace.json", run_trace_json),
             *tester_routes,
@@ -1350,11 +1042,6 @@ def _scenario_request(catalog: RunCatalog, name: str, language: str) -> str:
         return catalog.spec(name, language=language).user_request
     except KeyError:
         return resolve_example_request(name, language)
-
-
-def _sse_data(message: dict[str, object]) -> dict[str, str]:
-    """Render one SSE message payload."""
-    return {"data": json.dumps(message, ensure_ascii=False)}
 
 
 def _span_seq(span: Mapping[str, object]) -> int:

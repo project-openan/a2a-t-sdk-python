@@ -479,7 +479,7 @@ async def test_ems_task_list_returns_modifiable_tasks(
     async def fake_list(_config: SampleConfig) -> list[dict[str, object]]:
         return [_working_task_row()]
 
-    monkeypatch.setattr("web.app.list_modifiable_tasks", fake_list)
+    monkeypatch.setattr("web.ems_tasks.list_modifiable_tasks", fake_list)
     app = create_app(_ems_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
@@ -503,7 +503,7 @@ async def test_ems_task_list_keeps_the_working_filter_for_older_callers(
             {**_working_task_row(task_id="task-8", context_id="ctx-8"), "state": "TASK_STATE_SUBMITTED"},
         ]
 
-    monkeypatch.setattr("web.app.list_modifiable_tasks", fake_list)
+    monkeypatch.setattr("web.ems_tasks.list_modifiable_tasks", fake_list)
     app = create_app(_ems_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
@@ -523,7 +523,7 @@ async def test_ems_task_list_reports_an_ems_failure(
     async def failing_list(_config: SampleConfig) -> list[dict[str, object]]:
         raise EmsProtocolError("EMS task list returned HTTP 500")
 
-    monkeypatch.setattr("web.app.list_modifiable_tasks", failing_list)
+    monkeypatch.setattr("web.ems_tasks.list_modifiable_tasks", failing_list)
     app = create_app(_ems_config(offline_config), runs_dir=tmp_path, finished_grace_seconds=0.0)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
@@ -912,7 +912,7 @@ async def test_the_task_picker_reports_the_pure_outer_task_ids(
         return [_working_task_row()]
 
     monkeypatch.setattr("web.app.read_task", working_task)
-    monkeypatch.setattr("web.app.list_active_tasks", active_tasks)
+    monkeypatch.setattr("web.ems_tasks.list_active_tasks", active_tasks)
     store = SqliteClientStore(tmp_path / "client.sqlite3")
     await store.ensure_conversation(conversation_id="conv-run-pure", user_id="user-1")
     await store.create_run(_pure_run_record())
