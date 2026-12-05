@@ -1417,6 +1417,20 @@ class _LongRunningRuntime(FakeRuntime):
         )
 
 
+class _StalledLongRunningRuntime(_LongRunningRuntime):
+    """Flow stopped early with a reason; the remote Task keeps running and later completes."""
+
+    async def run(self, **kwargs: object) -> ClientFlowResult:
+        del kwargs
+        self.entered.set()
+        return ClientFlowResult(
+            final_state=FINAL_STATE_INCOMPLETE,
+            task_id="task-1",
+            context_id="ctx-1",
+            error="The client exhausted its round budget.",
+        )
+
+
 class _SwitchableA2AClient:
     """A remote Task that stays WORKING until the test switches it to COMPLETED."""
 
@@ -1870,6 +1884,40 @@ async def test_a_long_running_run_stays_active_until_the_remote_task_finishes(
     assert stored.status == "finished"
     assert stored.final_state == FINAL_STATE_TASK_COMPLETED
     assert stored.server_task_id == "task-1"
+
+
+async def test_a_completed_long_task_clears_the_early_stop_reason(
+    tmp_path: Path,
+    offline_config: SampleConfig,
+) -> None:
+    """The flow's early stop reason is history once the watched Task reaches COMPLETED."""
+    store = SqliteClientStore(tmp_path / "client.sqlite3")
+
+    async def factory(*args: object, **kwargs: object) -> _StalledLongRunningRuntime:
+        del args, kwargs
+        return _StalledLongRunningRuntime()
+
+    manager = RunManager(
+        config=replace(
+            offline_config,
+            long_task_tracking=True,
+            task_poll_interval_seconds=0.01,
+        ),
+        runtime_factory=factory,
+        catalog=DemoRunCatalog(),
+        runs_dir=tmp_path / "runs",
+        store=store,
+    )
+    run = await manager.start("information", "auto", "sse", protocol=PROTOCOL_PURE)
+    await _finish(manager, run.run_id)
+
+    assert run.result is not None
+    assert run.result.final_state == FINAL_STATE_TASK_COMPLETED
+    assert run.error is None
+    stored = await store.get_run(run.run_id)
+    assert stored is not None
+    assert stored.final_state == FINAL_STATE_TASK_COMPLETED
+    assert stored.error is None
 
 
 async def test_cancel_without_remote_skips_the_transport(
