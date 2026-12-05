@@ -37,7 +37,7 @@ Not supported:
 flowchart LR
     engineer(["Engineer"])
 
-    subgraph ui["Web UI — web.serve :8080"]
+    subgraph ui["OSS Agent"]
         presentation["Presentation"]
         tester["/tester"]
         status["/status (read-only)"]
@@ -49,8 +49,8 @@ flowchart LR
         runtime --> store
     end
 
-    ems["Vendor EMS<br/>A2A-T / standard A2A"]
-    ref["Reference RAN server<br/>:8000 (optional)"]
+    ems["RAN Agent<br/>A2A-T / standard A2A"]
+    ref["Mock RAN Agent<br/>:8000 (optional)"]
 
     engineer --> presentation
     runtime -->|"Task-T + Negotiation-T<br/>or message + INPUT_REQUIRED"| ems

@@ -28,15 +28,14 @@ Four constraints shape the design:
 
 | Process | Module | Port | Role |
 |---|---|---:|---|
-| Web UI / OSS Agent | `web.serve` | 8080 | presentation, run APIs, `/tester`, `/status`, webhook receiver |
-| Reference RAN server | `testing.mock_ran_agent.server_app` | 8000 | A2A-T + standard A2A server for pre-lab runs |
-| Webhook receiver | inside the Web UI | 9000 | inbound EMS push, attributed by task/context id |
+| OSS Agent | `web.serve` | 8080 | presentation, run APIs, `/tester`, `/status`, webhook receiver |
+| Mock RAN Agent | `testing.mock_ran_agent.server_app` | 8000 | A2A-T + standard A2A server for pre-lab runs |
 
 ```mermaid
 flowchart LR
     operator(["Engineer"])
 
-    subgraph ui["Web UI — web.serve :8080"]
+    subgraph ui["OSS Agent"]
         presentation["Presentation"]
         tester["/tester"]
         status["/status"]
@@ -46,12 +45,12 @@ flowchart LR
         status -.->|read-only| runtime
     end
 
-    subgraph ems["Vendor EMS"]
+    subgraph ems["RAN Agent"]
         a2a["A2A endpoint"]
         token["Token endpoint"]
     end
 
-    ref["Reference RAN server :8000<br/>(optional)"]
+    ref["Mock RAN Agent :8000<br/>(optional)"]
     langfuse["Langfuse (optional)"]
 
     operator --> presentation

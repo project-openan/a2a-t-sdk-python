@@ -35,7 +35,7 @@
 flowchart LR
     engineer(["工程师"])
 
-    subgraph ui["Web UI — web.serve :8080"]
+    subgraph ui["OSS Agent"]
         presentation["Presentation"]
         tester["/tester"]
         status["/status（只读）"]
@@ -47,8 +47,8 @@ flowchart LR
         runtime --> store
     end
 
-    ems["厂商网管<br/>A2A-T / 标准 A2A"]
-    ref["参考 RAN 服务端<br/>:8000（可选）"]
+    ems["RAN Agent<br/>A2A-T / 标准 A2A"]
+    ref["Mock RAN Agent<br/>:8000（可选）"]
 
     engineer --> presentation
     runtime -->|"Task-T + Negotiation-T<br/>或消息 + INPUT_REQUIRED"| ems
