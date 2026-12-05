@@ -1,10 +1,10 @@
 # Project glossary / 项目词汇表
 
-Canonical vocabulary of `a2a-t-sample/ran-energy-saving`. README, `docs/`, architecture diagrams,
+Canonical vocabulary of `ran-energy-saving-adk-sample`. README, `docs/`, architecture diagrams,
 role tables, reports and test names follow it. If a term is missing, add it here first; do not
 invent a synonym.
 
-`a2a-t-sample/ran-energy-saving` 的规范用词。README、`docs/`、架构图、角色表、报告和测试命名以
+`ran-energy-saving-adk-sample` 的规范用词。README、`docs/`、架构图、角色表、报告和测试命名以
 本表为准；表中没有的词，先在这里补一条，不要另造同义词。
 
 ## Rules / 使用规则

@@ -1,7 +1,7 @@
 # ADK usage assessment: capabilities, scenario and choices
 
 - Date: 2026-12-03 (updated after the P1 runtime hardening)
-- Subject: `a2a-t-sample/ran-energy-saving`
+- Subject: `ran-energy-saving-adk-sample`
 - ADK version: `google-adk 2.12.0`
 - Audience: engineering and project colleagues; no prior ADK knowledge assumed
 - Scope: architectural choice only. Code-level findings are handled by a separate audit.
@@ -158,7 +158,7 @@ does not remove any known field problem.
 
 | Conclusion | Evidence |
 |---|---|
-| A2A-T adds Task-T and Negotiation-T to standard A2A | `protocol/messages.py`, `protocol/negotiation_kind.py`, `../../src/a2a_t/core/metadata.py` |
+| A2A-T adds Task-T and Negotiation-T to standard A2A | `protocol/messages.py`, `protocol/negotiation_kind.py`, `a2a_t/core/metadata.py` (SDK) |
 | Per-run App/Runner and process-wide SessionService | `ossagent/decision/provider/adk.py`, `ossagent/decision/provider/types.py`, `ossagent/composition.py` |
 | Decision correction and fallbacks outside the agent | `ossagent/decision/provider/adk.py`, `ossagent/understanding/processor.py`, `shared/model_factory.py` |
 | Session tables separate from business tables; recovery reads the client store | `ossagent/runtime/store/sqlite.py`, `ossagent/runtime/service/run_manager.py` |

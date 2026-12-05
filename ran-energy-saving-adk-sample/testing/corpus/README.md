@@ -14,7 +14,7 @@
    用 `/tester` 批次，本地约定 4 并发、`stopAfter: accepted`。
 5. **看证据**：批次历史在 `runs/tester/<batchId>.json`，原始报文在 `runs/<runId>/wire.jsonl`。
 
-以下命令在样例根目录 `a2a-t-sample/ran-energy-saving` 下执行；首次先 `uv sync`。pip 用户先激活
+以下命令在样例根目录 `ran-energy-saving-adk-sample` 下执行；首次先 `uv sync`。pip 用户先激活
 `.venv`，把 `uv run pytest` 换成 `python -m pytest`。
 
 ```bash

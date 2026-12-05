@@ -59,5 +59,5 @@ The deployment is Langfuse 5.x, i.e. the observations-first public API, so only
   else.
 - Run `pytest tests/langfuse_export tests/test_tester_langfuse_columns.py` after any change to
   `metrics.py`, `normalize.py` or `export.py`.
-- The package is excluded from `ruff` in `a2a-t-sample/ruff.toml`; minimal, targeted edits are
+- The package is excluded from `ruff` in `pyproject.toml`; minimal, targeted edits are
   preferred over reformatting it.

@@ -53,7 +53,7 @@ STAGE_ERROR: Final[str] = "error"
 #: The case directory shipped next to this module.
 DEFAULT_CASES_DIR: Final[Path] = Path(__file__).resolve().parent / "cases"
 
-#: The sample root (``a2a-t-sample/ran-energy-saving``).
+#: The sample root (``ran-energy-saving-adk-sample``).
 SAMPLE_ROOT: Final[Path] = Path(__file__).resolve().parents[2]
 
 

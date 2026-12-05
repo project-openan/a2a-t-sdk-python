@@ -129,7 +129,7 @@ python run_demo.py --ems --ui --protocol both      # same arguments as the uv co
 
 The SDK dependency is `a2a-t-sdk` from the upstream `dev` branch. To develop against this working
 tree instead, uncomment the `[tool.uv.sources]` block in `pyproject.toml` for uv, or run
-`pip install -e ../..` before `pip install -e ".[dev]"` for pip.
+`pip install -e /path/to/a2a-t-sdk-python` before `pip install -e ".[dev]"` for pip.
 
 Open `http://127.0.0.1:8080/`, choose the protocol, enter the request, and inspect
 `runs/<runId>/wire.jsonl` or the UI timeline. `--ems` forces the webhook transport. The delivered

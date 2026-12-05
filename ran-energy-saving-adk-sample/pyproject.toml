@@ -3,15 +3,16 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "a2a-t-sample-ran-energy-saving"
+name = "ran-energy-saving-adk-sample"
 version = "0.1.0"
 description = "RAN energy-saving A2A-T client sample with a Web UI and a catalog-driven tester"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 dependencies = [
-    # The SDK is consumed from the upstream dev branch. uv.lock pins the resolved commit;
-    # a local working-tree override is documented in README.md.
+    # The SDK is consumed from the upstream dev branch. This project does not commit uv.lock;
+    # pin the SDK to a commit or tag for reproducible builds. A local working-tree override is
+    # documented in README.md.
     "a2a-t-sdk @ git+https://github.com/project-openan/a2a-t-sdk-python@dev",
     "a2a-sdk>=1.1.0,<2",
     "google-adk[a2a]>=2.12,<3",
@@ -94,4 +95,4 @@ ignore = ["I001"]
 
 # Local SDK development: uncomment to use this working tree instead of the dev branch.
 # [tool.uv.sources]
-# a2a-t-sdk = { path = "../..", editable = true }
+# a2a-t-sdk = { path = "/path/to/a2a-t-sdk-python", editable = true }

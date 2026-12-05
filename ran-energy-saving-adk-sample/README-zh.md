@@ -122,7 +122,7 @@ python run_demo.py --ems --ui --protocol both      # 参数与上面的 uv 命�
 ```
 
 SDK 依赖是上游 `dev` 分支的 `a2a-t-sdk`。如果要用当前工作树的 SDK 联调，uv 用户取消
-`pyproject.toml` 中 `[tool.uv.sources]` 的注释；pip 用户先执行 `pip install -e ../..`，再执行
+`pyproject.toml` 中 `[tool.uv.sources]` 的注释；pip 用户先执行 `pip install -e /path/to/a2a-t-sdk-python`，再执行
 `pip install -e ".[dev]"`。
 
 打开 `http://127.0.0.1:8080/`，选择协议、输入请求，在 `runs/<runId>/wire.jsonl` 或 UI 时间线

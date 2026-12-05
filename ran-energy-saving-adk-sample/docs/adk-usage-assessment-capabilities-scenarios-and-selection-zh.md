@@ -1,7 +1,7 @@
 # ADK 使用评估：能力、场景与选择
 
 - 日期：2026-12-03（P1 运行时加固之后更新）
-- 对象：`a2a-t-sample/ran-energy-saving`
+- 对象：`ran-energy-saving-adk-sample`
 - ADK 版本：`google-adk 2.12.0`
 - 读者：研发与项目同事；不需要预先了解 ADK
 - 范围：只谈架构选择。代码级问题由单独的审计处理。
@@ -143,7 +143,7 @@ Graph 提供单 invocation 内声明式的节点与边，适合步骤固定、�
 
 | 结论 | 依据 |
 |---|---|
-| A2A-T 在标准 A2A 上增加 Task-T 与 Negotiation-T | `protocol/messages.py`、`protocol/negotiation_kind.py`、`../../src/a2a_t/core/metadata.py` |
+| A2A-T 在标准 A2A 上增加 Task-T 与 Negotiation-T | `protocol/messages.py`、`protocol/negotiation_kind.py`、`a2a_t/core/metadata.py`（SDK） |
 | 每 run 一个 App/Runner，进程级共享 SessionService | `ossagent/decision/provider/adk.py`、`ossagent/decision/provider/types.py`、`ossagent/composition.py` |
 | 决策纠正与兜底在 agent 之外 | `ossagent/decision/provider/adk.py`、`ossagent/understanding/processor.py`、`shared/model_factory.py` |
 | session 表与业务表分离；恢复只读 client store | `ossagent/runtime/store/sqlite.py`、`ossagent/runtime/service/run_manager.py` |
