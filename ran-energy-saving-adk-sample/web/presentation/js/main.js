@@ -104,6 +104,7 @@ const els = {
   runPill: byId("run-pill"),
   scenariosLabel: byId("scenarios-label"),
   protocolLabel: byId("protocol-label"),
+  navTester: byId("nav-tester"),
   themeToggle: byId("theme-toggle"),
   protocolRow: byId("protocol-row"),
   protocolSwitch: byId("protocol-switch"),
@@ -777,6 +778,7 @@ function applyStaticCopy() {
   document.title = copy.title;
   renderThemeToggle();
   els.brandKicker.textContent = copy.kicker;
+  if (els.navTester) els.navTester.textContent = copy.navTester;
   els.title.textContent = copy.title;
   els.badge.textContent = copy.badge;
   els.protocolLabel.textContent = copy.protocol.label;

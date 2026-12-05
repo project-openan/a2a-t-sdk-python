@@ -167,6 +167,14 @@ button { cursor: pointer; }
 }
 .brand-text h1 { font-size: 19px; line-height: 1.2; }
 .top-meta { display: flex; align-items: center; gap: 8px; flex: none; }
+.nav-link {
+  border: 1px solid var(--g700);
+  color: inherit;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
 .theme-toggle {
   border: 1px solid var(--g700);
   background: transparent;

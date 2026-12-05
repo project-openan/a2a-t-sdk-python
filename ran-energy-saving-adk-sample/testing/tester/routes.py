@@ -12,11 +12,13 @@ import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
+from html import escape
 from pathlib import Path
 from typing import Any, Final
 
 from langfuse_export.config import Config as LangfuseConfig
 from ossagent.runtime.service import RunManager
+from ossagent.runtime.store import read_client_run_detail
 from shared.run_constants import LANGUAGE_ZH
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
@@ -27,17 +29,16 @@ from testing.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog, Ca
 from testing.tester.langfuse_columns import TRACE_COLUMN_HEADERS, build_trace_columns
 from testing.tester.messages import TesterMessages
 from testing.tester.report import write_report
-from testing.tester.service import (
+from testing.tester.constants import (
     ALL_STAGES,
     DEFAULT_CONCURRENCY,
     DEFAULT_ROUNDS,
     DEFAULT_WORKING_TIMEOUT_SECONDS,
     MAX_CONCURRENCY,
     MAX_ROUNDS,
-    EvalBatchManager,
-    validate_concurrency,
-    validate_rounds,
 )
+from testing.tester.coercion import validate_concurrency, validate_rounds
+from testing.tester.service import EvalBatchManager
 
 #: Directory of the tester page assets.
 TESTER_DIR: Final[Path] = Path(__file__).resolve().parent
@@ -68,6 +69,7 @@ def build_tester_routes(
     server_url: str | None,
     server_auth_token: str | None,
     runs_dir: Path | None = None,
+    client_db_path: str | None = None,
     ems_enabled: bool = False,
     language: str = "",
     model_mode: str = "",
@@ -119,6 +121,34 @@ def build_tester_routes(
                 samesite="lax",
             )
         return response
+
+    async def detail_page(request: Request) -> Response:
+        """Serve the standalone run-detail page of one run id.
+
+        The URL is the share link: anyone holding the run id can open it. The page reuses the
+        tester shell in detail mode and reads the run through the owner-agnostic detail API.
+        """
+        run_id = request.path_params["run_id"]
+        meta = f'<meta name="a2at-detail-run" content="{escape(run_id)}">'
+        return HTMLResponse(page_html.replace("</head>", f"  {meta}\n</head>", 1))
+
+    async def run_detail(request: Request) -> Response:
+        """Return the owner-agnostic detail of one run for the shared page."""
+        run_id = request.path_params["run_id"]
+        location = batches.locate_run(run_id)
+        if location is None:
+            location = await _run_only_detail(
+                run_id, runs=runs, runs_dir=runs_dir, client_db_path=client_db_path
+            )
+        if location is None:
+            return JSONResponse(
+                {
+                    "error": "Run not found; it may have been cleaned up or never existed.",
+                    "code": "run_not_found",
+                },
+                status_code=404,
+            )
+        return JSONResponse(location)
 
     async def stylesheet(request: Request) -> Response:
         """Serve the tester stylesheet."""
@@ -402,6 +432,9 @@ def build_tester_routes(
 
     routes = [
         Route("/tester", page),
+        # A run id is its own share link; the page and API are deliberately read-only.
+        Route("/runs/{run_id}", detail_page),
+        Route("/api/runs/{run_id}/detail", run_detail),
         Route("/tester/app.css", stylesheet),
         Route("/tester/main.js", script),
         Route("/tester/copy.js", copy_module),
@@ -433,6 +466,58 @@ def build_tester_routes(
         Route("/api/tester/batches/{batch_id}/export.xlsx", export_xlsx),
     ]
     return routes, batches
+
+
+async def _run_only_detail(
+    run_id: str,
+    *,
+    runs: RunManager,
+    runs_dir: Path | None,
+    client_db_path: str | None,
+) -> dict[str, object] | None:
+    """Return the degraded, run-level detail of a run that no tester batch owns.
+
+    A presentation run has no tester item; its evidence is the live run, the persisted client
+    record and the wire log on disk. ``None`` (never another run) is the only fallback.
+    """
+    if not run_id:
+        return None
+    live = runs.get(run_id)
+    persisted_detail: Mapping[str, object] | None = None
+    if client_db_path:
+        persisted_detail = await asyncio.to_thread(
+            read_client_run_detail, client_db_path, run_id
+        )
+    has_wire = False
+    if runs_dir is not None:
+        run_dir = Path(runs_dir) / run_id
+        has_wire = run_dir.is_dir() and any(run_dir.glob("wire*.jsonl"))
+    if live is None and persisted_detail is None and not has_wire:
+        return None
+    persisted = persisted_detail or {}
+    return {
+        "runId": run_id,
+        "found": True,
+        "persisted": live is None,
+        "role": "run",
+        "batch": None,
+        "index": None,
+        "caseId": None,
+        "caseName": "",
+        "item": None,
+        "wire": has_wire,
+        "run": {
+            "live": live is not None,
+            "runId": run_id,
+            "status": live.status if live is not None else str(persisted.get("status") or ""),
+            "protocol": live.protocol if live is not None else str(persisted.get("protocol") or ""),
+            "detached": live.detached if live is not None else False,
+            "remoteTaskId": (live.remote_task_id or "") if live is not None else "",
+            "latestTaskState": (live.latest_task_state or "") if live is not None else "",
+            "scenario": str(persisted.get("scenario") or ""),
+            "userRequest": str(persisted.get("userRequest") or ""),
+        },
+    }
 
 
 def _client_id(request: Request) -> str:

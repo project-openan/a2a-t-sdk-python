@@ -22,7 +22,8 @@ Supported:
   `TASK_STATE_INPUT_REQUIRED` continuation) against the same UI;
 - `auto`, `confirm` and `manual` decision modes;
 - webhook or SSE transport, with long-task tracking after the synchronous observation window;
-- catalog-driven acceptance batches in `/tester`, and a read-only `/status` page;
+- catalog-driven acceptance batches in `/tester`, a read-only `/status` page and a shared
+  run-detail page at `/runs/{runId}` (open in a new tab from the tester drawer);
 - a local reference RAN server for pre-lab rehearsal.
 
 Not supported:

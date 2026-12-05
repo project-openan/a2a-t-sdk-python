@@ -20,7 +20,8 @@
   `TASK_STATE_INPUT_REQUIRED` 续答）；
 - `auto`、`confirm`、`manual` 三种决策模式；
 - webhook 或 SSE 传输，同步观察窗口结束后继续跟踪长任务；
-- `/tester` 的目录驱动验收批次，以及只读的 `/status` 页面；
+- `/tester` 的目录驱动验收批次、只读的 `/status` 页面，以及可在抽屉里新标签打开、
+  也可按 run ID 直接拼 URL 的 `/runs/{runId}` 详情页；
 - 用于进场前演练的本地参考 RAN 服务端。
 
 不支持：
