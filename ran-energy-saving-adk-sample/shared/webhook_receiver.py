@@ -62,6 +62,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from shared.config import DEFAULT_HOST, DEFAULT_WEBHOOK_PORT
+
 _LOGGER = logging.getLogger("ran_energy_saving.webhook_receiver")
 
 
@@ -123,10 +125,9 @@ async def start_receiver_with_fallback(
     return fallback
 
 
-#: Default bind address and port of the embedded receiver (mirrors the ``A2AT_SAMPLE_WEBHOOK_PORT``
-#: resolver default in ``client.scenario_data``).
-DEFAULT_WEBHOOK_HOST = "127.0.0.1"
-DEFAULT_WEBHOOK_PORT = 9000
+#: Default bind address and port of the embedded receiver. Both are re-exported from the sample
+#: configuration so the receiver, the launcher and ``shared.config`` cannot drift apart.
+DEFAULT_WEBHOOK_HOST = DEFAULT_HOST
 
 #: Path of the single webhook route (the path part of the registered push-config URL).
 _WEBHOOK_PATH = "/webhook"
