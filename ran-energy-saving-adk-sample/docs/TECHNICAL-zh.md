@@ -58,7 +58,8 @@ flowchart LR
 
 边界：
 
-- `ossagent/` 是产品层；`web/` 与 `testing/` 是集成测试外围。
+- `ossagent/` 是产品层；`web/` 与 `testing/` 是集成测试外围（`testing/` 随演示运行；pytest
+  测试在 `tests/`）。
 - `protocol/` 只放共享词汇（消息、协商类型、目标语法），不依赖运行时。
 - `ossagent/composition.py` 是唯一把业务目录与决策子系统绑定到运行时的模块；运行时不在模块
   导入时加载业务资产。

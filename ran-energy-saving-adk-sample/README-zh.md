@@ -79,7 +79,7 @@ flowchart LR
 | `ossagent/composition.py` | 组合根；把业务目录与决策子系统绑定到运行时 |
 | `ossagent/understanding/` | ADK 请求读取；仅展示与 approval 1 |
 | `ossagent/decision/` | 决策模型、`principles.yaml`、客户端策略与 grounding 守卫、pure A2A 策略 |
-| `ossagent/runtime/` | 确定性运行时：client flow、EMS client 与 transport、`RunManager`、SQLite store、指标 |
+| `ossagent/runtime/` | 确定性运行时：client flow、EMS client 与 transport、`RunManager`、SQLite store、指标；`assembly/` 是其 SDK/配置装配辅助 |
 | `ossagent/business/` | 演示场景、区域目录、服务区域、`RunSpec` |
 | `web/` | Web 呈现、run API、wire/trace API、`/status` |
 | `testing/tester/` | `/tester` 控制台：批次、阶段判定、xlsx 报告 |
@@ -87,10 +87,15 @@ flowchart LR
 | `testing/mock_ran_agent/` | 本地参考 RAN 服务端：A2A-T + 标准 A2A，确定性协商 |
 | `protocol/` | 仅共享 A2A/A2A-T 词汇：消息、协商类型、目标语法 |
 | `shared/` | 配置、trace、webhook 接收端、模型工厂、Prometheus 指标 |
+| `langfuse_export/` | 仅供 tester 报告使用的 Langfuse 指标客户端 |
 | `run_demo.py` | Web UI 与参考服务端的启动器 |
 
 `protocol/` 不依赖运行时；运行时不在模块导入时加载业务资产；
 `ossagent/composition.py` 是唯一的装配点。
+
+`testing/` 是随产品运行的演示代码，不是 pytest 测试：`testing/tester` 提供 `/tester`，
+`testing/corpus` 保存验收用例，`testing/mock_ran_agent` 是本地参考服务端。pytest 测试与
+test-only double 位于 `tests/` 和 `tests/support/`。
 
 ## 4. 快速开始
 

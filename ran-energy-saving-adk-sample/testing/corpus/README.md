@@ -355,7 +355,7 @@ curl -o runs/tester/<batchId>.xlsx \
 
 ### 9. 记录并提交
 
-- 批次跑完后记录 batch id 和失败项对应的 run id；现场问题按 `docs-local/*.md` 的格式回报。
+- 批次跑完后记录 batch id 和失败项对应的 run id；现场问题按团队约定的格式回报。
 - 提交只加自己的文件，提交信息用 `type(scope): subject`，必须带 `-s`（DCO）。
 - 提交说明里写清：新增/修改了哪条用例、契约测试是否同步、离线结果、live 批次 id。
 

@@ -84,7 +84,7 @@ One run executes this chain:
 | `ossagent/composition.py` | composition root; binds business catalog and decision subsystem to the runtime |
 | `ossagent/understanding/` | ADK request reading; display and approval 1 only |
 | `ossagent/decision/` | decision model, `principles.yaml`, client policy and grounding guards, pure-A2A strategy |
-| `ossagent/runtime/` | deterministic runtime: client flows, EMS client and transports, `RunManager`, SQLite store, metrics |
+| `ossagent/runtime/` | deterministic runtime: client flows, EMS client and transports, `RunManager`, SQLite store, metrics; `assembly/` holds its SDK/config wiring helpers |
 | `ossagent/business/` | demo scenarios, region catalog, served areas, `RunSpec` |
 | `web/` | Web presentation, run APIs, wire/trace APIs, `/status` |
 | `testing/tester/` | `/tester` console: batches, staged verdicts, xlsx report |
@@ -92,10 +92,15 @@ One run executes this chain:
 | `testing/mock_ran_agent/` | local reference RAN server: A2A-T + standard A2A, deterministic negotiation |
 | `protocol/` | shared A2A/A2A-T vocabulary only: messages, negotiation kinds, target grammar |
 | `shared/` | config, tracing, webhook receiver, model factory, Prometheus metrics |
+| `langfuse_export/` | metrics-only Langfuse client used by the tester report |
 | `run_demo.py` | launcher for the Web UI and the reference server |
 
 `protocol/` does not depend on the runtime, and the runtime does not import business assets at
 module import time; `ossagent/composition.py` is the only place that wires them.
+
+`testing/` is runtime demo code, not the pytest suite: `testing/tester` serves `/tester`,
+`testing/corpus` holds acceptance cases, and `testing/mock_ran_agent` is the local reference
+server. The pytest suite and its test-only doubles live in `tests/` and `tests/support/`.
 
 ## 4. Quick start
 

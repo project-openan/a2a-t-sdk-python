@@ -30,7 +30,7 @@ invent a synonym.
 | **Mock RAN Agent** | Mock RAN Agent | Local reference implementation of the RAN Agent for pre-lab rehearsal (`testing/mock_ran_agent` :8000, A2A-T + standard A2A). | RAN Agent 的本地参考实现，用于进场前演练（`testing/mock_ran_agent` :8000，A2A-T + 标准 A2A）。图/角色表只写这个名称。 |
 | **vendor EMS** | vendor EMS / 厂商网管 | The customer's deployed RAN Agent; the domain term used in prose and integration docs. | 客户实际部署的 RAN Agent；正文与对接文档的领域名。不作图节点。 |
 | **Web UI** | Web UI | The browser page served by OSS Agent. | OSS Agent 提供的浏览器页面；只指页面，不指进程。 |
-| **NMS** | NMS | Legacy name for the network management system. | 网络管理系统的旧称；新文档禁用，中文“网管”保留，历史 docs-local 例外。 |
+| **NMS** | NMS | Legacy name for the network management system. | 网络管理系统的旧称；新文档禁用，中文“网管”保留，历史文档例外。 |
 
 ## 2. Protocols and negotiation / 协议与协商
 

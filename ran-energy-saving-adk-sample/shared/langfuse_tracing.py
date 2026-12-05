@@ -659,7 +659,7 @@ def _retrying_otlp_exporter(config: SampleConfig) -> Any | None:
     alive: urllib3 honours ``Retry-After`` and rewinds the POST body.
 
     ``403`` is retried together with ``429``/5xx: the observed Langfuse Cloud rejection was
-    intermittent (403 with 200 in the same minute, see ``docs-local/langfuse_403问题分析.md``),
+    intermittent (403 with 200 in the same minute),
     which is not the persistent "project suspended" case the older guidance assumed; a suspended
     project simply exhausts the bounded budget and the batch is dropped as before. ``401`` (bad
     key) is never retried.

@@ -63,7 +63,8 @@ flowchart LR
 
 Boundaries:
 
-- `ossagent/` is the product; `web/` and `testing/` are the integration surround.
+- `ossagent/` is the product; `web/` and `testing/` are the integration surround (`testing/`
+  runs with the demo; the pytest suite is `tests/`).
 - `protocol/` holds shared vocabulary only (messages, negotiation kinds, target grammar) and
   does not depend on the runtime.
 - `ossagent/composition.py` is the only module that binds the business catalog and the decision
