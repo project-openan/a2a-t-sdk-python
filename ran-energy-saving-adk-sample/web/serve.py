@@ -11,6 +11,7 @@ Usage (normally invoked by the launcher, not by hand):
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import socket
 from pathlib import Path
@@ -24,6 +25,23 @@ from shared.run_constants import (
     SUPPORTED_BRANDS,
     normalize_protocol_name,
 )
+
+
+class _TesterPollingAccessFilter(logging.Filter):
+    """Hide the tester's once-a-second batch poll from uvicorn's access log.
+
+    The console polls the batch detail while a batch runs. Without this filter every poll
+    prints one access line per second, burying the launcher output. Batch commands (start,
+    cancel, retry) and every other access line stay visible.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Return whether one log record should reach the access handler."""
+        args = record.args
+        if record.name != "uvicorn.access" or not isinstance(args, tuple) or len(args) < 3:
+            return True
+        method, path = str(args[1]), str(args[2])
+        return not (method == "GET" and path.startswith("/api/tester/batches/"))
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -156,7 +174,10 @@ def run_ui(
                 f"Share: http://{lan_ip}:{ui_port}/"
             )
     try:
-        uvicorn.run(app, host=host, port=ui_port, log_level="info")
+        server_config = uvicorn.Config(app, host=host, port=ui_port, log_level="info")
+        # Config configures uvicorn's loggers, so the filter is attached after they exist.
+        logging.getLogger("uvicorn.access").addFilter(_TesterPollingAccessFilter())
+        uvicorn.Server(server_config).run()
     except KeyboardInterrupt:
         print("\n[ui] Web UI stopped")
         return 130
