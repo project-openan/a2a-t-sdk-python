@@ -174,6 +174,7 @@ is not part of CI, so the local suite is the only automated gate.
 
 | Document | Purpose |
 |---|---|
+| [`docs/GLOSSARY.md`](docs/GLOSSARY.md) | bilingual glossary: actors, protocols, runtime, tester and RAN terminology |
 | [`docs/TECHNICAL.md`](docs/TECHNICAL.md) | process topology, run pipeline, decision ownership, persistence, failure handling |
 | [`docs/EMS-INTEGRATION.md`](docs/EMS-INTEGRATION.md) | customer EMS setup, `.env`, interface whitelist, field failures |
 | [`docs/TESTER-ARCHITECTURE.md`](docs/TESTER-ARCHITECTURE.md) | `/tester` batches, corpus, report sheets |
