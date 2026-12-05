@@ -55,6 +55,10 @@ from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
 from shared.config import (
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    DEFAULT_UI_PORT,
+    DEFAULT_WEBHOOK_PORT,
     PURE_HOP_EMS,
     PURE_HOP_ENV_KEY,
     PURE_MESSAGE_MODE_ENV_KEY,
@@ -95,9 +99,8 @@ _TLS_PATH_KEYS = ("A2AT_SAMPLE_WEBHOOK_TLS_CERT", "A2AT_SAMPLE_WEBHOOK_TLS_KEY")
 SERVER_MODULE = "testing.mock_ems.server_app"
 UI_MODULE = "web.serve"
 
-DEFAULT_SERVER_PORT = 8000
-DEFAULT_UI_PORT = 8080
-DEFAULT_UI_HOST = "127.0.0.1"
+DEFAULT_SERVER_PORT = DEFAULT_PORT
+DEFAULT_UI_HOST = DEFAULT_HOST
 
 #: Decisions of the launcher when a background port is already listening.
 REUSE_START = "start"
@@ -1217,7 +1220,7 @@ def main() -> int:
     existing = _state_pids(state)
     server_host = _env_str(source_values, "A2AT_SAMPLE_HOST", "127.0.0.1")
     server_port = _env_int(source_values, "A2AT_SAMPLE_PORT", DEFAULT_SERVER_PORT)
-    webhook_port = _env_int(source_values, "A2AT_SAMPLE_WEBHOOK_PORT", 9000)
+    webhook_port = _env_int(source_values, "A2AT_SAMPLE_WEBHOOK_PORT", DEFAULT_WEBHOOK_PORT)
     # A registered callback must name the port this process actually binds. Process env, the
     # source .env and a launch script's exports can disagree, and the EMS would push to the wrong
     # place while the receiver still looks healthy, so fail before warming the model.

@@ -228,6 +228,9 @@ PLANNER_MAX_STEPS_ENV_KEY = "A2AT_SAMPLE_PLANNER_MAX_STEPS"
 #: Defaults matching ``env.example``.
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
+#: Web UI port. It is a launcher concern, but keeping it next to the other defaults stops the
+#: launcher, the module docstrings and the tests from drifting apart.
+DEFAULT_UI_PORT = 8080
 #: Terminal long-task bindings are kept this long for post-mortem and then deleted.
 DEFAULT_TASK_RETENTION_DAYS = 7
 DEFAULT_WEBHOOK_PORT = 9000
@@ -416,6 +419,27 @@ def _env_value(values: dict[str, str | None], key: str, default: str) -> str:
         if candidate is not None and str(candidate).strip():
             return str(candidate).strip()
     return default
+
+
+def _env_choice(
+    values: dict[str, str | None],
+    key: str,
+    default: str,
+    supported: tuple[str, ...],
+    *,
+    lower: bool = False,
+) -> str:
+    """Resolve one enumerated key and reject an unsupported value.
+
+    Every enum-config key reports the same error shape, so a field note can grep one message.
+    ``lower`` matches the keys the sample documents as case-insensitive.
+    """
+    value = _env_value(values, key, default)
+    if lower:
+        value = value.lower()
+    if value not in supported:
+        raise ValueError(f"Unsupported {key}: {value}; expected one of {supported}")
+    return value
 
 
 def _langfuse_key(values: dict[str, str | None], key: str) -> str:
@@ -771,17 +795,11 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
     resolved = env_path or Path.cwd() / ".env"
     values: dict[str, str | None] = dict(dotenv_values(resolved)) if resolved.exists() else {}
 
-    model_mode = _env_value(values, MODEL_MODE_ENV_KEY, MODEL_MODE_LIVE)
-    if model_mode not in SUPPORTED_MODEL_MODES:
-        raise ValueError(f"Unsupported {MODEL_MODE_ENV_KEY}: {model_mode}; expected one of {SUPPORTED_MODEL_MODES}")
+    model_mode = _env_choice(values, MODEL_MODE_ENV_KEY, MODEL_MODE_LIVE, SUPPORTED_MODEL_MODES)
 
-    language = _env_value(values, LANGUAGE_ENV_KEY, LANGUAGE_ZH)
-    if language not in SUPPORTED_LANGUAGES:
-        raise ValueError(f"Unsupported {LANGUAGE_ENV_KEY}: {language}; expected one of {SUPPORTED_LANGUAGES}")
+    language = _env_choice(values, LANGUAGE_ENV_KEY, LANGUAGE_ZH, SUPPORTED_LANGUAGES)
 
-    discovery = _env_value(values, DISCOVERY_ENV_KEY, DISCOVERY_DIRECT)
-    if discovery not in SUPPORTED_DISCOVERY_MODES:
-        raise ValueError(f"Unsupported {DISCOVERY_ENV_KEY}: {discovery}; expected one of {SUPPORTED_DISCOVERY_MODES}")
+    discovery = _env_choice(values, DISCOVERY_ENV_KEY, DISCOVERY_DIRECT, SUPPORTED_DISCOVERY_MODES)
 
     pure_hop = _pure_hop(values, discovery)
     if pure_hop == PURE_HOP_EMS and discovery != DISCOVERY_EMS:
@@ -794,59 +812,38 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
             f"{PURE_HOP_ENV_KEY}=direct is the local RAN Agent hop and cannot be combined with "
             f"{DISCOVERY_ENV_KEY}=ems; omit the key to call the vendor directly"
         )
-    transport = _env_value(values, TRANSPORT_ENV_KEY, TRANSPORT_SSE)
-    if transport not in SUPPORTED_TRANSPORTS:
-        raise ValueError(f"Unsupported {TRANSPORT_ENV_KEY}: {transport}; expected one of {SUPPORTED_TRANSPORTS}")
+    transport = _env_choice(values, TRANSPORT_ENV_KEY, TRANSPORT_SSE, SUPPORTED_TRANSPORTS)
 
-    protocol_mode = _env_value(values, PROTOCOL_MODE_ENV_KEY, PROTOCOL_A2A_T).strip().lower()
-    if protocol_mode not in SERVER_PROTOCOL_MODES:
-        raise ValueError(
-            f"Unsupported {PROTOCOL_MODE_ENV_KEY}: {protocol_mode}; "
-            f"expected one of {SERVER_PROTOCOL_MODES}"
-        )
+    protocol_mode = _env_choice(
+        values, PROTOCOL_MODE_ENV_KEY, PROTOCOL_A2A_T, SERVER_PROTOCOL_MODES, lower=True
+    )
 
     # A2A-T sends the operator's own text to the SDK; the ADK intent layer is display-only and
     # costs one full model turn per run, so it is opt-in rather than the default.
-    intent_mode = _env_value(values, INTENT_MODE_ENV_KEY, INTENT_MODE_RAW)
-    if intent_mode not in SUPPORTED_INTENT_MODES:
-        raise ValueError(
-            f"Unsupported {INTENT_MODE_ENV_KEY}: {intent_mode}; "
-            f"expected one of {SUPPORTED_INTENT_MODES}"
-        )
+    intent_mode = _env_choice(values, INTENT_MODE_ENV_KEY, INTENT_MODE_RAW, SUPPORTED_INTENT_MODES)
 
-    decision_instruction_mode = _env_value(
+    decision_instruction_mode = _env_choice(
         values,
         DECISION_INSTRUCTION_MODE_ENV_KEY,
         DEFAULT_DECISION_INSTRUCTION_MODE,
-    ).strip().lower()
-    if decision_instruction_mode not in SUPPORTED_DECISION_INSTRUCTION_MODES:
-        raise ValueError(
-            f"Unsupported {DECISION_INSTRUCTION_MODE_ENV_KEY}: {decision_instruction_mode}; "
-            f"expected one of {SUPPORTED_DECISION_INSTRUCTION_MODES}"
-        )
+        SUPPORTED_DECISION_INSTRUCTION_MODES,
+        lower=True,
+    )
 
-    trace_span_level = _env_value(
-        values, TRACE_SPAN_LEVEL_ENV_KEY, DEFAULT_TRACE_SPAN_LEVEL
-    ).strip().lower()
-    if trace_span_level not in SUPPORTED_TRACE_SPAN_LEVELS:
-        raise ValueError(
-            f"Unsupported {TRACE_SPAN_LEVEL_ENV_KEY}: {trace_span_level}; "
-            f"expected one of {SUPPORTED_TRACE_SPAN_LEVELS}"
-        )
+    trace_span_level = _env_choice(
+        values, TRACE_SPAN_LEVEL_ENV_KEY, DEFAULT_TRACE_SPAN_LEVEL, SUPPORTED_TRACE_SPAN_LEVELS, lower=True
+    )
 
-    trace_source = _env_value(values, TRACE_SOURCE_ENV_KEY, TRACE_SOURCE_LOCAL).strip().lower()
-    if trace_source not in TRACE_SOURCES:
-        raise ValueError(
-            f"Unsupported {TRACE_SOURCE_ENV_KEY}: {trace_source}; expected one of {TRACE_SOURCES}"
-        )
-    sdk_otlp_protocol = _env_value(
-        values, SDK_OTLP_PROTOCOL_ENV_KEY, DEFAULT_SDK_OTLP_PROTOCOL
-    ).strip().lower()
-    if sdk_otlp_protocol not in SUPPORTED_SDK_OTLP_PROTOCOLS:
-        raise ValueError(
-            f"Unsupported {SDK_OTLP_PROTOCOL_ENV_KEY}: {sdk_otlp_protocol}; "
-            f"expected one of {SUPPORTED_SDK_OTLP_PROTOCOLS}"
-        )
+    trace_source = _env_choice(
+        values, TRACE_SOURCE_ENV_KEY, TRACE_SOURCE_LOCAL, TRACE_SOURCES, lower=True
+    )
+    sdk_otlp_protocol = _env_choice(
+        values,
+        SDK_OTLP_PROTOCOL_ENV_KEY,
+        DEFAULT_SDK_OTLP_PROTOCOL,
+        SUPPORTED_SDK_OTLP_PROTOCOLS,
+        lower=True,
+    )
     sdk_otlp_endpoint = _env_value(values, SDK_OTLP_ENDPOINT_ENV_KEY, "").strip().rstrip("/")
 
     ems_host = _env_value(values, EMS_HOST_ENV_KEY, "").strip()
@@ -886,16 +883,13 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
     adk_model_name = _env_value(values, ADK_MODEL_NAME_ENV_KEY, DEFAULT_ADK_MODEL_NAME)
     adk_model_api_base = _env_value(values, ADK_MODEL_API_BASE_ENV_KEY, DEFAULT_ADK_MODEL_API_BASE)
     adk_model_api_key = _env_value(values, ADK_MODEL_API_KEY_ENV_KEY, DEFAULT_ADK_MODEL_API_KEY)
-    output_schema_with_tools = _env_value(
+    output_schema_with_tools = _env_choice(
         values,
         ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS_ENV_KEY,
         DEFAULT_ADK_OUTPUT_SCHEMA_WITH_TOOLS,
-    ).strip().lower()
-    if output_schema_with_tools not in SUPPORTED_ADK_OUTPUT_SCHEMA_WITH_TOOLS:
-        raise ValueError(
-            f"Unsupported {ADK_MODEL_OUTPUT_SCHEMA_WITH_TOOLS_ENV_KEY}: {output_schema_with_tools}; "
-            f"expected one of {SUPPORTED_ADK_OUTPUT_SCHEMA_WITH_TOOLS}"
-        )
+        SUPPORTED_ADK_OUTPUT_SCHEMA_WITH_TOOLS,
+        lower=True,
+    )
     # The ADK model id is a LiteLLM id ("openai/..."); ChatOpenAI takes the bare model id. The
     # planner keys are independent so a deployment can point the server at a different model.
     planner_model_default = adk_model_name.removeprefix("openai/")
