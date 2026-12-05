@@ -25,7 +25,7 @@ from protocol.messages import TASK_TEMPLATE_URI
 from protocol.negotiation_kind import NegotiationKind, negotiation_kind_for_errors
 from shared.config import SampleConfig
 from shared.task_schema import TASK_PARAM_SCHEMA
-from testing.mock_ems.server_app import prepare_sdk_env_path
+from testing.mock_ran_agent.server_app import prepare_sdk_env_path
 
 from tests.support.scripted_llm import (
     SCRIPTED_PROVIDER_NAME,

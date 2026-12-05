@@ -2208,7 +2208,7 @@ async def test_real_sdk_client_runs_the_information_flow_offline(
 ) -> None:
     """The flow works with the real A2ATClient and the scripted LLM (no network)."""
     from a2a_t.client.a2at_client import A2ATClient
-    from testing.mock_ems.server_app import prepare_sdk_env_path
+    from testing.mock_ran_agent.server_app import prepare_sdk_env_path
 
     from tests.support.scripted_llm import register_scripted_provider
     from tests.support.traced_scripted import register_traced_scripted_provider

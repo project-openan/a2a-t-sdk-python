@@ -17,7 +17,7 @@ from ossagent.runtime.client_runtime import (
 )
 from ossagent.runtime.discovery import DiscoveredAgent
 from shared.config import DISCOVERY_EMS, MODEL_MODE_LIVE, SampleConfig
-from testing.mock_ems.server_app import build_agent_card
+from testing.mock_ran_agent.server_app import build_agent_card
 
 
 class _FakeA2AClient:
@@ -797,7 +797,7 @@ def test_importing_the_server_does_not_import_adk() -> None:
     sample_root = Path(__file__).resolve().parents[2]
     script = (
         "import sys\n"
-        "import testing.mock_ems.server_app\n"
+        "import testing.mock_ran_agent.server_app\n"
         "assert 'google.adk' not in sys.modules, 'google.adk imported'\n"
         "assert 'google.genai' not in sys.modules, 'google.genai imported'\n"
         "print('server-import-ok')\n"
@@ -821,13 +821,13 @@ def test_importing_the_client_runtime_does_not_build_a_server_model() -> None:
     """The client process must not import the server assembly (which used to build LiteLlm).
 
     A fresh interpreter is required: every other test module of this process already imported
-    ``testing.mock_ems.server_app`` for its AgentCard tests.
+    ``testing.mock_ran_agent.server_app`` for its AgentCard tests.
     """
     sample_root = Path(__file__).resolve().parents[2]
     script = (
         "import sys\n"
         "import ossagent.runtime.client_runtime\n"
-        "assert 'testing.mock_ems.server_app' not in sys.modules, 'server assembly imported'\n"
+        "assert 'testing.mock_ran_agent.server_app' not in sys.modules, 'server assembly imported'\n"
         "assert 'agents.server_agent.agent' not in sys.modules, 'server agent imported'\n"
         "assert 'ossagent.decision.decision_model' not in sys.modules, 'decision model imported'\n"
         "print('client-import-ok')\n"

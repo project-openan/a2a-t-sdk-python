@@ -1,6 +1,6 @@
 """AgentCard identity constants of the RAN energy-saving sample.
 
-The constants live in ``shared`` (instead of :mod:`testing.mock_ems.server_app`) because the client also
+The constants live in ``shared`` (instead of :mod:`testing.mock_ran_agent.server_app`) because the client also
 needs them for discovery: importing the server assembly from the client process would pull in the
 server protocol modules and an unused server runtime at import time.
 """

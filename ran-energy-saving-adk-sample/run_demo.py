@@ -3,7 +3,7 @@
 
 The local RAN server binds a port; started in the foreground it would
 block the terminal. This launcher starts the server and the Web UI as **background subprocesses**
-(``testing.mock_ems.server_app`` and ``web.serve``), waits for their ports, and finally stops them
+(``testing.mock_ran_agent.server_app`` and ``web.serve``), waits for their ports, and finally stops them
 unless ``--keep-alive`` is given. The client itself is driven from the Web UI
 (presentation / tester); there is no separate in-process CLI client run.
 
@@ -96,7 +96,7 @@ ENV_CANDIDATES = (CASE_DIR / ".env", SAMPLE_DIR / ".env", SAMPLE_DIR / "env.exam
 #: (the child processes run from ``RUN_DIR``, where relative paths do not resolve).
 _TLS_PATH_KEYS = ("A2AT_SAMPLE_WEBHOOK_TLS_CERT", "A2AT_SAMPLE_WEBHOOK_TLS_KEY")
 
-SERVER_MODULE = "testing.mock_ems.server_app"
+SERVER_MODULE = "testing.mock_ran_agent.server_app"
 UI_MODULE = "web.serve"
 
 DEFAULT_SERVER_PORT = DEFAULT_PORT

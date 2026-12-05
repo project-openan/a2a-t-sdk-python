@@ -88,7 +88,7 @@ One run executes this chain:
 | `web/` | Web presentation, run APIs, wire/trace APIs, `/status` |
 | `testing/tester/` | `/tester` console: batches, staged verdicts, xlsx report |
 | `testing/corpus/` | 100 hand-maintained YAML cases and their contract modules |
-| `testing/mock_ems/` | local reference RAN server: A2A-T + standard A2A, deterministic negotiation |
+| `testing/mock_ran_agent/` | local reference RAN server: A2A-T + standard A2A, deterministic negotiation |
 | `protocol/` | shared A2A/A2A-T vocabulary only: messages, negotiation kinds, target grammar |
 | `shared/` | config, tracing, webhook receiver, model factory, Prometheus metrics |
 | `run_demo.py` | launcher for the Web UI and the reference server |

@@ -420,7 +420,7 @@ def test_instance_child_only_restarts_a_child_of_this_instance(
 
     # A background module carries no instance marker on its command line; the module name is the
     # only check available, and an occupied port there is a real conflict.
-    monkeypatch.setattr(run_demo, "_process_command_line", lambda pid: "python -m testing.mock_ems.server_app")
+    monkeypatch.setattr(run_demo, "_process_command_line", lambda pid: "python -m testing.mock_ran_agent.server_app")
     assert run_demo._is_instance_child(111, run_demo.SERVER_MODULE, 8000) is True
 
 
@@ -976,7 +976,7 @@ def test_local_both_defaults_to_the_direct_ran_hop(
     assert code == 0
     modules = [str(call["command"][2]) for call in _FakeChild.started]
     assert "protocol.oss_agent" not in modules
-    assert "testing.mock_ems.server_app" in modules
+    assert "testing.mock_ran_agent.server_app" in modules
     ui = _FakeChild.started[modules.index("web.serve")]["env"]
     assert ui["A2AT_SAMPLE_PURE_HOP"] == "direct"
     assert ui["A2AT_SAMPLE_DIRECT_SERVER_URL"] == "http://127.0.0.1:8000"
