@@ -276,6 +276,71 @@ async def test_each_round_sees_the_previous_question_and_answer() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_multi_region_question_is_answered_with_the_last_region() -> None:
+    """Field run 6518473d: the vendor names the regions and asks for one; answer it, don't refuse."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="reject",
+            rationale=(
+                "The original request explicitly requires enabling energy saving across three "
+                "distinct regions. The client has no authority to consolidate, rename, or invent "
+                "a single region to satisfy the server's constraint."
+            ),
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request(
+        "Enable energy saving in A2ATestRegion, A2ATestRegion2, and A2ATestRegion3. The guaranteed "
+        "rate is {00:00-07:00,2Mbps}."
+    )
+
+    text = await answer(
+        _event(
+            "Multiple regions 'A2ATestRegion,A2ATestRegion2,A2ATestRegion3' are not supported. "
+            "Please provide a single energy saving region."
+        )
+    )
+
+    assert text == "The region is A2ATestRegion3."
+    assert provider.calls == []
+
+
+@pytest.mark.asyncio
+async def test_an_unquoted_multi_region_question_is_answered_too() -> None:
+    provider = _Provider(NegotiationDecision(action="reject", rationale="no authority"))
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request(
+        "Enable energy saving in A2ATestRegion, A2ATestRegion2, and A2ATestRegion3."
+    )
+
+    text = await answer(
+        _event(
+            "Multiple regions A2ATestRegion, A2ATestRegion2, and A2ATestRegion3 are not supported."
+        )
+    )
+
+    assert text == "The region is A2ATestRegion3."
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_reason_is_not_relayed_as_a_request_for_the_value() -> None:
+    """Our own reason for refusing must not become "please provide the value (that reason)"."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="reject",
+            rationale="The client has no authority to name a region for the operator.",
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request("Create an energy saving task for A2ATestRegion.")
+
+    text = await answer(_event("Which region should the plan apply to?"))
+
+    assert text.startswith("Reject: The client has no authority")
+    assert "Please provide" not in text
+
+
+@pytest.mark.asyncio
 async def test_the_overlap_report_is_answered_with_the_corrected_target() -> None:
     """Field run 0dad00a4: the guard dropped this counter and the run ended without a reply."""
     counter = (
