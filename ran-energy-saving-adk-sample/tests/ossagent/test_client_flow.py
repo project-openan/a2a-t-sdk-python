@@ -2010,6 +2010,48 @@ async def test_webhook_transport_keeps_asking_for_an_immediate_reply_on_a_contin
     assert client.requests[0].configuration.return_immediately is True
 
 
+async def test_webhook_transport_does_not_reregister_push_on_a_task_continuation() -> None:
+    """A follow-up must not re-register: the vendor EMS rejects a second config for the Task.
+
+    The local reference server now mirrors that single, immutable config, so a Modify send that
+    carried the registration again would fail with ``Config already exist``.
+    """
+    message = Message(message_id="msg-1", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
+    message.parts.add(text="updated plan")
+    client = _FakeA2AClient([StreamResponse(message=message)])
+    request = SendMessageRequest()
+    request.message.task_id = "task-1"
+
+    await WebhookClientTransport(
+        client,
+        queue=asyncio.Queue(),
+        push_url="http://127.0.0.1:9000/webhook",
+        push_token="token",
+    ).send(request, ClientCallContext())
+
+    assert client.requests[0].configuration.HasField("task_push_notification_config") is False
+
+
+async def test_webhook_transport_registers_basic_auth_when_credentials_are_configured() -> None:
+    """The real EMS pushes with Basic auth; the local hop must exercise the same client path."""
+    message = Message(message_id="msg-1", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
+    message.parts.add(text="proposal")
+    client = _FakeA2AClient([StreamResponse(message=message)])
+
+    await WebhookClientTransport(
+        client,
+        queue=asyncio.Queue(),
+        push_url="http://127.0.0.1:9000/webhook",
+        push_token="ignored-token",
+        push_auth_credentials="north:secret",
+    ).send(SendMessageRequest(), ClientCallContext())
+
+    config = client.requests[0].configuration.task_push_notification_config
+    assert config.authentication.scheme == "Basic"
+    assert config.authentication.credentials == "north:secret"
+    assert config.token == ""
+
+
 async def test_webhook_transport_stamps_and_binds_its_context_before_sending() -> None:
     """A client-assigned context makes every push routable before the Task reply arrives."""
     message = Message(message_id="msg-1", role=Role.ROLE_AGENT, context_id="ctx-run")

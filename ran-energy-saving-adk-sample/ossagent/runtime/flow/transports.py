@@ -96,6 +96,7 @@ class WebhookClientTransport:
         queue: asyncio.Queue[dict[str, object]],
         push_url: str,
         push_token: str,
+        push_auth_credentials: str = "",
         idle_timeout: float = float(DEFAULT_WEBHOOK_IDLE_TIMEOUT),
         bind: Callable[[str | None, str | None], None] | None = None,
         context_id: str = "",
@@ -105,8 +106,12 @@ class WebhookClientTransport:
         Args:
             client: a2a-sdk client whose ``send_message`` is an async generator.
             queue: Queue fed by the webhook router for this run only.
-            push_url: Receiver callback URL registered inline on every request.
-            push_token: Push token checked by the receiver.
+            push_url: Receiver callback URL registered inline on the send that creates the Task.
+            push_token: Push token checked by the receiver; used only when no Basic credentials
+                are configured.
+            push_auth_credentials: ``user:password`` registered as ``Basic`` authentication. The
+                vendor EMS authenticates its callback this way; configuring it makes the local hop
+                exercise the same client path instead of the SDK push token.
             idle_timeout: Backstop timeout waiting for pushed events.
             bind: Optional callback binding ``(task_id, context_id)`` to this run's queue. The
                 router uses it to demultiplex a process-level receiver; a push that arrives before
@@ -119,6 +124,7 @@ class WebhookClientTransport:
         self._queue = queue
         self._push_url = push_url
         self._push_token = push_token
+        self._push_auth_credentials = push_auth_credentials
         self._idle_timeout = idle_timeout
         self._bind = bind
         self._context_id = context_id
@@ -156,12 +162,22 @@ class WebhookClientTransport:
         self._bind_context(request)
         request.configuration.return_immediately = True
         # This transport serves our own server, where the Task is created when the negotiation is
-        # accepted: the negotiation reply is the create send and must carry the registration. The
-        # vendor EMS creates the Task on the initial Task-T and rejects a push configuration on a
-        # negotiation reply — that rule lives in ``EmsWebhookTransport``.
-        request.configuration.task_push_notification_config.CopyFrom(
-            TaskPushNotificationConfig(url=self._push_url, token=self._push_token)
-        )
+        # accepted: the negotiation reply is the create send and must carry the registration. A
+        # send that already names a Task is a continuation, and the mock now keeps one immutable
+        # config per Task — re-registering there answers ``Config already exist``, exactly like the
+        # vendor. The vendor's extra rule (no push config on a negotiation reply) stays in
+        # ``EmsWebhookTransport``.
+        if not request.message.task_id:
+            config = TaskPushNotificationConfig(url=self._push_url)
+            if self._push_auth_credentials:
+                # The vendor authenticates its callback with Basic; sending the SDK token as well
+                # is noise the EMS may reject. Keep the two modes exclusive, as the EMS transport
+                # does.
+                config.authentication.scheme = "Basic"
+                config.authentication.credentials = self._push_auth_credentials
+            elif self._push_token:
+                config.token = self._push_token
+            request.configuration.task_push_notification_config.CopyFrom(config)
         events: list[dict[str, object]] = []
         reply: StreamResponse | None = None
         loop = asyncio.get_running_loop()

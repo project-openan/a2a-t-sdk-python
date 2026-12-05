@@ -896,6 +896,7 @@ async def build_client_runtime(
                     queue=webhook_subscription.queue,
                     push_url=shared.url,
                     push_token=config.webhook_token,
+                    push_auth_credentials=config.webhook_auth_credentials,
                     idle_timeout=float(config.webhook_idle_timeout),
                     bind=webhook_subscription.bind,
                     context_id=webhook_subscription.key,

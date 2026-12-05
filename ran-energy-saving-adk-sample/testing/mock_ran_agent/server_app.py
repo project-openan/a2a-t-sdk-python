@@ -29,7 +29,7 @@ import httpx
 import uvicorn
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.routes import create_agent_card_routes, create_rest_routes
-from a2a.server.tasks import BasePushNotificationSender, InMemoryPushNotificationConfigStore
+from a2a.server.tasks import BasePushNotificationSender
 from a2a.server.tasks.inmemory_task_store import InMemoryTaskStore
 from a2a.server.tasks.task_store import TaskStore
 from a2a.types import (
@@ -88,6 +88,7 @@ from testing.mock_ran_agent.pure_a2a import (
     is_standard_a2a_request,
 )
 from testing.mock_ran_agent.pure_target_policy import PureTargetPolicy
+from testing.mock_ran_agent.push_config_store import SinglePushNotificationConfigStore
 from testing.mock_ran_agent.server_agent_spec import ServerAgentFactory
 from testing.mock_ran_agent.server_executor import (
     NegotiationAgentExecutor,
@@ -261,7 +262,7 @@ def build_rest_app(
             public so discovery and probes work.
     """
     resolved_task_store: TaskStore = task_store if task_store is not None else InMemoryTaskStore()
-    push_config_store = InMemoryPushNotificationConfigStore()
+    push_config_store = SinglePushNotificationConfigStore()
     push_httpx_client = httpx.AsyncClient(trust_env=False)
     push_sender = BasePushNotificationSender(push_httpx_client, push_config_store)
 
