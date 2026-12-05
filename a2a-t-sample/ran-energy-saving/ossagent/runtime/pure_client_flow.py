@@ -48,6 +48,10 @@ _NEGOTIATION_KINDS: frozenset[str] = frozenset({"information", "target", "feasib
 #: ``pure.phase`` values that describe the relay hop rather than the negotiation itself.
 _RELAY_PHASES: frozenset[str] = frozenset({"question", "answer"})
 
+#: ``pure.phase`` values that ask for one information item. ``region`` is the reference server's
+#: served-area question: it asks the client to name the region, which is an information request.
+_QUESTION_PHASES: frozenset[str] = frozenset({"region"})
+
 #: Prefixes of the downstream's success copy. A real EMS reports a completed Create/Modify as a
 #: status with this text (usually followed by its structured Task payload) and no negotiation
 #: metadata; that frame is a receipt, not a question the client must answer.
@@ -484,7 +488,7 @@ def pure_negotiation_kind(pure: Mapping[str, object]) -> str:
     local RAN Agent tags its own questions with ``phase``. A relay only carries
     ``phase="question"``/``"answer"``, which describes the hop rather than the negotiation, so it
     falls back to the generic ``information`` kind. A question with no tag at all is likewise a
-    request for information.
+    request for information, and so is a served-area question, which asks for one item's value.
     """
     for key in ("negotiationKind", "phase"):
         raw = pure.get(key)
@@ -493,13 +497,19 @@ def pure_negotiation_kind(pure: Mapping[str, object]) -> str:
         value = raw.strip().lower()
         if value in _NEGOTIATION_KINDS:
             return value
-        if value in _RELAY_PHASES:
+        if value in _RELAY_PHASES or value in _QUESTION_PHASES:
             return "information"
         if value:
             # Unknown is not a business value: record it as unknown instead of guessing a kind.
             _LOGGER.warning("unknown pure negotiation kind %r; recording it as unknown", raw)
             return "unknown"
     return "information"
+
+
+def _is_tagged_question(pure: Mapping[str, object]) -> bool:
+    """Return whether the server tagged this question with its own phase."""
+    raw = pure.get("phase")
+    return isinstance(raw, str) and raw.strip().lower() in _QUESTION_PHASES
 
 
 def pure_proposal_view(
@@ -528,14 +538,18 @@ def pure_proposal_view(
     round_number = _positive_int(pure.get("round"), fallback_round if fallback_round is not None else 1)
     max_rounds = _positive_int(pure.get("maxRounds"), default_max_rounds)
     kind = pure_negotiation_kind(pure)
-    if kind == "information" and reports_target_conflict(text):
+    # A question the server tagged is already classified; the wording heuristics below exist only
+    # for the untagged prose of a vendor front end. The served-area question says "please confirm",
+    # which would otherwise turn this information request into a feasibility objection.
+    tagged_question = _is_tagged_question(pure)
+    if kind == "information" and not tagged_question and reports_target_conflict(text):
         # The vendor reports that the target it received is not one plan ("Overlapping time
         # periods ... prevent determining a unique target"). The client has to correct the
         # target, not supply a missing value: labelling it information made the guard drop the
         # corrected target as "a counter is not an answer to an information question"
         # (yellow-zone run 0dad00a4).
         kind = "target"
-    elif kind == "information" and requires_operator_decision(text):
+    elif kind == "information" and not tagged_question and requires_operator_decision(text):
         # The vendor's plain-A2A front end does not tag its questions. "Not feasible, please
         # confirm" is a feasibility objection, not a missing-value request: labelling it
         # information would send the decision agent down the wrong rule set.
