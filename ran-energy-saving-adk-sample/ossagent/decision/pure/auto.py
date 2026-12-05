@@ -50,10 +50,29 @@ REJECT_TEMPLATE: Final[str] = (
 #: must not be relayed as if the vendor had named the field.
 _NAMES_THE_QUESTION_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"\b(?:overlap\w*|ambiguous|contradict\w*|segments?|reject\b)"
+    # A refusal for our own reasons is not the name of a value the vendor omitted. "The client
+    # has no authority to consolidate ..." made the client ask "please provide the value (that
+    # sentence)" (yellow-zone run 6518473d).
+    r"|\bno\s+authority\b|\bnot\s+supported\b|\bmultiple\s+regions?\b"
     r"|\b(?:does\s+not|doesn't|no|not|never)\b[^.]{0,80}?"
     r"(?:information items?|task-?t fields?|exact fields?|required items?|specific items?)",
     re.IGNORECASE,
 )
+
+#: The vendor asks for one region and lists the several regions of the request in its own words.
+#: That sentence names the answer; the client must not ask for it or refuse to choose.
+_MULTI_REGION_QUOTED: Final[re.Pattern[str]] = re.compile(
+    r"(?:multiple\s+regions?|多个区域)\b[^'\"“”]*['\"“”]([^'\"“”]+)['\"“”]",
+    re.IGNORECASE,
+)
+_MULTI_REGION_PLAIN: Final[re.Pattern[str]] = re.compile(
+    r"(?:multiple\s+regions?|多个区域)\b[:\s]+([^.\n]+?)"
+    r"(?:\s+are\s+not\s+supported|\s+is\s+not\s+supported|[.;]|$)",
+    re.IGNORECASE,
+)
+
+#: Separators inside the vendor's own region list.
+_LIST_SEPARATORS: Final[re.Pattern[str]] = re.compile(r"\s*(?:,|，|、|;|；|\band\b)\s*", re.IGNORECASE)
 
 #: A rationale is only usable as the name of a missing value when it says something is absent.
 #: "The rate exceeds the floor" is a reason to refuse, not a field the server forgot to state.
@@ -168,6 +187,23 @@ class AutoPureAnswer:
         if self._proposal_sink is not None:
             self._proposal_sink(propose, session)
         request_text = self._request_text or _provider_text(self._provider)
+        single = single_region_answer(propose)
+        if single is not None:
+            # The vendor asked for one region and named the regions itself. The answer is stated by
+            # the question; asking for it or refusing to choose answers nothing (run 6518473d).
+            region, answer = single
+            self._server_asks = 0
+            self._announce(
+                NegotiationDecision(
+                    action="accept",
+                    rationale=answer,
+                    filled_params={"region": region},
+                ),
+                propose,
+                session,
+            )
+            self._remember(propose, answer)
+            return answer
         if (
             self._apply_client_policy
             and propose.kind in ("feasibility", "target")
@@ -299,6 +335,31 @@ def build_auto_pure_answer(
     )
 
 
+def single_region_answer(propose: Any) -> tuple[str, str] | None:
+    """Return the ``(region, answer)`` when the vendor asks for one of the regions it lists.
+
+    The real EMS answers a multi-region request with "Multiple regions 'A,B,C' are not supported.
+    Please provide a single energy saving region." The question itself names the candidates, so the
+    client has no value to ask for and nothing to refuse: it answers with the last region the
+    request names, which is the one a multi-region request ends on (the A2A-T slot extraction reads
+    the same last value, yellow-zone run 6518473d).
+    """
+    content = str(getattr(propose, "content", "") or "")
+    if not content:
+        return None
+    match = _MULTI_REGION_QUOTED.search(content) or _MULTI_REGION_PLAIN.search(content)
+    if match is None:
+        return None
+    names = [
+        part.strip(" .;:，；：'\"“”")
+        for part in _LIST_SEPARATORS.split(match.group(1))
+        if part.strip(" .;:，；：'\"“”")
+    ]
+    if len(names) < 2:
+        return None
+    return names[-1], f"The region is {names[-1]}."
+
+
 def _missing_item(propose: Any, decision: NegotiationDecision) -> str | None:
     """Return the missing item the client may ask the server for, or ``None``.
 
@@ -373,4 +434,5 @@ __all__ = [
     "REJECT_TEMPLATE",
     "AutoPureAnswer",
     "build_auto_pure_answer",
+    "single_region_answer",
 ]
