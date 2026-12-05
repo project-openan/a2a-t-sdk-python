@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# Local configuration (env.example is the tracked template)
+.env
+
+# Runtime artifacts
+runs/
+.live-corpus/
+.playwright-cli/
+
+# Local-only working notes
+docs-local/
+.superpowers/
+
+# Claude / worktrees
+.claude/
+.worktrees/
+CLAUDE.local.md
+
+# uv lock is intentionally not committed; see pyproject.toml
+uv.lock
