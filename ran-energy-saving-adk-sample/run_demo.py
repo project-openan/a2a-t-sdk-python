@@ -1120,6 +1120,50 @@ def _build_parser(
     return parser
 
 
+def _stop_requested(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int | None:
+    """Handle ``--stop`` and return its exit code, or ``None`` when the run should continue."""
+    if args.reclaim_port and not args.stop:
+        parser.error("--reclaim-port only applies to --stop")
+    if not args.stop:
+        return None
+    state = _load_state()
+    pids = _state_pids(state)
+    ui_port = state.get("ui_port")
+    ui_listening = isinstance(ui_port, int) and _port_open(ui_port)
+    if not pids and not ui_listening:
+        PID_FILE.unlink(missing_ok=True)
+        print("[run_demo] nothing to stop (no recorded background processes)")
+        return 0
+    stopped = _stop_pids(pids)
+    # Older launchers served the UI in their own foreground process and never recorded it, so
+    # its port is the only trace left. That scan is opt-in: two instances on one machine run
+    # the same ``web.serve`` command line, so a default scan can stop the other instance.
+    reclaimed = 0
+    if isinstance(ui_port, int) and _port_open(ui_port):
+        reclaimed = _reclaim_recorded_ui(ui_port, explicit=args.reclaim_port)
+    PID_FILE.unlink(missing_ok=True)
+    print(
+        f"[run_demo] stopped {stopped + reclaimed} process(es) "
+        f"({len(pids)} recorded; already-exited processes are not counted)"
+    )
+    return 0
+
+
+def _validate_run_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    """Reject option combinations the launcher cannot honour."""
+    if not args.ui:
+        parser.error("--ui is required: the client runs from the Web UI (presentation / tester)")
+    if args.protocol == PROTOCOL_PURE:
+        from ossagent.business.scenario import PURE_PROTOCOL_SCENARIOS
+
+        if args.scenario not in PURE_PROTOCOL_SCENARIOS:
+            parser.error(f"--protocol a2a supports only {', '.join(PURE_PROTOCOL_SCENARIOS)}")
+    if args.ems and args.transport != "webhook":
+        parser.error(
+            "a real --ems run requires --transport webhook (message:send + push notifications)"
+        )
+
+
 def main() -> int:
     """Assemble the run directory, start the background processes and run the client."""
     reconfigure = getattr(sys.stdout, "reconfigure", None)
@@ -1172,43 +1216,10 @@ def main() -> int:
 
     configure_logging()
 
-    if args.reclaim_port and not args.stop:
-        parser.error("--reclaim-port only applies to --stop")
-    if args.stop:
-        state = _load_state()
-        pids = _state_pids(state)
-        ui_port = state.get("ui_port")
-        ui_listening = isinstance(ui_port, int) and _port_open(ui_port)
-        if not pids and not ui_listening:
-            PID_FILE.unlink(missing_ok=True)
-            print("[run_demo] nothing to stop (no recorded background processes)")
-            return 0
-        stopped = _stop_pids(pids)
-        # Older launchers served the UI in their own foreground process and never recorded it, so
-        # its port is the only trace left. That scan is opt-in: two instances on one machine run
-        # the same ``web.serve`` command line, so a default scan can stop the other instance.
-        reclaimed = 0
-        if isinstance(ui_port, int) and _port_open(ui_port):
-            reclaimed = _reclaim_recorded_ui(ui_port, explicit=args.reclaim_port)
-        PID_FILE.unlink(missing_ok=True)
-        print(
-            f"[run_demo] stopped {stopped + reclaimed} process(es) "
-            f"({len(pids)} recorded; already-exited processes are not counted)"
-        )
-        return 0
-
-    if not args.ui:
-        parser.error("--ui is required: the client runs from the Web UI (presentation / tester)")
-    if args.protocol == PROTOCOL_PURE:
-        from ossagent.business.scenario import PURE_PROTOCOL_SCENARIOS
-
-        if args.scenario not in PURE_PROTOCOL_SCENARIOS:
-            parser.error(f"--protocol a2a supports only {', '.join(PURE_PROTOCOL_SCENARIOS)}")
-    if args.ems:
-        if args.transport != "webhook":
-            parser.error(
-                "a real --ems run requires --transport webhook (message:send + push notifications)"
-            )
+    stop_code = _stop_requested(args, parser)
+    if stop_code is not None:
+        return stop_code
+    _validate_run_args(args, parser)
 
     python = sys.executable
     if not _preflight(python, source_env):
