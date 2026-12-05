@@ -117,14 +117,14 @@
               <h2 data-i18n="config.title">运行配置</h2>
               <span class="summary" id="selection-summary" data-i18n="summary.notSelected">未选择用例</span>
             </div>
-            <div class="config-grid">
-              <label><span data-i18n="field.protocol">协议</span>
+            <div class="config-grid run-config">
+              <label class="protocol"><span data-i18n="field.protocol">协议</span>
                 <span class="check-row">
                   <label class="check"><input id="protocol-a2at" type="checkbox" checked> A2A-T</label>
                   <label class="check"><input id="protocol-a2a" type="checkbox"> A2A</label>
                 </span>
               </label>
-              <label><span data-i18n="field.stopAfter">执行到</span>
+              <label class="stop-after"><span data-i18n="field.stopAfter">执行到</span>
                 <select id="config-stop-after"></select>
               </label>
               <label><span data-i18n="field.timeout">超时（秒）</span>
@@ -139,7 +139,7 @@
               <label><span data-i18n="field.rounds">轮次</span>
                 <input id="config-rounds" type="number" min="1" max="8" step="1" value="1">
               </label>
-              <label class="check"><input id="config-keep-tasks" type="checkbox"> <span data-i18n="config.keepTasks">保留任务（不自动 cancel）</span></label>
+              <label class="check keep-tasks"><input id="config-keep-tasks" type="checkbox"> <span data-i18n="config.keepTasks">保留任务（不自动 cancel）</span></label>
             </div>
             <p class="status-line" id="concurrency-hint" data-i18n="config.concurrencyHint">
               并发 N 时最坏同时占用 2N 个网管任务（每个 Modify 用例另有一条基线任务）；
@@ -238,16 +238,17 @@
       <div class="drawer-tools">
         <a
           id="drawer-open-page"
-          class="run-link"
+          class="run-link drawer-action drawer-page-action"
           href="#"
           target="_blank"
           rel="noopener noreferrer"
           hidden
           data-i18n="drawer.openPage"
         >在新标签页打开</a>
+        <span class="drawer-action-sep" id="drawer-action-sep" aria-hidden="true" hidden></span>
         <a
           id="drawer-langfuse"
-          class="run-link drawer-langfuse"
+          class="run-link drawer-action drawer-langfuse"
           href="#"
           target="_blank"
           rel="noopener noreferrer"

@@ -476,6 +476,19 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 }
 .config-grid input,
 .config-grid select { width: 100%; }
+/* Run Configuration: fixed-width fields, so the gap between them stays 12px.
+   Stop After keeps a wider field than the numeric inputs. */
+.config-grid.run-config {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.run-config > label { flex: 0 0 150px; }
+.run-config > label.protocol { flex-basis: 170px; }
+.run-config > label.stop-after { flex-basis: 250px; }
+.run-config > label.keep-tasks { flex-basis: 200px; }
+.run-config > label.check { display: flex; align-items: center; gap: 5px; }
 .check-row { display: flex; gap: 14px; padding-top: 5px; }
 .check { display: inline-flex; align-items: center; gap: 5px; color: var(--g900); font-size: 13px; }
 .check input { width: auto; }
@@ -593,7 +606,36 @@ body.detail-mode .drawer-body { overflow: visible; }
 .intent-diff-table tr.intent-recorded td { color: var(--g500); }
 
 .drawer-tools { display: flex; align-items: center; gap: 6px; }
-.drawer-langfuse { white-space: nowrap; font-size: 12px; }
+.drawer-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 1px solid var(--g300);
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--g900);
+  font-family: var(--font);
+  font-size: 12px;
+  line-height: 1.2;
+  text-decoration: none;
+}
+.drawer-action::after { content: "↗"; font-size: 11px; opacity: .65; }
+.drawer-action:hover { text-decoration: none; border-color: var(--g700); }
+.drawer-page-action:hover { background: var(--g50); }
+.drawer-langfuse {
+  white-space: nowrap;
+  border-color: var(--orange-text);
+  background: var(--orange-soft);
+  color: var(--orange-text);
+  font-weight: 600;
+}
+.drawer-langfuse:hover {
+  border-color: var(--orange);
+  background: var(--orange);
+  color: var(--black);
+}
+.drawer-action-sep { width: 1px; height: 16px; background: var(--g200); margin: 0 2px; }
 .tab.small { padding: 4px 10px; font-size: 12px; border-bottom-width: 1px; }
 .case-meta { display: flex; flex-wrap: wrap; gap: 6px; }
 .protocol-switch { display: flex; gap: 4px; border-bottom: 1px solid var(--g200); }
