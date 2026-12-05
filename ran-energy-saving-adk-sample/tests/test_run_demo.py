@@ -197,7 +197,7 @@ def test_server_trace_env_targets_the_ui_endpoint_or_the_cli_file() -> None:
     cli_env = run_demo._server_trace_env(ui=False, ui_port=18080)
 
     assert "A2AT_SAMPLE_TRACE_URL" not in cli_env
-    assert cli_env["A2AT_SAMPLE_TRACE_DIR"].replace("\\", "/").endswith("ran-energy-saving/runs")
+    assert Path(cli_env["A2AT_SAMPLE_TRACE_DIR"]) == run_demo.CASE_DIR / "runs"
 
 
 def test_server_trace_env_reuses_a_supplied_token() -> None:
