@@ -23,6 +23,7 @@ docs-local/
 # Claude / worktrees
 .claude/
 .worktrees/
+CLAUDE.local.md
 
 # uv lock is intentionally not committed; see pyproject.toml
 uv.lock
