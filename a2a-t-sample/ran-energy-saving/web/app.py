@@ -422,22 +422,17 @@ def _start_error(message: str, *, code: str | None = None, status_code: int = 40
     return JSONResponse(payload, status_code=status_code)
 
 
-async def _parse_start_run(
+def _parse_start_fields(
     body: object,
     defaults: _StartRunDefaults,
 ) -> _StartRunCommand | JSONResponse:
-    """Parse and validate one start-run body.
-
-    The handler only schedules the run; everything a bad request can reject is decided here,
-    including the target-Task checks against the EMS and the pure-A2A mapping.
-    """
+    """Parse the typed fields of one start-run body without touching the EMS."""
     if not isinstance(body, dict):
         return _start_error("The request body must be a JSON object.", code="body_not_object")
     scenario = body.get("scenario", defaults.scenario)
     mode = body.get("mode", defaults.mode)
     protocol = body.get("protocol", defaults.protocol)
-    protocol_key = str(protocol)
-    protocol_defaults = defaults.protocol_defaults.get(protocol_key, {})
+    protocol_defaults = defaults.protocol_defaults.get(str(protocol), {})
     # The page sends only the protocol; the backend owns each request form's hop so a stale
     # browser value can never send standard A2A through the A2A-T discovery path.
     transport = body.get("transport") or protocol_defaults.get("transport") or defaults.transport
@@ -491,119 +486,6 @@ async def _parse_start_run(
             "targetServerTaskId and targetServerContextId must be provided together.",
             code="target_server_pair_required",
         )
-    if resolved_target_task:
-        if protocol not in (PROTOCOL_A2A_T, PROTOCOL_PURE):
-            return _start_error(
-                "A Modify-only run requires A2A-T or pure A2A.",
-                code="target_protocol_unsupported",
-            )
-        # The picker always reads the vendor EMS from this process, while a pure run's own hop
-        # is the OSS Agent (direct). What matters is that the page can validate the vendor
-        # Task; an A2A-T run additionally continues that same Task directly.
-        if defaults.config.discovery != DISCOVERY_EMS or (
-            protocol == PROTOCOL_A2A_T and discovery != DISCOVERY_EMS
-        ):
-            return _start_error(
-                "The task picker is available only with EMS discovery.",
-                code="target_discovery_unsupported",
-            )
-        try:
-            task = await read_task(defaults.config, resolved_target_task)
-        except EmsConfigError as exc:
-            return _start_error(str(exc), code="ems_not_configured", status_code=503)
-        except EmsError as exc:
-            return _start_error(
-                f"The target Task could not be read: {exc}",
-                code="ems_unavailable",
-                status_code=502,
-            )
-        if task is None:
-            return _start_error(
-                "The target Task does not exist on the EMS.",
-                code="target_missing",
-                status_code=409,
-            )
-        if task.get("state") not in MODIFIABLE_STATES:
-            payload = {
-                "error": (
-                    "The target Task is not in a modifiable state (SUBMITTED or WORKING); "
-                    "refresh the task list and choose another one."
-                ),
-                "code": "target_not_modifiable",
-                "state": task.get("state"),
-            }
-            return JSONResponse(payload, status_code=409)
-        task_context = task.get("contextId")
-        if isinstance(task_context, str) and task_context and task_context != resolved_target_context:
-            return _start_error(
-                "The target Task context does not match the EMS Task.",
-                code="target_context_mismatch",
-                status_code=409,
-            )
-        if protocol == PROTOCOL_PURE and discovery == DISCOVERY_EMS:
-            # A direct standard-A2A Modify addresses the vendor Task itself: targetTaskId is
-            # the wire taskId, and there is no outer Task to name.
-            if resolved_server_task:
-                return _start_error(
-                    "A direct standard-A2A Modify addresses the vendor Task; drop "
-                    "targetServerTaskId/targetServerContextId.",
-                    code="target_server_not_used",
-                )
-        elif protocol == PROTOCOL_PURE:
-            # The vendor Task is only the picker's identity. The message must continue the
-            # A2A peer's outer Task, and only a pure run that observed this vendor Task knows
-            # that id. Refuse rather than send a message the peer would treat as a new Task.
-            if not resolved_server_task:
-                return _start_error(
-                    "A pure-A2A Modify needs the A2A peer's Task and context "
-                    "(targetServerTaskId/targetServerContextId).",
-                    code="target_server_pair_required",
-                )
-            mapping = await _pure_run_mapping(defaults.client_store)
-            mapped = mapping.get(resolved_target_task)
-            if mapped != (resolved_server_task, resolved_server_context):
-                return _start_error(
-                    "No pure-A2A run of this page owns the target Task; create the "
-                    "Task from this page first or use the A2A-T request form.",
-                    code="target_server_mapping_missing",
-                    status_code=409,
-                )
-    elif resolved_server_task:
-        return _start_error(
-            "targetServerTaskId/targetServerContextId require targetTaskId.",
-            code="target_pair_required",
-        )
-    requested_scenarios = defaults.scenarios_by_protocol.get(
-        protocol_key,
-        (PURE_PROTOCOL_SCENARIOS if protocol == PROTOCOL_PURE else defaults.scenario_names),
-    )
-    if resolved_target_task and protocol == PROTOCOL_PURE and scenario in defaults.scenario_names:
-        # A pure Modify carries the operator's text; the scenario only labels the run and
-        # supplies the Modify example. It is not a request form the pure list curates.
-        requested_scenarios = (scenario,)
-    if scenario not in requested_scenarios:
-        return _start_error(
-            f"Unsupported scenario for protocol {protocol}: {scenario}; "
-            f"expected one of {requested_scenarios}"
-        )
-    if mode not in UI_MODES:
-        return _start_error(f"Unsupported mode: {mode}; expected one of {UI_MODES}")
-    if protocol not in SUPPORTED_PROTOCOLS:
-        return _start_error(
-            f"Unsupported protocol: {protocol}; expected one of {SUPPORTED_PROTOCOLS}"
-        )
-    if transport not in SUPPORTED_TRANSPORTS:
-        return _start_error(
-            f"Unsupported transport: {transport}; expected one of {SUPPORTED_TRANSPORTS}"
-        )
-    if discovery not in SUPPORTED_DISCOVERY_MODES:
-        return _start_error(
-            f"Unsupported discovery: {discovery}; expected one of {SUPPORTED_DISCOVERY_MODES}"
-        )
-    if intent_mode not in SUPPORTED_INTENT_MODES:
-        return _start_error(
-            f"Unsupported intent mode: {intent_mode}; expected one of {SUPPORTED_INTENT_MODES}"
-        )
     return _StartRunCommand(
         scenario=str(scenario),
         mode=str(mode),
@@ -625,6 +507,171 @@ async def _parse_start_run(
         target_server_context_id=resolved_server_context or None,
         raw_source=body.get("source"),
     )
+
+
+async def _validate_target_task(
+    command: _StartRunCommand,
+    defaults: _StartRunDefaults,
+) -> JSONResponse | None:
+    """Validate a Modify target against the EMS and the pure-A2A run mapping."""
+    target_task = command.target_task_id or ""
+    target_context = command.target_context_id or ""
+    server_task = command.target_server_task_id or ""
+    server_context = command.target_server_context_id or ""
+    protocol = command.protocol
+    discovery = command.discovery
+    if not target_task:
+        if server_task:
+            return _start_error(
+                "targetServerTaskId/targetServerContextId require targetTaskId.",
+                code="target_pair_required",
+            )
+        return None
+    if protocol not in (PROTOCOL_A2A_T, PROTOCOL_PURE):
+        return _start_error(
+            "A Modify-only run requires A2A-T or pure A2A.",
+            code="target_protocol_unsupported",
+        )
+    # The picker always reads the vendor EMS from this process, while a pure run's own hop
+    # is the OSS Agent (direct). What matters is that the page can validate the vendor
+    # Task; an A2A-T run additionally continues that same Task directly.
+    if defaults.config.discovery != DISCOVERY_EMS or (
+        protocol == PROTOCOL_A2A_T and discovery != DISCOVERY_EMS
+    ):
+        return _start_error(
+            "The task picker is available only with EMS discovery.",
+            code="target_discovery_unsupported",
+        )
+    try:
+        task = await read_task(defaults.config, target_task)
+    except EmsConfigError as exc:
+        return _start_error(str(exc), code="ems_not_configured", status_code=503)
+    except EmsError as exc:
+        return _start_error(
+            f"The target Task could not be read: {exc}",
+            code="ems_unavailable",
+            status_code=502,
+        )
+    if task is None:
+        return _start_error(
+            "The target Task does not exist on the EMS.",
+            code="target_missing",
+            status_code=409,
+        )
+    if task.get("state") not in MODIFIABLE_STATES:
+        payload = {
+            "error": (
+                "The target Task is not in a modifiable state (SUBMITTED or WORKING); "
+                "refresh the task list and choose another one."
+            ),
+            "code": "target_not_modifiable",
+            "state": task.get("state"),
+        }
+        return JSONResponse(payload, status_code=409)
+    task_context = task.get("contextId")
+    if isinstance(task_context, str) and task_context and task_context != target_context:
+        return _start_error(
+            "The target Task context does not match the EMS Task.",
+            code="target_context_mismatch",
+            status_code=409,
+        )
+    if protocol == PROTOCOL_PURE and discovery == DISCOVERY_EMS:
+        # A direct standard-A2A Modify addresses the vendor Task itself: targetTaskId is
+        # the wire taskId, and there is no outer Task to name.
+        if server_task:
+            return _start_error(
+                "A direct standard-A2A Modify addresses the vendor Task; drop "
+                "targetServerTaskId/targetServerContextId.",
+                code="target_server_not_used",
+            )
+        return None
+    if protocol == PROTOCOL_PURE:
+        # The vendor Task is only the picker's identity. The message must continue the
+        # A2A peer's outer Task, and only a pure run that observed this vendor Task knows
+        # that id. Refuse rather than send a message the peer would treat as a new Task.
+        if not server_task:
+            return _start_error(
+                "A pure-A2A Modify needs the A2A peer's Task and context "
+                "(targetServerTaskId/targetServerContextId).",
+                code="target_server_pair_required",
+            )
+        mapping = await _pure_run_mapping(defaults.client_store)
+        if mapping.get(target_task) != (server_task, server_context):
+            return _start_error(
+                "No pure-A2A run of this page owns the target Task; create the "
+                "Task from this page first or use the A2A-T request form.",
+                code="target_server_mapping_missing",
+                status_code=409,
+            )
+    return None
+
+
+def _validate_run_choices(
+    command: _StartRunCommand,
+    defaults: _StartRunDefaults,
+) -> JSONResponse | None:
+    """Reject a scenario/mode/protocol/transport/discovery/intent combination."""
+    requested_scenarios = defaults.scenarios_by_protocol.get(
+        command.protocol,
+        (
+            PURE_PROTOCOL_SCENARIOS
+            if command.protocol == PROTOCOL_PURE
+            else defaults.scenario_names
+        ),
+    )
+    if (
+        command.target_task_id
+        and command.protocol == PROTOCOL_PURE
+        and command.scenario in defaults.scenario_names
+    ):
+        # A pure Modify carries the operator's text; the scenario only labels the run and
+        # supplies the Modify example. It is not a request form the pure list curates.
+        requested_scenarios = (command.scenario,)
+    if command.scenario not in requested_scenarios:
+        return _start_error(
+            f"Unsupported scenario for protocol {command.protocol}: {command.scenario}; "
+            f"expected one of {requested_scenarios}"
+        )
+    if command.mode not in UI_MODES:
+        return _start_error(f"Unsupported mode: {command.mode}; expected one of {UI_MODES}")
+    if command.protocol not in SUPPORTED_PROTOCOLS:
+        return _start_error(
+            f"Unsupported protocol: {command.protocol}; expected one of {SUPPORTED_PROTOCOLS}"
+        )
+    if command.transport not in SUPPORTED_TRANSPORTS:
+        return _start_error(
+            f"Unsupported transport: {command.transport}; expected one of {SUPPORTED_TRANSPORTS}"
+        )
+    if command.discovery not in SUPPORTED_DISCOVERY_MODES:
+        return _start_error(
+            f"Unsupported discovery: {command.discovery}; expected one of {SUPPORTED_DISCOVERY_MODES}"
+        )
+    if command.intent_mode not in SUPPORTED_INTENT_MODES:
+        return _start_error(
+            f"Unsupported intent mode: {command.intent_mode}; expected one of {SUPPORTED_INTENT_MODES}"
+        )
+    return None
+
+
+async def _parse_start_run(
+    body: object,
+    defaults: _StartRunDefaults,
+) -> _StartRunCommand | JSONResponse:
+    """Parse and validate one start-run body.
+
+    The handler only schedules the run; everything a bad request can reject is decided here,
+    including the target-Task checks against the EMS and the pure-A2A mapping.
+    """
+    parsed = _parse_start_fields(body, defaults)
+    if isinstance(parsed, JSONResponse):
+        return parsed
+    error = await _validate_target_task(parsed, defaults)
+    if error is not None:
+        return error
+    error = _validate_run_choices(parsed, defaults)
+    if error is not None:
+        return error
+    return parsed
 
 
 def create_app(
