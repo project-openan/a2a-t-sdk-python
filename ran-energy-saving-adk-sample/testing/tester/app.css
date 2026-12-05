@@ -547,6 +547,30 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   padding: 14px 18px;
   border-bottom: 1px solid var(--g200);
 }
+
+/* ---------- standalone run-detail page ---------- */
+.detail-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--g200);
+  background: var(--white);
+}
+.detail-run { font-family: var(--mono); font-size: 12px; color: var(--g700); }
+.detail-nav .status-line { flex: 1; }
+body.detail-mode header.top,
+body.detail-mode main.main,
+body.detail-mode .drawer-backdrop { display: none !important; }
+body.detail-mode .drawer {
+  position: static;
+  width: 100%;
+  height: auto;
+  min-height: calc(100vh - 48px);
+  border-left: 0;
+  box-shadow: none;
+}
+body.detail-mode .drawer-body { overflow: visible; }
 .drawer-head h2 { margin: 0; font-size: 14px; }
 .drawer-body { overflow: auto; padding: 16px 18px 40px; display: grid; gap: 16px; }
 .diff-block { border: 1px solid var(--g200); }

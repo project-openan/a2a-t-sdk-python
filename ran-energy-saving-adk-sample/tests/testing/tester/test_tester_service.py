@@ -33,9 +33,15 @@ from shared.run_constants import (
 )
 from testing.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog
 from testing.corpus.followup import followup_input, is_blocked_case
-from testing.corpus.runner import load_cases
-from testing.tester import service
-from testing.tester.service import (
+from testing.corpus.runner import (
+    STAGE_ERROR,
+    STAGE_FAILED,
+    STAGE_PASSED,
+    STAGE_RECORDED,
+    load_cases,
+)
+from testing.tester import constants, service, verdicts
+from testing.tester.constants import (
     ALL_STAGES,
     CASE_CANCELLED,
     CASE_ERROR,
@@ -48,20 +54,16 @@ from testing.tester.service import (
     DEFAULT_ROUNDS,
     MAX_CONCURRENCY,
     MAX_ROUNDS,
-    STAGE_ERROR,
-    STAGE_FAILED,
-    STAGE_PASSED,
-    STAGE_RECORDED,
     STAGE_SKIPPED,
     STAGE_WAITING,
     STAGE_WARNING,
-    CaseItem,
-    EvalBatchManager,
-    StageResult,
-    _apply_assertion,
-    _Batch,
-    _pairs,
+    TASK_STATE_WORKING,
+    TRACE_SETTLE_SECONDS,
 )
+from testing.tester.models import CaseItem, StageResult, _Batch
+from testing.tester.service import EvalBatchManager
+from testing.tester.snapshots import _pairs
+from testing.tester.verdicts import _apply_assertion
 
 MODE_SCRIPTED = "scripted"
 
@@ -630,12 +632,12 @@ def test_a_vendor_baseline_needs_the_acceptance_evidence() -> None:
     run.remote_context_id = "ctx-1"
     run.latest_task_state = TASK_STATE_SUBMITTED
 
-    assert not service._baseline_continuable(
+    assert not verdicts._baseline_continuable(
         run, PROTOCOL_A2A_T, "ems", TASK_STATE_SUBMITTED
     )
 
     run.server_intent = {"Operation type": "Create"}
-    assert service._baseline_continuable(run, PROTOCOL_A2A_T, "ems", TASK_STATE_SUBMITTED)
+    assert verdicts._baseline_continuable(run, PROTOCOL_A2A_T, "ems", TASK_STATE_SUBMITTED)
 
 
 async def test_negotiation_without_expected_rounds_ends_on_the_first_response(
@@ -1602,7 +1604,7 @@ def test_the_modify_baseline_is_a_one_day_region_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The default fixture covers the day so a Modify's "keep the rest unchanged" has a rest."""
-    from testing.tester.service import _baseline_request
+    from testing.tester.verdicts import _baseline_request
 
     monkeypatch.setenv("A2AT_SAMPLE_EMS_REGION", "OtherRegion")
 
@@ -1615,7 +1617,7 @@ def test_the_modify_baseline_is_a_one_day_region_task(
 
 def test_a_case_can_override_the_paired_baseline() -> None:
     """A row whose prior task is not the shared fixture states its own paired Create."""
-    from testing.tester.service import _baseline_request
+    from testing.tester.verdicts import _baseline_request
 
     request = _baseline_request({"baseline": {"request": "Create the prior task."}})
 
@@ -4289,7 +4291,7 @@ def _final_run(*, final_state: str, error: str | None = None) -> RunState:
     run.status = "finished"
     run.result = ClientFlowResult(final_state=final_state, error=error)
     run.acceptance_copy = {"Operation type": "Create"}
-    run.latest_task_state = service.TASK_STATE_WORKING
+    run.latest_task_state = TASK_STATE_WORKING
     return run
 
 
@@ -4502,13 +4504,13 @@ async def test_a_finished_run_prefetches_its_langfuse_columns(
         return [], ""
 
     monkeypatch.setattr(service, "build_trace_columns", fake_build)
-    monkeypatch.setattr(service, "TRACE_PREFETCH_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(constants, "TRACE_PREFETCH_DELAY_SECONDS", 0.0)
     manager = _manager(tmp_path, _FakeRuns(_finish))
     manager._trace_config = _langfuse_config()
     trace_id = "0123456789abcdef0123456789abcdef"
     run = SimpleNamespace(
         run_id="run-1",
-        finished_at=time.monotonic() - service.TRACE_SETTLE_SECONDS - 1,
+        finished_at=time.monotonic() - TRACE_SETTLE_SECONDS - 1,
         langfuse={"traceId": trace_id},
     )
 
@@ -4537,7 +4539,7 @@ async def test_a_run_fetched_too_early_is_cached_unsettled(
         return [], ""
 
     monkeypatch.setattr(service, "build_trace_columns", fake_build)
-    monkeypatch.setattr(service, "TRACE_PREFETCH_DELAY_SECONDS", 0.0)
+    monkeypatch.setattr(constants, "TRACE_PREFETCH_DELAY_SECONDS", 0.0)
     manager = _manager(tmp_path, _FakeRuns(_finish))
     manager._trace_config = _langfuse_config()
     run = SimpleNamespace(
