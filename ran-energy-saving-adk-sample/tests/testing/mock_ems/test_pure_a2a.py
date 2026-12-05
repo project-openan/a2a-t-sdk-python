@@ -158,21 +158,19 @@ async def test_a_pure_modify_is_inspected_like_a_create() -> None:
     assert state.kind == "target"
 
 
-async def test_a_complete_pure_modify_is_executed() -> None:
+async def test_a_complete_pure_modify_is_executed_on_the_existing_task() -> None:
+    """A Modify that needs no negotiation must run, not answer with the Task's current snapshot."""
     handler = _handler()
     task = _settled_task()
+    text = "Modify Region A: guarantee {08:00-12:00,10Mbps} and {12:00-18:00,5Mbps}."
 
     outcome = await handler.handle(
-        _context(
-            "Modify Region A: guarantee {08:00-12:00,10Mbps} and {12:00-18:00,5Mbps}.",
-            task=task,
-            task_id=task.id,
-            context_id=task.context_id,
-        )
+        _context(text, task=task, task_id=task.id, context_id=task.context_id)
     )
 
     assert outcome.input_required_task is None
     assert outcome.task_request is not None
+    assert outcome.resume_prompt == text
 
 
 async def test_an_unserved_region_opens_an_information_question() -> None:
@@ -266,6 +264,74 @@ async def test_a_region_answer_resumes_with_the_named_region() -> None:
     assert outcome.resume_prompt is not None
     assert "Negotiated region (authoritative): The region is Region Z." in outcome.resume_prompt
     assert handler.state_for(task.id) is None
+
+
+async def test_a_prose_target_with_overlapping_windows_opens_a_target_negotiation() -> None:
+    """The corpus writes its target in prose ("10 Mbit/s from 08:00 to 12:00")."""
+    handler = _handler()
+
+    outcome = await handler.handle(
+        _context(
+            "The guaranteed bandwidth needs to be modified to 10 Mbit/s from 08:00 to 12:00 "
+            "and 5 Mbit/s from 11:00 to 18:00."
+        )
+    )
+
+    task = outcome.input_required_task
+    assert task is not None
+    state = handler.state_for(task.id)
+    assert state is not None
+    assert state.kind == "target"
+
+
+async def test_a_prose_long_outage_opens_a_feasibility_question() -> None:
+    handler = _handler()
+
+    outcome = await handler.handle(
+        _context(
+            "Due to a power outage from 08:00 to 18:00 on Day 2, modify the guaranteed "
+            "throughput to 10 Mbps."
+        )
+    )
+
+    task = outcome.input_required_task
+    assert task is not None
+    state = handler.state_for(task.id)
+    assert state is not None
+    assert state.kind == "feasibility"
+
+
+async def test_a_feasibility_answer_above_the_floor_asks_again_and_the_floor_resolves() -> None:
+    handler = _handler()
+    first = await handler.handle(
+        _context(
+            "Due to a power outage from 08:00 to 18:00 on Day 2, modify the guaranteed "
+            "throughput to 10 Mbps."
+        )
+    )
+    task = first.input_required_task
+    assert task is not None
+
+    still_high = await handler.handle(
+        _context(
+            "OK, lower the guaranteed throughput to 5Mbps during the outage.",
+            task=task,
+            task_id=task.id,
+            context_id=task.context_id,
+        )
+    )
+    assert still_high.input_required_task is task
+
+    resolved = await handler.handle(
+        _context(
+            "Lower the guaranteed throughput to 2Mbps during the outage.",
+            task=task,
+            task_id=task.id,
+            context_id=task.context_id,
+        )
+    )
+    assert resolved.resume_prompt is not None
+    assert "2Mbps" in resolved.resume_prompt
 
 
 async def test_a_counter_proposal_gets_a_second_proposal_then_resolves() -> None:

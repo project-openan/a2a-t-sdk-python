@@ -203,6 +203,147 @@ async def test_executor_short_circuits_without_calling_the_inner_executor() -> N
     assert inner.contexts == []
 
 
+class _ResumeExecutor(RecordingExecutor):
+    """Inner executor recording resumed prompts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.resumed: list[str] = []
+
+    async def execute_resumed(
+        self,
+        context: RequestContext,
+        event_queue: EventQueue,
+        *,
+        prompt: str,
+    ) -> None:
+        del event_queue
+        self.resumed.append(prompt)
+
+
+class _EchoGate:
+    """Gate test double returning an execution outcome for the request it receives."""
+
+    async def handle(self, context: RequestContext) -> NegotiationOutcome:
+        return NegotiationOutcome.execution(context)
+
+
+class _SlowExecutor(AgentExecutor):
+    """Inner executor that stays running until the test releases it."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.order: list[str] = []
+
+    async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
+        del event_queue
+        self.order.append(f"start:{context.context_id}")
+        self.started.set()
+        await self.release.wait()
+        self.order.append(f"end:{context.context_id}")
+
+    async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
+        del context, event_queue
+
+
+async def test_a_resume_outcome_runs_the_existing_task() -> None:
+    """A pure Modify is a resume: it must execute, not return the Task's current snapshot."""
+    task = Task(
+        id="task-1",
+        context_id=CONTEXT_ID,
+        status=TaskStatus(state=TaskState.TASK_STATE_WORKING),
+    )
+    context = _make_context(current_task=task)
+    gate = FixedGate(NegotiationOutcome.resume(context, "Modify Region A: lower the rate."))
+    inner = _ResumeExecutor()
+    executor = NegotiationAgentExecutor(handler=cast(PreTaskNegotiationHandler, gate), inner=inner)
+
+    await executor.execute(context, RecordingEventQueue())
+
+    assert inner.resumed == ["Modify Region A: lower the rate."]
+
+
+async def test_a_follow_up_waits_for_the_running_execution_of_its_task() -> None:
+    """Two messages of one Task never run their executions concurrently."""
+    task = Task(
+        id="task-1",
+        context_id=CONTEXT_ID,
+        status=TaskStatus(state=TaskState.TASK_STATE_WORKING),
+    )
+    inner = _SlowExecutor()
+    executor = NegotiationAgentExecutor(
+        handler=cast(PreTaskNegotiationHandler, _EchoGate()),
+        inner=inner,
+    )
+
+    first = asyncio.create_task(executor.execute(_make_context(current_task=task), RecordingEventQueue()))
+    await asyncio.wait_for(inner.started.wait(), timeout=2)
+    second = asyncio.create_task(
+        executor.execute(_make_context(current_task=task), RecordingEventQueue())
+    )
+    await asyncio.sleep(0.05)
+
+    assert inner.order == [f"start:{CONTEXT_ID}"]
+
+    inner.release.set()
+    await asyncio.gather(first, second)
+
+    assert inner.order == [
+        f"start:{CONTEXT_ID}",
+        f"end:{CONTEXT_ID}",
+        f"start:{CONTEXT_ID}",
+        f"end:{CONTEXT_ID}",
+    ]
+
+
+class _SequenceGate:
+    """Gate test double returning one prepared outcome per call, in order."""
+
+    def __init__(self, outcomes: list[NegotiationOutcome]) -> None:
+        self._outcomes = list(outcomes)
+        self.calls = 0
+
+    async def handle(self, context: RequestContext) -> NegotiationOutcome:
+        del context
+        self.calls += 1
+        return self._outcomes[min(self.calls, len(self._outcomes)) - 1]
+
+
+async def test_a_follow_up_question_is_published_while_the_baseline_runs() -> None:
+    """The handler is not serialized: a question must publish even during a running execution."""
+    task = Task(
+        id="task-1",
+        context_id=CONTEXT_ID,
+        status=TaskStatus(state=TaskState.TASK_STATE_WORKING),
+    )
+    message = Message(message_id="question", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
+    message.parts.add(text="The requested outage is infeasible.")
+    inner = _SlowExecutor()
+    gate = _SequenceGate(
+        [
+            NegotiationOutcome.execution(_make_context(current_task=task)),
+            NegotiationOutcome.task_input_required(message),
+        ]
+    )
+    executor = NegotiationAgentExecutor(handler=cast(PreTaskNegotiationHandler, gate), inner=inner)
+    first_queue = RecordingEventQueue()
+    second_queue = RecordingEventQueue()
+
+    first = asyncio.create_task(executor.execute(_make_context(current_task=task), first_queue))
+    await asyncio.wait_for(inner.started.wait(), timeout=2)
+    second = asyncio.create_task(executor.execute(_make_context(current_task=task), second_queue))
+    await asyncio.sleep(0.05)
+
+    assert gate.calls == 2
+    assert len(second_queue.events) == 1
+    assert isinstance(second_queue.events[0], TaskStatusUpdateEvent)
+    assert second_queue.events[0].status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+
+    inner.release.set()
+    await asyncio.gather(first, second)
+
+
 async def test_a_task_scoped_outcome_updates_the_existing_task() -> None:
     """A follow-up must answer with a Task event; a bare Message would fail the whole Task."""
     message = Message(message_id="question", role=Role.ROLE_AGENT, context_id=CONTEXT_ID)
