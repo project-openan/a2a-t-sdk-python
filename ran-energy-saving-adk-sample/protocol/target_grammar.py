@@ -28,7 +28,14 @@ __all__ = [
     "has_overlap",
     "has_segment",
     "normalize_text",
+    "parse_rates",
 ]
+
+#: The unit spellings of one throughput rate. The operator corpus, the vendor and the decision
+#: model each write a different one; they name the same rate, and the canonical form is ``Mbps``.
+#: The lookahead only stops a longer Latin word (``Mbitrate``) from matching; it deliberately
+#: accepts a CJK character right after the unit (``2Mbps的``).
+_RATE_UNIT: Final[str] = r"(?:Mbps|Mbit/s|Mbit)(?![A-Za-z])"
 
 #: One window followed by its rate. Prose such as ``08:00 to 18:00`` without a rate never matches,
 #: and a rate followed by a window (``10Mbps during 08:00-18:00``) never matches either.
@@ -39,10 +46,14 @@ _SEGMENT_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"(?P<end>\d{1,2}:\d{2})\s*"
     r"[,:：，、]\s*"
     r"(?P<rate>\d+(?:\.\d+)?)\s*"
-    # The operator corpus and the vendor both spell the rate as ``Mbit/s``; it is the same
-    # target and the canonical form is always ``Mbps``.
-    r"(?:Mbps|Mbit/s)"
-    r"\s*\}?",
+    + _RATE_UNIT
+    + r"\s*\}?",
+    re.IGNORECASE,
+)
+
+#: One plain rate outside a target segment, e.g. "reduce the target from 10Mbps to 2Mbps".
+_RATE_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"(?P<rate>\d+(?:\.\d+)?)\s*" + _RATE_UNIT,
     re.IGNORECASE,
 )
 
@@ -106,6 +117,20 @@ def find_segments(text: object) -> list[TargetSegment]:
             continue
         segments.append(TargetSegment(start, end, float(match.group("rate")), match.group(0)))
     return segments
+
+
+def parse_rates(text: object) -> list[float]:
+    """Return the numeric throughput rates stated in one text, in source order.
+
+    Args:
+        text: any value a caller may hold; non-strings yield no rates.
+
+    Returns:
+        The rates in Mbps; every unit spelling of :data:`_RATE_UNIT` parses the same.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return []
+    return [float(match.group("rate")) for match in _RATE_PATTERN.finditer(text)]
 
 
 def format_segments(segments: list[TargetSegment]) -> str:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Mapping
 from typing import Final
 
@@ -14,23 +13,15 @@ from a2a_t.core.metadata import (
     NEGOTIATION_T_EXTENSION_URI,
 )
 from google.protobuf.json_format import ParseDict, ParseError
+from shared.run_constants import TERMINAL_TASK_STATE_NAMES
 from shared.sse_event_consumer import normalize_event, stream_response_payload
 from shared.trace import record_span
-
-_LOGGER = logging.getLogger("ran_energy_saving.ems_client")
 
 #: Sentinel meaning "this task did not select a run directory".
 _WIRE_UNSET: Final[object] = object()
 
 #: Task states that end a poll. The vendor spells cancellation with one ``L``.
-EMS_TERMINAL_STATES: Final[frozenset[str]] = frozenset(
-    {
-        "TASK_STATE_COMPLETED",
-        "TASK_STATE_CANCELED",
-        "TASK_STATE_FAILED",
-        "TASK_STATE_REJECTED",
-    }
-)
+EMS_TERMINAL_STATES: Final[frozenset[str]] = TERMINAL_TASK_STATE_NAMES
 
 #: Default request budget of one EMS call.
 DEFAULT_EMS_CONNECT_TIMEOUT_SECONDS: Final[float] = 10.0

@@ -51,6 +51,7 @@ from shared.config import (
     TRACE_SPAN_LEVEL_MINIMAL,
     SampleConfig,
 )
+from shared.run_constants import TERMINAL_TASK_STATE_NAMES
 from shared.sdk_observability import langfuse_otlp_headers
 
 _LOGGER = logging.getLogger("ran_energy_saving.langfuse")
@@ -70,14 +71,7 @@ OBSERVATION_OUTPUT_ATTRIBUTE: Final[str] = "langfuse.observation.output"
 OBSERVATION_METADATA_PREFIX: Final[str] = "langfuse.observation.metadata."
 
 #: Task states that end a run; a reduced export keeps only the final status, not every WORKING push.
-_TERMINAL_STATUS_STATES: Final[frozenset[str]] = frozenset(
-    {
-        "TASK_STATE_COMPLETED",
-        "TASK_STATE_FAILED",
-        "TASK_STATE_REJECTED",
-        "TASK_STATE_CANCELED",
-    }
-)
+_TERMINAL_STATUS_STATES: Final[frozenset[str]] = TERMINAL_TASK_STATE_NAMES
 OBSERVATION_LEVEL_ATTRIBUTE: Final[str] = "langfuse.observation.level"
 OBSERVATION_STATUS_MESSAGE_ATTRIBUTE: Final[str] = "langfuse.observation.status_message"
 OBSERVATION_MODEL_ATTRIBUTE: Final[str] = "langfuse.observation.model.name"

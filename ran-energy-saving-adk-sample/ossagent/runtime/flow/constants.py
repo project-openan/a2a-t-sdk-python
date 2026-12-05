@@ -1,13 +1,9 @@
 """Constants of the A2A client flow."""
 
 
-import logging
 import re
 from typing import Final
 
-from a2a.types import (
-    TaskState,
-)
 from a2a_t.core.standard_templates import (
     FEASIBILITY_NEGOTIATION_ACCEPT_REJECT_URI,
     FEASIBILITY_NEGOTIATION_PROPOSE_URI,
@@ -21,32 +17,11 @@ from protocol.negotiation_kind import (
 )
 from shared.config import DEFAULT_HTTP_TIMEOUT_SECONDS
 
-_LOGGER = logging.getLogger("ran_energy_saving.client_flow")
-
-
 #: Short label carried in the text part of every message (the protocol content lives in metadata).
 TASK_REQUEST_LABEL: Final[str] = "create ran energy saving task"
 
 #: Short label of the follow-up Task-T that modifies an existing Task.
 TASK_MODIFY_LABEL: Final[str] = "modify ran energy saving task"
-
-#: Final state when a terminal Task state other than COMPLETED is reached.
-FINAL_STATE_TASK_REJECTED: Final[str] = "task_rejected"
-FINAL_STATE_TASK_FAILED: Final[str] = "task_failed"
-
-#: Final state when the event stream ends without a terminal event.
-FINAL_STATE_INCOMPLETE: Final[str] = "incomplete"
-
-#: Terminal Task states of the A2A SDK request handler.
-_TERMINAL_STATE_NAMES: Final[frozenset[str]] = frozenset(
-    TaskState.Name(state)
-    for state in (
-        TaskState.TASK_STATE_COMPLETED,
-        TaskState.TASK_STATE_CANCELED,
-        TaskState.TASK_STATE_FAILED,
-        TaskState.TASK_STATE_REJECTED,
-    )
-)
 
 #: Default maximum number of client sends; a backstop against a server that never terminates.
 DEFAULT_MAX_EXCHANGES: Final[int] = 16

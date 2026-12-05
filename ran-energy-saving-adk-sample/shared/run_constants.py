@@ -26,6 +26,18 @@ PURE_CLIENT_MAX_ROUNDS: Final[int] = 8
 #: but only after this state has already proven the Task was accepted.
 TASK_STATE_SUBMITTED: Final[str] = "TASK_STATE_SUBMITTED"
 
+#: A2A Task states that end a Task. The client flow, the EMS transports and the Langfuse exporter
+#: all need the same set; keeping one definition stops a new terminal state from being honoured in
+#: one of them only.
+TERMINAL_TASK_STATE_NAMES: Final[frozenset[str]] = frozenset(
+    {
+        "TASK_STATE_COMPLETED",
+        "TASK_STATE_CANCELED",
+        "TASK_STATE_FAILED",
+        "TASK_STATE_REJECTED",
+    }
+)
+
 #: Whether a client run creates a new A2A Task or continues a running one with a Modify Task-T.
 RUN_MODE_CREATE: Final[str] = "create"
 RUN_MODE_MODIFY: Final[str] = "modify"
