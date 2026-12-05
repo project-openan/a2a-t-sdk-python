@@ -26,7 +26,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
-from protocol.target_grammar import TargetSegment, find_segments, find_windows
+from protocol.target_grammar import TargetSegment, find_segments, find_windows, parse_rates
 from shared.models import NegotiationAreaOption, NegotiationDecision, NegotiationProposeView
 
 from ossagent.decision.grounding import normalize, present, server_entity_values, server_target_rates
@@ -37,9 +37,6 @@ ENTITY_FIELDS: Final[tuple[str, ...]] = ("operationType", "region", "siteList")
 
 #: Task-T fields the client may agree to change as part of a plan.
 MUTABLE_FIELDS: Final[tuple[str, ...]] = ("guaranteedThroughputTarget", "backgroundEvent")
-
-#: One plain rate in an affirmative sentence.
-_RATE: Final[re.Pattern[str]] = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*Mbps", re.IGNORECASE)
 
 #: One ``HH:MM`` clock value.
 _CLOCK: Final[re.Pattern[str]] = re.compile(r"([0-9]{1,2}):([0-9]{2})")
@@ -212,7 +209,7 @@ def throughput_floor_violation(
     floor = policy.min_throughput_mbps
     if floor is None:
         return None
-    rates = [value for item in server_target_rates(propose) for value in _rate_values(item)]
+    rates = sorted(server_target_rates(propose))
     if not rates:
         return None
     lowest = min(rates)
@@ -261,7 +258,7 @@ def agreed_target_value(
         A time-segmented target such as ``{08:00-18:00,2Mbps}``, or ``None`` when no concrete rate
         can be derived.
     """
-    rates = [value for item in server_target_rates(propose) for value in _rate_values(item)]
+    rates = sorted(server_target_rates(propose))
     if not rates:
         return None
     rate_text = f"{min(rates):g}Mbps"
@@ -348,14 +345,8 @@ def _preferred_option(options: Sequence[NegotiationAreaOption]) -> str | None:
 
 
 def _rate_values(text: str) -> list[float]:
-    """Return the numeric Mbps values of one text."""
-    values: list[float] = []
-    for match in _RATE.finditer(text):
-        try:
-            values.append(float(match.group(1)))
-        except ValueError:  # pragma: no cover - the regex only matches numbers
-            continue
-    return values
+    """Return the numeric throughput values of one text."""
+    return parse_rates(text)
 
 
 def _event_windows(value: object) -> tuple[tuple[str, str], ...]:

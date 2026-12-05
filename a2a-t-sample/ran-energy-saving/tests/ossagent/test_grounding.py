@@ -252,3 +252,20 @@ def test_a_prose_feasibility_target_grounds_the_accepted_segment() -> None:
     )
 
     assert ungrounded == []
+
+
+def test_a_proposal_written_in_mbit_per_second_grounds_a_mbps_target() -> None:
+    """The model repeats the request's ``Mbit/s``; it is the same rate as the target's ``Mbps``."""
+    propose = _propose(
+        "Reduce the throughput target from 10Mbit/s to 2Mbit/s for the outage period."
+    )
+    filled = {**_BASELINE, "guaranteedThroughputTarget": "{08:00~18:00,2Mbps}"}
+
+    ungrounded = find_ungrounded(
+        filled,
+        baseline=_BASELINE,
+        intent=_BASELINE,
+        propose=propose,
+    )
+
+    assert ungrounded == []

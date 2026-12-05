@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from protocol.target_grammar import find_segments
+from protocol.target_grammar import find_segments, parse_rates
 from shared.models import NegotiationProposeView
 
 
@@ -83,9 +83,6 @@ _INFEASIBLE_SENTENCE: Final[re.Pattern[str]] = re.compile(
     r"infeasible|not feasible|cannot|can ?not|unable|original request|不可行|无法|不能满足|原请求",
     re.IGNORECASE,
 )
-
-#: A plain rate in affirmative proposal prose ("reduce the target from 10Mbps to 2Mbps").
-_RATE_VALUE: Final[re.Pattern[str]] = re.compile(r"\d+(?:\.\d+)?\s*Mbps", re.IGNORECASE)
 
 #: One served-area value following a label in affirmative prose.
 _AREA_VALUE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
@@ -189,14 +186,17 @@ def server_target_segments(propose: NegotiationProposeView) -> set[str]:
     return segments
 
 
-def server_target_rates(propose: NegotiationProposeView) -> set[str]:
-    """Return the plain Mbps rates an affirmative proposal sentence offers.
+def server_target_rates(propose: NegotiationProposeView) -> set[float]:
+    """Return the plain rates an affirmative proposal sentence offers.
 
     A feasibility proposal often states its revised target in prose
     ("reduce the throughput target from 10Mbps to 2Mbps for the outage period") without the
     ``{HH:MM-HH:MM,NMbps}`` notation. The accepted value is still grounded by that sentence.
+
+    Rates are numeric, so a proposal written in ``Mbit/s`` and a target written in ``Mbps``
+    compare equal.
     """
-    rates: set[str] = set()
+    rates: set[float] = set()
     for sentence in _sentences(propose.content):
         if _negated(sentence) and not _affirmative(sentence):
             continue
@@ -204,7 +204,7 @@ def server_target_rates(propose: NegotiationProposeView) -> set[str]:
             # A rate the proposal itself declares infeasible is the rejected baseline, never the
             # server's alternative; counting it would let the client "agree" to it.
             continue
-        rates.update(normalize(match.group(0)) for match in _RATE_VALUE.finditer(sentence))
+        rates.update(parse_rates(sentence))
     return rates
 
 
@@ -312,11 +312,7 @@ def find_ungrounded(
             missing = [item for item in value_segments if item not in segments]
             if not missing:
                 continue
-            value_rates = {
-                normalize(match.group(0))
-                for item in value_segments
-                for match in _RATE_VALUE.finditer(item)
-            }
+            value_rates = {rate for item in value_segments for rate in parse_rates(item)}
             if value_rates and value_rates <= server_target_rates(propose):
                 # The proposal offered the same rate in prose; the segment notation differs.
                 continue
@@ -339,9 +335,9 @@ def _basis_contains(basis: str, value: object) -> bool:
     return bool(text) and text in normalize(basis)
 
 
-def _basis_rates(basis: str) -> set[str]:
+def _basis_rates(basis: str) -> set[float]:
     """Return the rate values named by the decision basis."""
-    return {normalize(match.group(0)) for match in _RATE_VALUE.finditer(basis)} if basis else set()
+    return set(parse_rates(basis))
 
 
 def grounding_reask_text(propose: NegotiationProposeView, ungrounded: list[UngroundedValue]) -> str:

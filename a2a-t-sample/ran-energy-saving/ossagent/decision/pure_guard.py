@@ -24,10 +24,9 @@ The caller renders the sanitized decision with :func:`ossagent.decision.pure.pol
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
-from typing import Final
 
+from protocol.target_grammar import parse_rates
 from shared.models import NegotiationDecision, NegotiationProposeView
 
 from ossagent.decision.grounding import (
@@ -39,11 +38,6 @@ from ossagent.decision.grounding import (
 from ossagent.decision.manual_answer import asks_for_confirmation, ungrounded_answer_fields
 from ossagent.decision.policy import ClientPolicy
 
-#: One plain rate in a value. The vendor writes ``Mbps`` in its own messages but the model often
-#: repeats the request's ``Mbit/s``; both name the same unit and must ground alike.
-_RATE: Final[re.Pattern[str]] = re.compile(
-    r"([0-9]+(?:\.[0-9]+)?)\s*(?:Mbps|Mbit/s|Mbit)\b", re.IGNORECASE
-)
 
 def _asks_for_confirmation(propose: NegotiationProposeView) -> bool:
     """Return whether the proposal asks the client to confirm a plan."""
@@ -51,8 +45,8 @@ def _asks_for_confirmation(propose: NegotiationProposeView) -> bool:
 
 
 def _rate_values(text: str) -> list[float]:
-    """Return every Mbps value stated in one text, in order."""
-    return [float(match.group(1)) for match in _RATE.finditer(text)]
+    """Return every throughput value stated in one text, in order."""
+    return parse_rates(text)
 
 
 def _carried_target(decision: NegotiationDecision) -> str:
@@ -208,11 +202,8 @@ def sanitize_pure_decision(
     if basis and "guaranteedThroughputTarget" in unsupported:
         # A case condition states the acceptable rate, not the whole segment notation; the same
         # rule the A2A-T grounding uses lets its rates ground the target.
-        basis_rates = {normalize(match.group(0)) for match in _RATE.finditer(basis)}
-        target_rates = {
-            normalize(match.group(0))
-            for match in _RATE.finditer(str(filled.get("guaranteedThroughputTarget") or ""))
-        }
+        basis_rates = set(parse_rates(basis))
+        target_rates = set(parse_rates(str(filled.get("guaranteedThroughputTarget") or "")))
         if target_rates and target_rates <= basis_rates:
             unsupported.discard("guaranteedThroughputTarget")
     for name in sorted(unsupported):
@@ -221,8 +212,8 @@ def sanitize_pure_decision(
     floor = policy.min_throughput_mbps if apply_client_policy else None
     target = filled.get("guaranteedThroughputTarget")
     if floor is not None and isinstance(target, str):
-        rates = [float(match.group(1)) for match in _RATE.finditer(target)]
-        if rates and min(rates) < floor:
+        target_values = parse_rates(target)
+        if target_values and min(target_values) < floor:
             notes.append(
                 f"dropped guaranteedThroughputTarget={target!r}: below the client minimum of "
                 f"{floor:g} Mbps"

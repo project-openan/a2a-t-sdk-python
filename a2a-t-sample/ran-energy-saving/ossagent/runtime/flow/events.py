@@ -22,12 +22,12 @@ from protocol.messages import (
     normalize_negotiation_metadata,
     parse_negotiation_context,
 )
+from shared.run_constants import TERMINAL_TASK_STATE_NAMES
 from shared.sse_event_consumer import (
     normalize_event,
     stream_response_payload,
 )
 
-from ossagent.runtime.flow.constants import _TERMINAL_STATE_NAMES
 from ossagent.runtime.flow.models import ClientFlowError
 from ossagent.runtime.flow.vendor_frames import (
     _DEFAULT_INFERRED_MAX_ROUNDS,
@@ -41,7 +41,7 @@ _LOGGER = logging.getLogger("ran_energy_saving.client_flow")
 
 def is_terminal_event(event: Mapping[str, object]) -> bool:
     """Report whether one normalized event is a terminal Task state."""
-    return event.get("kind") == "status" and event.get("state") in _TERMINAL_STATE_NAMES
+    return event.get("kind") == "status" and event.get("state") in TERMINAL_TASK_STATE_NAMES
 
 
 def is_stop_event(event: Mapping[str, object]) -> bool:

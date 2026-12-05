@@ -56,6 +56,7 @@ from shared.run_constants import (
     RUN_MODE_CREATE,
     RUN_MODE_MODIFY,
     SUPPORTED_PROTOCOLS,
+    TERMINAL_TASK_STATE_NAMES,
 )
 from shared.sdk_env import SdkEnvFile
 from shared.sdk_observability import (
@@ -135,13 +136,8 @@ SUPPORTED_MODES: Final[tuple[str, ...]] = (MODE_AUTO, MODE_MANUAL, MODE_CONFIRM)
 #: A2A Task states that refuse a further message. A Modify checks the peer's outer Task too: a
 #: previous Modify can fail the outer Task while the vendor Task (the picker's identity) still
 #: looks active.
-_TERMINAL_A2A_STATES: Final[frozenset[TaskState]] = frozenset(
-    {
-        TaskState.TASK_STATE_COMPLETED,
-        TaskState.TASK_STATE_REJECTED,
-        TaskState.TASK_STATE_FAILED,
-        TaskState.TASK_STATE_CANCELED,
-    }
+_TERMINAL_A2A_STATES: Final[frozenset[int]] = frozenset(
+    TaskState.Value(name) for name in TERMINAL_TASK_STATE_NAMES
 )
 
 
