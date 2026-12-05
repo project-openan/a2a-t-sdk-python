@@ -16,8 +16,6 @@ invent a synonym.
 3. Code identifiers, config keys and API/DB values follow the code; this glossary does not rename
    them, including the `A2AT_SAMPLE_EMS_*` keys. 包名、配置键、API/DB 值以代码为准，本表不改名；
    `A2AT_SAMPLE_EMS_*` 等配置键保留现有前缀。
-4. Dated `docs-local/` history keeps its original wording; new notes follow this glossary.
-   `docs-local/` 中带日期的历史记录保留原措辞；新记录按本表。
 
 ## 1. Actors and topology / 角色与拓扑
 

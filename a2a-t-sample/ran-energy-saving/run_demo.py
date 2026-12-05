@@ -16,9 +16,9 @@ All background processes stream their output to the terminal live and interleave
 in a normal run, through a file follower under ``--keep-alive``). ``PYTHONPATH`` points at the sample
 root; the legacy ``src/`` tree is never imported.
 
-Every run gets its own ``.env`` (a copy of ``a2a-t-sample/.env`` or the sample ``.env`` with the
-run-level keys overridden) in a temporary run directory, so the shared configuration is never
-mutated. Language and model mode are process-level: they are written into the run ``.env`` and into
+Every run gets its own ``.env`` (a copy of the sample's ``.env``, or ``env.example`` when no
+``.env`` exists, with the run-level keys overridden) in a temporary run directory, so the shared
+configuration is never mutated. Language and model mode are process-level: they are written into the run ``.env`` and into
 the child environment (design D18).
 
 With ``--keep-alive``, the PID file also records the language and trace token of the background
@@ -78,7 +78,6 @@ from shared.sdk_observability import sdk_child_env
 
 #: The sample directory owns ``runs/`` and the SDK path; the launcher sits at its root.
 CASE_DIR = Path(__file__).resolve().parent
-SAMPLE_DIR = CASE_DIR.parent
 #: Launcher state (pids, logs, per-run .env). A second instance sets a different value so
 #: ``--stop`` only touches its own processes.
 RUN_DIR = Path(os.environ.get("A2AT_SAMPLE_RUN_DIR") or Path(tempfile.gettempdir()) / "a2at-ran-energy-saving-adk")
@@ -89,8 +88,8 @@ RUNS_DIR = Path(os.environ.get("A2AT_SAMPLE_RUNS_DIR") or CASE_DIR / "runs")
 TASK_DB_PATH = RUNS_DIR / "task-status.sqlite3"
 CLIENT_DB_PATH = RUNS_DIR / "client-state.sqlite3"
 
-#: Source ``.env`` candidates, in resolution order.
-ENV_CANDIDATES = (CASE_DIR / ".env", SAMPLE_DIR / ".env", SAMPLE_DIR / "env.example")
+#: Source ``.env`` candidates, in resolution order. The sample is its own project root.
+ENV_CANDIDATES = (CASE_DIR / ".env", CASE_DIR / "env.example")
 
 #: Webhook TLS files whose relative source paths are anchored to the sample root in the run ``.env``
 #: (the child processes run from ``RUN_DIR``, where relative paths do not resolve).
@@ -909,7 +908,7 @@ def _pump_pipe(stream: TextIO, log_handle: TextIO) -> None:
 def _preflight(python: str, source_env: Path | None) -> bool:
     """Check the source configuration and the runtime dependencies."""
     if source_env is None:
-        print("[run_demo] no source .env found; copy a2a-t-sample/env.example to a2a-t-sample/.env")
+        print("[run_demo] no source .env found; copy env.example to .env in the sample root")
         return False
     check = subprocess.run(
         [
@@ -917,7 +916,7 @@ def _preflight(python: str, source_env: Path | None) -> bool:
             "-c",
             "import a2a, a2a_t, google.adk, langgraph, langchain_openai, sse_starlette, starlette, uvicorn",
         ],
-        cwd=str(SAMPLE_DIR),
+        cwd=str(CASE_DIR),
         env=_child_env("en-US"),
         check=False,
         stdout=subprocess.DEVNULL,
@@ -925,7 +924,8 @@ def _preflight(python: str, source_env: Path | None) -> bool:
     )
     if check.returncode != 0:
         print(f"[run_demo] '{python}' is missing the sample dependencies.")
-        print(f"           Run:  cd {SAMPLE_DIR}  &&  uv pip install -r requirements.txt")
+        print(f"           Run:  cd {CASE_DIR}  &&  uv sync")
+        print(f"           or:   cd {CASE_DIR}  &&  pip install -e .")
         return False
     return True
 
