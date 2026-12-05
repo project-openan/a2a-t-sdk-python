@@ -1,10 +1,43 @@
 # 用例语料与测试台
 
-`testing/corpus` 是 `/tester` 的用例层：用例语料、期望、判定与报告。它不包含独立控制台；标注、审核、
-协议对比和 observe 控制台不在交付范围内。
+`testing/corpus` 是 `/tester` 的用例层：手工维护的 YAML 语料、期望、判定与报告。`cases/*.yaml` 是
+唯一来源，没有生成器；标注、审核、协议对比和 observe 控制台不在交付范围内。
 
-`cases/*.yaml` 由人工维护，没有生成器、没有 `--check`，YAML 是唯一来源。本文件说明一条用例从新增、
-修改、删除到离线与 live 验证的完整步骤，以及每一步必须同步修改的契约测试。
+## Get started
+
+1. **找模板**：在 `cases/` 找一条同操作类型的用例复制；文件名按
+   `<id>-<slug>-[blocked|pass|pass-with-terminology]-[Create|Modify].yaml`。
+2. **改用例**：先改 `user_input`、`expect.intent`、`expect.protocols.a2a-t.task_t`；再按“用例字段”
+   补齐 `id`、`name`、`dimension`、`operation`、`assert`、`runner`、`known_issue` 等必填项。
+3. **跑离线门禁**：不调用模型，先抓文件名、计数、键顺序和 schema 错误。
+4. **跑 live 验证**：单用例探针看 `intent` / `task_t` / `validate`；`send` / `negotiate` / `accepted`
+   用 `/tester` 批次，本地约定 4 并发、`stopAfter: accepted`。
+5. **看证据**：批次历史在 `runs/tester/<batchId>.json`，原始报文在 `runs/<runId>/wire.jsonl`。
+
+以下命令在样例根目录 `a2a-t-sample/ran-energy-saving` 下执行。
+
+```bash
+# 离线契约测试
+../../.venv/Scripts/python.exe -m pytest tests/testing/corpus -q
+
+# 单用例 live 探针（示例：case 26）
+A2AT_CORPUS_LIVE=1 A2AT_CORPUS_LIVE_ENV=.env A2AT_CORPUS_LIVE_IDS=26 \
+  ../../.venv/Scripts/python.exe -m pytest tests/testing/corpus/test_corpus_live_eval.py -q
+```
+
+批次 API 与报告口径见“验证与失败归类”。新增第 101+ 条用例时，先按“新增一条用例”第 6 步同步
+契约测试的预期总数，否则离线门禁会先红在计数上。
+
+### 你属于哪类改动
+
+| 你要做什么 | 先看 |
+|---|---|
+| 新增一条用例 | “新增一条用例（step by step）” |
+| 改 `user_input` 或期望 | “修改一条现有用例” |
+| 改 `validate` 或文件名 | “修改一条现有用例” + “validate 与发送/终态” |
+| 删除一条用例 | “删除一条用例” |
+| 加 `slot_errors` / `negotiation.messages` / `blocked_followup` | “可选期望块” |
+| 不确定字段是否合法 | “改动前先看：硬契约” |
 
 ## 目录与职责
 
