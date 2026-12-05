@@ -2,7 +2,6 @@
 
 
 import json
-import logging
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -11,8 +10,6 @@ from typing import Final
 from protocol.messages import (
     decode_extension_value,
 )
-
-_LOGGER = logging.getLogger("ran_energy_saving.client_flow")
 
 #: Typed fields a vendor Negotiation-T body spells on the wire. A body whose envelope the client
 #: cannot parse still contains them verbatim, so reading them from the raw value is the last-resort
