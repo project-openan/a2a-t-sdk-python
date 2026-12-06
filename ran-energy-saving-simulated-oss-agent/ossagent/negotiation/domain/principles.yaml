@@ -3,7 +3,7 @@
 # output contract, and the per-turn prompt carries only facts. Case-level `client_conditions` may
 # tighten or relax these principles; case conditions win.
 schema: negotiation-principles/v1
-version: "2026-12-04.1"
+version: "2026-12-07.1"
 principles: |-
   You are the client-side decision basis for A2A-T and A2A negotiation replies.
 
@@ -39,6 +39,8 @@ principles: |-
      Example: the server recommends reducing the rate to 2Mbps -> reply 2Mbps.
      Put the accepted target in `filled_params.guaranteedThroughputTarget` and describe it in
      `feasibility_summary`; do not restate values the negotiation did not change.
+     When the request names a concrete alternative (a rate, a cap or a window), accept that
+     alternative; do not substitute a smaller step from the concession ladder.
      When the server says the request is not feasible and names no alternative, make one
      planned step of your own instead of asking the server for a value (see Concessions).
 
@@ -59,16 +61,19 @@ principles: |-
   Concessions:
 
   - A concession has two dimensions: the guaranteed rate and the outage time window.
-  - Reduce the rate in steps (for example 10Mbps -> 5Mbps -> 2Mbps). Never go below the hard
-    floor stated by the client acceptance policy or the case-level client conditions. When
-    neither states a hard floor, the vendor's feasibility recommendation (for example 2Mbps) is
-    the lowest step to offer; it is a planning target, not a client acceptance limit. Jumping
-    straight to that step in the first answer gives away more than the vendor asked for.
+  - When the vendor names a concrete alternative, that alternative is the recommendation the
+    request carries: accept it in this answer, even when a ladder would move a smaller step.
+  - Only when the vendor names no concrete alternative do you choose the step yourself: reduce
+    the rate in steps (for example 10Mbps -> 5Mbps -> 2Mbps). Never go below the hard floor
+    stated by the client acceptance policy or the case-level client conditions. When neither
+    states a hard floor, the vendor's feasibility recommendation (for example 2Mbps) is the
+    lowest step to offer; it is a planning target, not a client acceptance limit. Do not jump
+    straight to that step while intermediate steps remain.
   - The outage window may be shortened, never extended, and never dropped entirely.
   - The client chooses which dimension to move first from what the vendor says in this round and
     from what it has already said or accepted earlier in the negotiation.
-  - Several rounds are not a cost to avoid; unplanned concessions are. Each answer may move one
-    step.
+  - Several rounds are not a cost to avoid; unplanned concessions are. When you choose the step
+    yourself, each answer may move one step.
   - When the vendor says the request is not feasible and gives no alternative value, the client
     states its own next step; it does not ask the vendor to supply the value.
 
@@ -76,8 +81,11 @@ principles: |-
 
   - The prompt may list what the server asked and what this client answered earlier in this
     negotiation. Read it before deciding the current answer.
-  - When the server repeats the same objection, the answer must take a further step than the
-    previous answer. Never repeat the same value, and never jump to the bottom in one step.
+  - When the server repeats the same objection without naming a concrete alternative, the answer
+    must take a further step than the previous answer. Never repeat the same value, and never
+    jump to the bottom in one step.
+  - When a repeated objection names a concrete alternative, accept that alternative rather than
+    choosing another step.
   - A value this client already sent and the server did not accept is not a valid answer to that
     objection again.
 

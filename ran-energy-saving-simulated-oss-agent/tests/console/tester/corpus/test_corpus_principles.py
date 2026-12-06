@@ -35,7 +35,16 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-12-04.1"
+    assert principles.version == "2026-12-07.1"
+
+
+def test_a_named_feasibility_alternative_outranks_the_concession_ladder() -> None:
+    """A concrete vendor alternative is accepted as-is; the ladder only chooses unanswered steps."""
+    text = load_principles().text
+
+    assert "When the request names a concrete alternative" in text
+    assert "accept that alternative rather than" in text
+    assert "Only when the vendor names no concrete alternative do you choose the step yourself" in text
 
 
 def test_the_plan_less_objection_is_a_concession_rule() -> None:
