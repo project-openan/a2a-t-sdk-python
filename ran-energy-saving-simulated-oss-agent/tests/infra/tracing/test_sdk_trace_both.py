@@ -1,0 +1,222 @@
+"""Tests of the ``both`` wiring of the A2A-T SDK observability (client side)."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+from a2a.client import ClientConfig
+from a2a.client.client import ClientCallContext
+from a2a_t.core.metadata import TASK_T_EXTENSION_URI
+from ossagent.a2a.a2at_client.flow import client_flow
+from ossagent.a2a.a2at_client.flow.client_flow import run_client_flow
+from ossagent.composition.wiring import client_runtime
+from data_model.run_constants import PROTOCOL_A2A_T, PROTOCOL_PURE
+
+from tests.support.decision_provider import ScriptedDecisionProvider
+
+_TRACEPARENT = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
+_TASK_T = """## Operation Type
+Create
+
+## Task Object
+A2ATestRegion
+
+## Task Target
+Maximize energy saving under the task context.
+
+## Task Context
+Time-segmented rate guarantee target: {08:00-12:00, 10Mbps}
+
+## Expected Output
+Output the intent report.
+"""
+
+
+def _config(**overrides: Any) -> SimpleNamespace:
+    """Build the subset of ``SampleConfig`` the client switch reads."""
+    values: dict[str, Any] = {
+        "trace_source": "local",
+        "sdk_otlp_endpoint": "",
+        "sdk_otlp_protocol": "http/protobuf",
+        "langfuse_base_url": "https://lf.example",
+        "langfuse_public_key": "",
+        "langfuse_secret_key": "",
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+@pytest.mark.asyncio
+async def test_local_mode_uses_the_plain_create_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_create(card: Any, client_config: Any = None) -> str:
+        del client_config
+        return f"plain:{card}"
+
+    def fail_wrap(*args: Any, **kwargs: Any) -> None:
+        del args, kwargs
+        pytest.fail("local mode must not wrap the client")
+
+    monkeypatch.setattr(client_runtime, "create_client", fake_create)
+    monkeypatch.setattr("a2a_t.observability.wrap_client", fail_wrap)
+
+    client = await client_runtime._make_a2a_client(
+        cast(Any, SimpleNamespace(agent_card="card")),
+        ClientConfig(),
+        protocol=PROTOCOL_A2A_T,
+        config=cast(Any, _config()),
+    )
+
+    assert client == "plain:card"
+
+
+@pytest.mark.asyncio
+async def test_both_mode_wraps_an_a2a_t_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapped: list[tuple[Any, Any]] = []
+
+    async def fake_create(card: Any, client_config: Any = None) -> str:
+        del card, client_config
+        return "raw-client"
+
+    def fake_wrap(client: Any, *, config: Any = None) -> str:
+        wrapped.append((client, config))
+        return "observed-client"
+
+    monkeypatch.setattr(client_runtime, "create_client", fake_create)
+    monkeypatch.setattr("a2a_t.observability.wrap_client", fake_wrap)
+
+    client = await client_runtime._make_a2a_client(
+        cast(Any, SimpleNamespace(agent_card="card")),
+        ClientConfig(),
+        protocol=PROTOCOL_A2A_T,
+        config=cast(Any, _config(trace_source="both")),
+    )
+
+    assert client == "observed-client"
+    assert wrapped[0][0] == "raw-client"
+    assert wrapped[0][1] is not None
+
+
+@pytest.mark.asyncio
+async def test_both_mode_leaves_pure_a2a_on_the_plain_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_create(card: Any, client_config: Any = None) -> str:
+        del client_config
+        return f"plain:{card}"
+
+    def fail_wrap(*args: Any, **kwargs: Any) -> None:
+        del args, kwargs
+        pytest.fail("pure A2A must not get SDK spans")
+
+    monkeypatch.setattr(client_runtime, "create_client", fake_create)
+    monkeypatch.setattr("a2a_t.observability.wrap_client", fail_wrap)
+
+    client = await client_runtime._make_a2a_client(
+        cast(Any, SimpleNamespace(agent_card="card")),
+        ClientConfig(),
+        protocol=PROTOCOL_PURE,
+        config=cast(Any, _config(trace_source="both")),
+    )
+
+    assert client == "plain:card"
+
+
+def test_call_context_only_carries_a_traceparent_when_asked() -> None:
+    with_trace = client_flow._call_context(
+        (TASK_T_EXTENSION_URI,), 5.0, traceparent=_TRACEPARENT
+    )
+    without_trace = client_flow._call_context((TASK_T_EXTENSION_URI,), 5.0)
+
+    assert with_trace.service_parameters is not None
+    assert without_trace.service_parameters is not None
+    assert with_trace.service_parameters["traceparent"] == _TRACEPARENT
+    assert "traceparent" not in without_trace.service_parameters
+
+
+class _PromptClient:
+    """SDK prompt-client double that renders one fixed Task-T."""
+
+    def generate_task_prompt_from_text(self, text: str, template_uri: str) -> SimpleNamespace:
+        del text
+        return SimpleNamespace(prompt_text=_TASK_T, template_uri=template_uri, extension_uri=None)
+
+
+class _CapturingTransport:
+    """Transport double that records the ClientCallContext of every send."""
+
+    def __init__(self) -> None:
+        self.contexts: list[ClientCallContext] = []
+        self._batch: list[dict[str, object]] = [
+            {
+                "kind": "status",
+                "task_id": "task-1",
+                "context_id": "ctx-1",
+                "state": "TASK_STATE_WORKING",
+            },
+            {
+                "kind": "artifact",
+                "task_id": "task-1",
+                "context_id": "ctx-1",
+                "artifact_id": "artifact-1",
+                "name": "energy saving intent report",
+                "data": {"summary": "done"},
+            },
+            {
+                "kind": "status",
+                "task_id": "task-1",
+                "context_id": "ctx-1",
+                "state": "TASK_STATE_COMPLETED",
+            },
+        ]
+
+    async def send(
+        self, request: Any, call_context: ClientCallContext
+    ) -> list[dict[str, object]]:
+        del request
+        self.contexts.append(call_context)
+        return list(self._batch)
+
+    async def cancel(self, task_id: str, call_context: ClientCallContext) -> None:
+        del task_id, call_context
+
+
+async def _run_flow(transport: _CapturingTransport, *, sdk_trace: bool) -> None:
+    await run_client_flow(
+        prompt_client=cast(Any, _PromptClient()),
+        transport=transport,
+        user_request="create ran energy saving task",
+        provider=ScriptedDecisionProvider([]),
+        language="en-US",
+        trace_sink=lambda span: None,
+        single_extension_per_message=False,
+        sdk_trace=sdk_trace,
+    )
+
+
+@pytest.mark.asyncio
+async def test_sdk_trace_passes_the_sample_traceparent_to_the_send(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client_flow, "current_traceparent", lambda: _TRACEPARENT)
+    transport = _CapturingTransport()
+
+    await _run_flow(transport, sdk_trace=True)
+
+    assert transport.contexts[0].service_parameters is not None
+    assert transport.contexts[0].service_parameters["traceparent"] == _TRACEPARENT
+
+
+@pytest.mark.asyncio
+async def test_without_sdk_trace_the_context_carries_no_traceparent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(client_flow, "current_traceparent", lambda: _TRACEPARENT)
+    transport = _CapturingTransport()
+
+    await _run_flow(transport, sdk_trace=False)
+
+    assert transport.contexts[0].service_parameters is not None
+    assert "traceparent" not in transport.contexts[0].service_parameters
+
