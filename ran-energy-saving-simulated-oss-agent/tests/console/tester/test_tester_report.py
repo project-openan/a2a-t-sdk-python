@@ -36,6 +36,7 @@ REFERENCE_HEADERS: tuple[str, ...] = (
     "交互报文",
     "仲裁人-EVAL-额外结果-执行轨迹",
     "仲裁人-EVAL-额外结果-任务状态",
+    "协商轮次",
     "协商触发",
     "协商成功",
     "执行状态",
@@ -199,13 +200,49 @@ def test_the_arbitration_row_carries_the_intent_diff_and_answer() -> None:
         "### Round 0 | Server | TASK_STATE_SUBMITTED"
     )
     assert row[20] == "SUCCESS"
-    assert row[21] == "false"
-    assert row[22] == "true"
-    assert row[23] == "passed"
-    assert row[24] == 10
-    assert row[25] == "通过"
-    assert row[26] in (None, "")
+    assert row[21] == 0
+    assert row[22] == "false"
+    assert row[23] == "true"
+    assert row[24] == "passed"
+    assert row[25] == 10
+    assert row[26] == "通过"
     assert row[27] in (None, "")
+    assert row[28] in (None, "")
+
+
+def test_the_arbitration_sheet_exports_the_observed_negotiation_rounds() -> None:
+    batch = _snapshot()
+    batch["items"][0]["stages"]["negotiate"]["actual"]["rounds"] = 2
+
+    rows = _reference_sheet(batch)
+    headers = [str(cell) for cell in rows[0]]
+
+    assert headers.index("协商轮次") == headers.index("仲裁人-EVAL-额外结果-任务状态") + 1
+    assert rows[1][headers.index("协商轮次")] == 2
+
+
+def test_the_arbitration_rounds_fall_back_to_the_answer_summary() -> None:
+    batch = _snapshot()
+    item = batch["items"][0]
+    item["stages"].pop("negotiate")
+    item["answer"]["negotiationSummary"]["negotiationRounds"] = 1
+
+    rows = _reference_sheet(batch)
+    headers = [str(cell) for cell in rows[0]]
+
+    assert rows[1][headers.index("协商轮次")] == 1
+
+
+def test_the_arbitration_rounds_stay_blank_without_a_run() -> None:
+    batch = _snapshot()
+    item = batch["items"][0]
+    item.pop("stages")
+    item["answer"] = None
+
+    rows = _reference_sheet(batch)
+    headers = [str(cell) for cell in rows[0]]
+
+    assert rows[1][headers.index("协商轮次")] in (None, "")
 
 
 def test_a_partial_row_names_the_stage_that_left_it_unproven() -> None:
@@ -261,7 +298,7 @@ def test_a_pure_a2a_row_leaves_the_intent_columns_blank_and_says_so() -> None:
     assert row[11] in (None, "")
     assert row[12] in (None, "")
     assert row[15] in (None, "")
-    assert "纯 A2A 未采集服务端意图" in str(row[27])
+    assert "纯 A2A 未采集服务端意图" in str(row[28])
 
 
 def test_a_row_without_a_server_payload_keeps_the_sdk_column_and_says_why() -> None:
@@ -275,7 +312,7 @@ def test_a_row_without_a_server_payload_keeps_the_sdk_column_and_says_why() -> N
     assert row[11] in (None, "")
     assert json.loads(str(row[12]))["Energy saving region"] == "SDKRegion"
     assert row[15] in (None, "")
-    assert "下游未返回结构化意图" in str(row[27])
+    assert "下游未返回结构化意图" in str(row[28])
 
 
 def test_a_validate_only_row_does_not_blame_the_downstream() -> None:
@@ -285,7 +322,7 @@ def test_a_validate_only_row_does_not_blame_the_downstream() -> None:
     item["answer"] = None
 
     rows = _reference_sheet(batch)
-    note = str(rows[1][27])
+    note = str(rows[1][28])
 
     assert "未执行发送阶段" in note
     assert "下游未返回结构化意图" not in note
@@ -304,7 +341,7 @@ def test_a_v2_item_without_export_fields_still_exports() -> None:
     assert row[0] in (None, "")
     assert row[11] in (None, "")
     assert row[17] in (None, "")
-    assert "本批次未采集意图" in str(row[27])
+    assert "本批次未采集意图" in str(row[28])
 
 
 def _write_wire(run_dir: Path, name: str, records: list[dict[str, Any]]) -> None:
@@ -534,6 +571,17 @@ def _with_interception() -> dict[str, Any]:
     return batch
 
 
+def test_the_results_sheet_exports_the_observed_negotiation_rounds() -> None:
+    batch = _snapshot()
+    batch["items"][0]["stages"]["negotiate"]["actual"]["rounds"] = 3
+
+    rows = _results_sheet(batch)
+    headers = [str(cell) for cell in rows[0]]
+
+    assert headers.index("协商轮次") == headers.index("执行状态") + 1
+    assert rows[1][headers.index("协商轮次")] == 3
+
+
 def test_the_results_sheet_carries_the_interception_columns() -> None:
     rows = _results_sheet(_with_interception())
     headers = rows[0]
@@ -623,15 +671,15 @@ def test_the_arbitration_note_names_a_langfuse_export_failure() -> None:
 
     rows = _reference_sheet(batch)
 
-    assert "Langfuse 导出失败" in str(rows[1][27])
-    assert "HTTP 403" in str(rows[1][27])
+    assert "Langfuse 导出失败" in str(rows[1][28])
+    assert "HTTP 403" in str(rows[1][28])
 
 
 def test_the_arbitration_note_names_a_failed_baseline() -> None:
     """The arbitration sheet is the comparison view; a baseline failure must not look silent."""
     rows = _reference_sheet(_with_baseline())
 
-    assert "Modify 基线 Create 失败" in str(rows[1][27])
+    assert "Modify 基线 Create 失败" in str(rows[1][28])
 
 
 def test_the_stage_diff_sheet_labels_interception_stages() -> None:
@@ -834,16 +882,16 @@ def test_the_langfuse_columns_follow_the_note_column() -> None:
     assert row[-7:] == tuple(values)
     assert rows[0][-7:] == REFERENCE_HEADERS[-7:]
     # The existing columns keep their letters and the note stays before the new block.
-    assert row[27] is None
-    assert sheet.cell(row=1, column=29).comment is not None
-    assert "Gross" in str(sheet.cell(row=1, column=29).comment.text)
+    assert row[28] is None
+    assert sheet.cell(row=1, column=30).comment is not None
+    assert "Gross" in str(sheet.cell(row=1, column=30).comment.text)
 
 
 def test_a_trace_failure_joins_the_note_cell() -> None:
     values: list[object] = [""] * 7
     rows, __ = _trace_sheet(_snapshot(), {"a" * 32: (values, "Langfuse 指标未取到：boom")})
 
-    assert rows[1][27] == "Langfuse 指标未取到：boom"
+    assert rows[1][28] == "Langfuse 指标未取到：boom"
     assert rows[1][-7:] == (None,) * 7
 
 
@@ -851,14 +899,14 @@ def test_a_run_without_trace_columns_keeps_blank_cells() -> None:
     rows = _reference_sheet(_snapshot())
 
     assert rows[1][-7:] == (None,) * 7
-    assert rows[1][27] is None
+    assert rows[1][28] is None
 
 
 def test_the_old_columns_are_unchanged_when_langfuse_is_not_requested() -> None:
     plain = _reference_sheet(_snapshot())
     rows, __ = _trace_sheet(_snapshot(), {"a" * 32: ([""] * 7, "")})
 
-    assert rows[1][:28] == plain[1][:28]
+    assert rows[1][:29] == plain[1][:29]
 
 
 def test_a_multi_round_report_keeps_round_second_and_langfuse_last() -> None:
@@ -878,4 +926,4 @@ def test_every_langfuse_header_carries_its_definition() -> None:
 
     commented = [cell.comment is not None for cell in sheet[1][-7:]]
     assert commented == [True] * 7
-    assert "S3 + S4" in str(sheet.cell(row=1, column=33).comment.text)
+    assert "S3 + S4" in str(sheet.cell(row=1, column=34).comment.text)

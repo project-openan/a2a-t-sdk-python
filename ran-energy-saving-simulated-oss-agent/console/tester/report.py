@@ -78,6 +78,7 @@ _REFERENCE_HEADER_KEYS: Final[tuple[str, ...]] = (
     "export_header_interaction",
     "export_header_trajectory",
     "export_header_task_state",
+    "export_header_negotiation_round",
     "export_header_negotiation_triggered",
     "export_header_negotiation_succeeded",
     "export_header_execution_status",
@@ -154,6 +155,7 @@ def write_report(
         messages.get("export_header_case_name"),
         messages.get("export_header_protocol"),
         messages.get("export_header_execution_status"),
+        messages.get("export_header_negotiation_round"),
         messages.get("export_header_verdict_reason"),
         messages.get("export_header_duration_ms"),
         messages.get("export_header_total_token_count"),
@@ -193,6 +195,7 @@ def write_report(
             item.get("name", ""),
             item.get("protocol", ""),
             item.get("status", ""),
+            _negotiation_rounds(item),
             verdict_reason(item, messages),
             item.get("durationMs", ""),
             token_map.get("total", ""),
@@ -219,7 +222,7 @@ def write_report(
             row.insert(3, item.get("round", 1))
         results.append(row)
     widths = [
-        12, 42, 10, 10, 40, 12, 12, 34,
+        12, 42, 10, 10, 10, 40, 12, 12, 34,
         10, 34, 34, 18, 40,
         10, 10, 10, 14, 48, 14, 14, 60,
         12, 12, 12, 12, 14, 12, 12, 12, 40,
@@ -543,7 +546,7 @@ def _write_reference_sheet(
             overflow.append((item, frames))
     widths = [
         34, 8, 10, 42, 10, 60, 48, 48, 14, 14, 60, 60, 60, 10, 60, 20, 60, 90, 50,
-        50, 16, 14, 10, 10, 10, 12, 40, 40,
+        50, 16, 10, 14, 10, 10, 10, 12, 40, 40,
         *TRACE_COLUMN_WIDTHS,
     ]
     if multi:
@@ -780,6 +783,7 @@ def _reference_row(
         wire_trajectory
         or render_trajectory(exchanges if isinstance(exchanges, list) else []),
         _task_state(item, answer),
+        _negotiation_rounds(item),
         _bool_cell(refs.get("negotiationExpected")),
         _negotiation_success(item, refs, answer),
         status,
@@ -921,6 +925,25 @@ def _split_cell(text: str) -> list[str]:
         text[index : index + _MAX_CELL_CHARS]
         for index in range(0, len(text), _MAX_CELL_CHARS)
     ]
+
+
+def _negotiation_rounds(item: Mapping[str, Any]) -> int | str:
+    """Return the observed negotiation rounds, empty when the run never negotiated.
+
+    The ``negotiate`` stage records the count when it runs. An older snapshot without the
+    stage falls back to the answer summary, which carries the same count.
+    """
+    stages = _map_of(item.get("stages"))
+    negotiate = _map_of(stages.get("negotiate"))
+    actual = negotiate.get("actual")
+    rounds = actual.get("rounds") if isinstance(actual, Mapping) else None
+    if isinstance(rounds, int) and not isinstance(rounds, bool):
+        return rounds
+    summary = _map_of(_map_of(item.get("answer")).get("negotiationSummary"))
+    rounds = summary.get("negotiationRounds")
+    if isinstance(rounds, int) and not isinstance(rounds, bool):
+        return rounds
+    return ""
 
 
 def _task_state(item: Mapping[str, Any], answer: Mapping[str, Any]) -> str:
