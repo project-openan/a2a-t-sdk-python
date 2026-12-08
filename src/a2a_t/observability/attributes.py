@@ -1,10 +1,30 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
 """A2A-T span attribute constants and wire-attribute extraction (structural, no a2a import)."""
 
 from __future__ import annotations
 
 import dataclasses
+import logging
 from collections.abc import Mapping
 from typing import Any, cast
+
+logger = logging.getLogger("a2at.observability")
 
 AttributeValue = str | int | bool
 
@@ -36,9 +56,13 @@ ATTR_A2A_MESSAGE_ID = "gen_ai.agent.a2a.message_id"
 ATTR_A2A_ROLE = "gen_ai.agent.a2a.role"
 ATTR_A2A_EXTENSIONS = "gen_ai.agent.a2a.extensions"
 ATTR_A2A_PARTS_NUMBER = "gen_ai.agent.a2a.parts.number"
+ATTR_A2A_CONFIG_ID = "gen_ai.agent.a2a.config_id"
 ATTR_A2A_PROTOCOL = "gen_ai.agent.a2a.protocol"
+ATTR_A2A_TRANSPORT = "gen_ai.agent.a2a.transport"
 ATTR_A2A_REQUEST = "gen_ai.agent.a2a.request"
 ATTR_A2A_RESPONSE = "gen_ai.agent.a2a.response"
+ATTR_A2AT_TEMPLATE_URI = "gen_ai.agent.a2at.template.uri"
+ATTR_A2AT_NEGOTIATION_TYPE = "gen_ai.agent.a2at.negotiation.type"
 ATTR_GEN_AI_OPERATION_NAME = "gen_ai.operation.name"
 ATTR_GEN_AI_CONVERSATION_ID = "gen_ai.conversation.id"
 ATTR_GEN_AI_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens"
@@ -52,6 +76,16 @@ ATTR_STREAMING = "streaming"
 DEFAULT_TASK_TYPE_REGEX = r"##\s*任务类型\(Task Type\)\s*\n+\s*(\S[^\n]*)"
 DEFAULT_NOTIFICATION_TOPIC_REGEX = r"##\s*通知主题\s*\n+\s*(\S[^\n]*)"
 DEFAULT_AUTHORIZATION_POLICY_OPERATION_TYPE_REGEX = r"##\s*授权策略的操作类型\s*\n+\s*(\S[^\n]*)"
+
+#: Metadata key carrying the content template URI (spec G, structural probe key).
+TEMPLATE_URI_METADATA_KEY = "templateUri"
+
+#: (template URI segment, negotiation type) — spec G negotiation.type values.
+_NEGOTIATION_TYPE_SEGMENTS: tuple[tuple[str, str], ...] = (
+    ("information-negotiation", "INFORMATION"),
+    ("target-negotiation", "TARGET"),
+    ("feasibility-negotiation", "FEASIBILITY"),
+)
 
 _EXTENSION_BASE = "https://projects.tmforum.org/a2aproject/telecommunication/extensions/"
 _TERMINAL_PERFORMATIVES = frozenset({"ACCEPT", "REJECT", "ABORT"})
@@ -156,6 +190,38 @@ NEGOTIATION_EXTENSION = "Negotiation-T"
 NEGOTIATION_SUFFIX = "-negotiation"
 
 
+def extract_template_uri(metadata: dict[str, Any]) -> str | None:
+    """Template URI from a normalized metadata dict (spec G); never raises.
+
+    Probes the exact ``templateUri`` key first, then any key whose lower-cased
+    spelling ends with ``templateuri`` (suffix variants of the same key).
+    Empty and non-string values are rejected (proto wire values may surface
+    as doubles/bools when mis-typed).
+    """
+    value = metadata.get(TEMPLATE_URI_METADATA_KEY)
+    if isinstance(value, str) and value:
+        return value
+    for key, candidate in metadata.items():
+        if key == TEMPLATE_URI_METADATA_KEY:
+            continue
+        if str(key).lower().endswith("templateuri") and isinstance(candidate, str) and candidate:
+            return candidate
+    return None
+
+
+def negotiation_type_from_template_uri(template_uri: str) -> str | None:
+    """Negotiation type (INFORMATION / TARGET / FEASIBILITY) from a template URI (spec G).
+
+    The type rides the template URI family segment (``information-negotiation``
+    etc.); non-negotiation templates yield None.
+    """
+    lowered = template_uri.lower()
+    for segment, type_ in _NEGOTIATION_TYPE_SEGMENTS:
+        if segment in lowered:
+            return type_
+    return None
+
+
 def _safe_getattr(obj: Any, name: str) -> Any:
     try:
         return getattr(obj, name)
@@ -250,6 +316,27 @@ def _enum_field_name(message: Any, field_name: str, value: Any) -> str | None:
         return cast("str | None", enum_type.values_by_number[value].name)
     except Exception:  # noqa: BLE001
         return None
+
+
+def _role_value(message: Any, role: Any) -> str:
+    """Resolve the wire role to its enum name (real proto enums surface as ints).
+
+    Shared by the client and server decorators: real a2a-sdk ``Message.role``
+    is a proto int enum (``Role.ROLE_USER == 1``), so ``str(role)`` would
+    write ``"1"`` — the name is resolved via structural DESCRIPTOR access.
+    """
+    value = getattr(role, "value", role)
+    if isinstance(value, str) and value:
+        return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        try:
+            enum_type = message.DESCRIPTOR.fields_by_name["role"].enum_type
+            name = str(enum_type.values_by_number[value].name)
+            if name:
+                return name
+        except Exception:  # noqa: BLE001 - structural access must never raise
+            logger.debug("a2at: role enum name resolution failed", exc_info=True)
+    return str(value)
 
 
 def _normalize_state_name(enum_name: str | None) -> str | None:

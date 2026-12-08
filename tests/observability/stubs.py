@@ -1,3 +1,20 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
 """Structural stubs of a2a-python objects (spec appendix B contract) — no a2a import."""
 
 from __future__ import annotations
@@ -56,10 +73,17 @@ class FakeArtifactEvent:
 
 
 class FakeMessage:
-    def __init__(self, metadata: Any, task_id: str = "", context_id: str = "") -> None:
+    def __init__(
+        self,
+        metadata: Any,
+        task_id: str = "",
+        context_id: str = "",
+        message_id: str = "",
+    ) -> None:
         self.metadata = metadata
         self.task_id = task_id
         self.context_id = context_id
+        self.message_id = message_id
         self.parts: list[Any] = []
         self.role = "ROLE_USER"
 
@@ -120,8 +144,9 @@ class FakeEventQueue:
 
 
 class FakeServerCallContext:
-    def __init__(self, headers: dict[str, str] | None = None) -> None:
-        self.state: dict[str, Any] = {"headers": dict(headers or {})}
+    def __init__(self, headers: dict[str, str] | None = None, state: dict[str, Any] | None = None) -> None:
+        self.state: dict[str, Any] = dict(state or {})
+        self.state.setdefault("headers", dict(headers or {}))
         self.requested_extensions: set[str] = set()
         self.tenant = ""
 
@@ -270,8 +295,15 @@ class FakeRequestHandler:
         return await self._canned("on_get_extended_agent_card", params, context)
 
 
-def make_send_request(metadata: Any, task_id: str = "T1", context_id: str = "C1") -> FakeSendRequest:
-    return FakeSendRequest(FakeMessage(metadata=metadata, task_id=task_id, context_id=context_id))
+def make_send_request(
+    metadata: Any,
+    task_id: str = "T1",
+    context_id: str = "C1",
+    message_id: str = "",
+) -> FakeSendRequest:
+    return FakeSendRequest(
+        FakeMessage(metadata=metadata, task_id=task_id, context_id=context_id, message_id=message_id)
+    )
 
 
 def make_status_event(task_id: str, state_name: str, final: bool = False) -> FakeStatusEvent:

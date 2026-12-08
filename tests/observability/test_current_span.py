@@ -1,3 +1,20 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
 from __future__ import annotations
 
 import pytest
@@ -112,3 +129,12 @@ def test_current_span_none_span_context_reports_not_valid() -> None:
     assert wrapper.is_valid is False
     assert wrapper.trace_id is None
     assert wrapper.span_id is None
+
+
+def test_current_span_traceparent(exporter: InMemorySpanExporter) -> None:
+    with trace.get_tracer("t").start_as_current_span("active") as span:
+        view = current_span()
+        assert view is not None
+        assert view.traceparent is not None
+        # traceparent is 00-<trace_id>-<span_id>-<flags>: the span id is field 3
+        assert view.traceparent.split("-")[2] == f"{span.get_span_context().span_id:016x}"

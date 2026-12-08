@@ -1,3 +1,20 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
 """A2ATClientTransportDecorator: structural ClientTransport wrapper (spec 3.1/3.2, a2a-java parity).
 
 Wraps every ``ClientTransport`` method with a2a-java-parity client spans:
@@ -9,7 +26,8 @@ Wraps every ``ClientTransport`` method with a2a-java-parity client spans:
 - parent negotiation spans ``*-negotiation`` (PARENT of the entry span) whenever a
   Message carrying the Negotiation-T extension URI arrives;
 - the stream error span ``SendStreamingMessage-error`` (LINK to the entry span);
-- traceparent injection into ``context.service_parameters``;
+- traceparent + ambient baggage injection into ``context.service_parameters``
+  (composite propagator - the published decorator behavior);
 - L1/L3 duration histograms (``gen_ai.client.operation.duration`` +
   ``a2at.task.request.duration``) recorded at entry-span end.
 
@@ -65,7 +83,6 @@ from a2a_t.observability.attributes import (
     ATTR_NEGOTIATION_PERFORMATIVE,
     ATTR_NEGOTIATION_ROUND,
     ATTR_NOTIFICATION_TOPIC,
-    ATTR_SPAN_SIDE,
     ATTR_STREAMING_EVENT_KIND,
     ATTR_TASK_ID,
     ATTR_TASK_STATUS,
@@ -77,6 +94,7 @@ from a2a_t.observability.attributes import (
     NEGOTIATION_EXTENSION,
     NEGOTIATION_SUFFIX,
     EventInfo,
+    _role_value,
     classify_event,
     extension_name_from_uri,
     extract_negotiation_attributes,
@@ -84,6 +102,10 @@ from a2a_t.observability.attributes import (
     is_negotiation_message,
     normalize_metadata,
     unwrap_stream_response,
+)
+from a2a_t.observability.call_core import (
+    record_client_call_metrics,
+    set_call_status,
 )
 from a2a_t.observability.config import A2ATObservabilityConfig
 from a2a_t.observability.llm_stash import clear_llm_usage, get_llm_usage
@@ -101,10 +123,6 @@ _NEGOTIATION_SUFFIX = NEGOTIATION_SUFFIX
 _EVENT_SPAN_NAME = "SendStreamingMessage-event"
 _ERROR_SPAN_NAME = "SendStreamingMessage-error"
 _NEGOTIATION_EXTENSION = NEGOTIATION_EXTENSION
-
-_METRIC_GEN_AI_DURATION = "gen_ai.client.operation.duration"
-_METRIC_TASK_DURATION = "a2at.task.request.duration"
-_METRIC_INSTRUMENTS: dict[str, Any] = {}
 
 #: Non-send ClientTransport methods (span name per spec 3.1). ``send_message`` /
 #: ``send_message_streaming`` / ``close`` are defined explicitly; ``list_tasks`` and
@@ -190,32 +208,6 @@ def _links_for(span_context: Any) -> list[Any] | None:
         return None
 
 
-def _metric_histogram(name: str, unit: str, description: str) -> Any | None:
-    """Lazily create and cache one histogram per metric name (v2 metrics.py pattern)."""
-    instrument = _METRIC_INSTRUMENTS.get(name)
-    if instrument is None:
-        meter: Any = _otel_compat.get_meter()
-        instrument = meter.create_histogram(name, unit=unit, description=description)
-        _METRIC_INSTRUMENTS[name] = instrument
-    return instrument
-
-
-def _role_value(message: Any, role: Any) -> str:
-    """Resolve the wire role to its enum name (real proto enums surface as ints)."""
-    value = getattr(role, "value", role)
-    if isinstance(value, str) and value:
-        return value
-    if isinstance(value, int) and not isinstance(value, bool):
-        try:
-            enum_type = message.DESCRIPTOR.fields_by_name["role"].enum_type
-            name = str(enum_type.values_by_number[value].name)
-            if name:
-                return name
-        except Exception:  # noqa: BLE001 - structural access must never raise
-            logger.debug("a2at: role enum name resolution failed", exc_info=True)
-    return str(value)
-
-
 class A2ATClientTransportDecorator:
     """Structural ClientTransport wrapper creating a2a-java-parity client spans."""
 
@@ -292,6 +284,13 @@ class A2ATClientTransportDecorator:
             # negotiation + task flow one trace. Without it, entries stay roots
             # and cross-request correlation is by attributes (negotiation.id /
             # task.id, mode A).
+            #
+            # F: pre-creation span_filter gate with the request-attribute snapshot
+            # (SDK-created span only; filter errors → default create). A dropped
+            # entry span also drops the span-bound LLM stash (trace-off parity).
+            if not self._config.invoke_span_filter(name, extract_request_attributes(request, method=name)):
+                clear_llm_usage()
+                return None
             caller_context = self._extract_caller_context(context)
             if caller_context is not None:
                 span = tracer.start_span(name, kind=_otel_compat.SpanKind.CLIENT, context=caller_context)
@@ -405,8 +404,15 @@ class A2ATClientTransportDecorator:
             return None
 
     def _inject_traceparent(self, context: Any, span: Any) -> None:
-        """Write the entry span's traceparent into ``context.service_parameters``
+        """Write the entry span's propagation headers into ``context.service_parameters``
         (the HTTP header carrier) so the SERVER entry span becomes its child.
+
+        Uses the composite OTel propagator (``inject_traceparent``): ambient
+        baggage travels alongside traceparent through ``service_parameters`` -
+        the published decorator behavior (v1.0.0+) that the zero-behavior-change
+        contract pins. The precise traceparent-only injection
+        (``call_core.inject_traceparent_from_span``) is reserved for the
+        ``a2at_client_call`` manual API.
 
         NOTE: this MUTATES ``service_parameters`` - the caller-provided
         ``traceparent`` (mode B business-root propagation, read at
@@ -487,22 +493,31 @@ class A2ATClientTransportDecorator:
     def _emit_negotiation_span(self, entry_span: Any, method: str, info: EventInfo, message: Any) -> None:
         """``*-negotiation`` span: PARENT of the entry span (spec 3.2 parent-vs-link)."""
         try:
+            span_name = f"{method}{_NEGOTIATION_SUFFIX}"
+            # F: attribute snapshot shared by the span_filter gate and the span write.
+            attrs: dict[str, Any] = {
+                ATTR_GEN_AI_OPERATION_NAME: method,
+                ATTR_EXTENSION_NAME: _NEGOTIATION_EXTENSION,
+            }
+            conversation_id = _safe_getattr(message, "context_id")
+            if isinstance(conversation_id, str) and conversation_id:
+                attrs[ATTR_GEN_AI_CONVERSATION_ID] = conversation_id
+            if info.task_id:
+                attrs[ATTR_TASK_ID] = info.task_id
+            for key, value in extract_negotiation_attributes(info.message_metadata or {}).items():
+                attrs[key] = value
+            # F: pre-creation span_filter gate (SDK-created span; errors → default create).
+            if not self._config.invoke_span_filter(span_name, attrs):
+                return
             tracer: Any = _otel_compat.get_tracer()
             kwargs: dict[str, Any] = {"kind": _otel_compat.SpanKind.CLIENT}
             parent_context = _context_with_span(entry_span)
             if parent_context is not None:
                 kwargs["context"] = parent_context
-            span = tracer.start_span(f"{method}{_NEGOTIATION_SUFFIX}", **kwargs)
+            span = tracer.start_span(span_name, **kwargs)
             if span is None:
                 return
-            span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, method)
-            span.set_attribute(ATTR_EXTENSION_NAME, _NEGOTIATION_EXTENSION)
-            conversation_id = _safe_getattr(message, "context_id")
-            if isinstance(conversation_id, str) and conversation_id:
-                span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, conversation_id)
-            if info.task_id:
-                span.set_attribute(ATTR_TASK_ID, info.task_id)
-            for key, value in extract_negotiation_attributes(info.message_metadata or {}).items():
+            for key, value in attrs.items():
                 span.set_attribute(key, value)
             span.end()
         except Exception:  # noqa: BLE001
@@ -524,7 +539,24 @@ class A2ATClientTransportDecorator:
         entry span must close independently of event spans)."""
         if entry_ctx is None:
             return
+        if not self._config.resolved_event_span_enabled:
+            # F: per-event span switch — event LOGS keep firing (caller logs
+            # unconditionally); entry/negotiation spans are unaffected.
+            return
         try:
+            # F: attribute snapshot shared by the span_filter gate and the span write.
+            attrs: dict[str, Any] = {
+                ATTR_STREAMING_EVENT_KIND: info.kind,
+                ATTR_GEN_AI_OPERATION_NAME: _SEND_STREAMING_MESSAGE,
+            }
+            if info.task_id:
+                attrs[ATTR_TASK_ID] = info.task_id
+            if info.task_status:
+                attrs[ATTR_TASK_STATUS] = info.task_status
+            if conversation_id:
+                attrs[ATTR_GEN_AI_CONVERSATION_ID] = conversation_id
+            if not self._config.invoke_span_filter(_EVENT_SPAN_NAME, attrs):
+                return
             tracer: Any = _otel_compat.get_tracer()
             orphan = _otel_compat.same_trace_orphan_context(entry_ctx)
             kwargs: dict[str, Any] = {
@@ -536,14 +568,8 @@ class A2ATClientTransportDecorator:
             span = tracer.start_span(_EVENT_SPAN_NAME, **kwargs)
             if span is None:
                 return
-            span.set_attribute(ATTR_STREAMING_EVENT_KIND, info.kind)
-            if info.task_id:
-                span.set_attribute(ATTR_TASK_ID, info.task_id)
-            if info.task_status:
-                span.set_attribute(ATTR_TASK_STATUS, info.task_status)
-            span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, _SEND_STREAMING_MESSAGE)
-            if conversation_id:
-                span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, conversation_id)
+            for key, value in attrs.items():
+                span.set_attribute(key, value)
             span.end()
         except Exception:  # noqa: BLE001
             logger.warning("a2at: failed to emit stream event span", exc_info=True)
@@ -640,28 +666,7 @@ class A2ATClientTransportDecorator:
 
     def _record_operation_metrics(self, method: str, started: float) -> None:
         """L1 + L3 duration histograms with client-side attribution (spec 5.5)."""
-        try:
-            # Dual gate (trace/log parity): global env switch AND the instance-level
-            # config switch must both allow metrics.
-            if not _otel_compat.is_metric_enabled() or not self._config.metric_enabled:
-                return
-            duration = time.perf_counter() - started
-            attributes = {ATTR_GEN_AI_OPERATION_NAME: method}
-            gen_ai_histogram = _metric_histogram(
-                _METRIC_GEN_AI_DURATION, "s", "GenAI client operation duration"
-            )
-            if gen_ai_histogram is not None:
-                gen_ai_histogram.record(duration, attributes=attributes)
-            # Side dimension separates the client/server populations of the
-            # dual-recorded a2at histogram (spans use SpanKind; metrics have no kind).
-            task_attributes = {**attributes, ATTR_SPAN_SIDE: "client"}
-            task_histogram = _metric_histogram(
-                _METRIC_TASK_DURATION, "s", "A2A-T task request duration"
-            )
-            if task_histogram is not None:
-                task_histogram.record(duration, attributes=task_attributes)
-        except Exception:  # noqa: BLE001
-            logger.warning("a2at: failed to record client metrics", exc_info=True)
+        record_client_call_metrics(method, started, self._config)
 
     def _finish_entry_span(
         self,
@@ -672,32 +677,15 @@ class A2ATClientTransportDecorator:
         error: BaseException | None = None,
         final_event: Any = None,
     ) -> None:
-        """End the span (when present) and always record metrics + response log (鎼?.1)."""
-        try:
-            if span is not None:
-                if isinstance(error, GeneratorExit):
-                    # Consumer-initiated abort (break + aclose) is a normal
-                    # shutdown path, not a business failure: keep the status
-                    # UNSET (neither OK nor ERROR) and record nothing - OTel
-                    # itself excludes BaseException from exception recording.
-                    pass
-                elif isinstance(error, asyncio.CancelledError):
-                    # Cancellation is not success either: ERROR + "cancelled"
-                    # keeps aborted requests out of success-rate statistics.
-                    status_error = getattr(_otel_compat.StatusCode, "ERROR", None)
-                    if status_error is not None:
-                        span.set_status(status_error, "cancelled")
-                elif error is not None:
-                    span.record_exception(error)
-                    status_error = getattr(_otel_compat.StatusCode, "ERROR", None)
-                    if status_error is not None:
-                        span.set_status(status_error, str(error))
-                else:
-                    status_ok = getattr(_otel_compat.StatusCode, "OK", None)
-                    if status_ok is not None:
-                        span.set_status(status_ok)
-        except Exception:  # noqa: BLE001
-            logger.warning("a2at: failed to set entry span status", exc_info=True)
+        """End the span (when present) and always record metrics + response log (§8.1)."""
+        if span is not None:
+            # M1 status semantics (GeneratorExit/CancelledError/Exception/OK) are the
+            # shared call_core contract (spec §3.1) - identical to the previous inline
+            # status chain; guarded inside call_core.
+            try:
+                set_call_status(span, error)
+            except Exception:  # noqa: BLE001
+                logger.warning("a2at: failed to set entry span status", exc_info=True)
         self._capture_response_payload(span, final_event)
         if span is not None:
             try:

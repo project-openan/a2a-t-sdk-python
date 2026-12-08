@@ -1,25 +1,53 @@
-"""Load LLM client configuration from .env files."""
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
+"""Load LLM client configuration from .env files and OS environment variables."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
 
 from a2a_t.config.errors import ConfigFileNotFoundError
-from a2a_t.config.source import DotEnvConfigSource
+from a2a_t.config.source import default_env_path as _config_default_env_path
+from a2a_t.config.source import load_config_values
 from a2a_t.llm.errors import LLMConfigError
 from a2a_t.llm.models import LLMClientConfig
 
 _MAX_HISTORY_WINDOW = 100
 _MAX_SESSION_MAX_TOTAL = 3000
 _MAX_SESSION_MAX_PER_PROVIDER = 1000
+_MAX_TIMEOUT_RETRIES = 5
 
 #: Accepted reasoning-effort values (Java ``LLMClientConfig.VALID_REASONING_EFFORTS``).
 _VALID_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
+#: Accepted ``A2AT_LLM_RESPONSE_FORMAT`` values.
+_VALID_RESPONSE_FORMATS = ("json_object", "json_schema")
+#: Default completion cap of a structured call when ``A2AT_LLM_MAX_TOKENS`` is not configured.
+#: A structured call must emit a whole JSON object, and a reasoning model spends part of the
+#: completion budget on its thinking; 16384 leaves room for both while still bounding a runaway
+#: generation. ``A2AT_LLM_MAX_TOKENS=none`` removes the cap explicitly.
+DEFAULT_MAX_TOKENS = 16384
 
 
 def default_env_path() -> Path:
     """Return the default .env path used by LLM integrations."""
-    return Path(__file__).resolve().parents[3] / "package_data" / ".env"
+    return _config_default_env_path()
 
 
 def coerce_reasoning_effort(value: str | None) -> str | None:
@@ -56,6 +84,22 @@ def coerce_optional_int(value: str | None, key: str) -> int | None:
         raise LLMConfigError(f"{key} must be an integer") from exc
 
 
+def coerce_max_tokens(value: str | None) -> int | None:
+    """Parse ``A2AT_LLM_MAX_TOKENS`` into a completion cap."""
+    if value is None or not value.strip():
+        return DEFAULT_MAX_TOKENS
+    normalized = value.strip().lower()
+    if normalized in {"none", "null"}:
+        return None
+    try:
+        parsed = int(normalized)
+    except ValueError as exc:
+        raise LLMConfigError("A2AT_LLM_MAX_TOKENS must be an integer, 'none' or 'null'") from exc
+    if parsed <= 0:
+        raise LLMConfigError("A2AT_LLM_MAX_TOKENS must be greater than zero, or 'none'/'null'")
+    return parsed
+
+
 def coerce_optional_float(value: str | None, key: str) -> float | None:
     """Parse an optional float environment value."""
     if value is None or value == "":
@@ -82,6 +126,39 @@ def coerce_boolean(value: str | None, key: str, *, default: bool) -> bool:
     raise LLMConfigError(f"{key} must be a boolean value (true/false)")
 
 
+def coerce_timeout_retries(value: str | None, key: str) -> int:
+    """Parse and bound the optional number of retries after a transport timeout."""
+    parsed = coerce_optional_int(value, key)
+    if parsed is None:
+        return 0
+    if parsed < 0 or parsed > _MAX_TIMEOUT_RETRIES:
+        raise LLMConfigError(f"{key} must be between 0 and {_MAX_TIMEOUT_RETRIES}")
+    return parsed
+
+
+def coerce_response_format(value: str | None, key: str) -> str:
+    """Parse the structured-call response format; a blank value keeps ``json_schema``."""
+    if value is None or not value.strip():
+        return "json_schema"
+    normalized = value.strip().lower()
+    if normalized not in _VALID_RESPONSE_FORMATS:
+        raise LLMConfigError(f"{key} must be one of {_VALID_RESPONSE_FORMATS}")
+    return normalized
+
+
+def coerce_extra_body(value: str | None, key: str) -> dict[str, Any] | None:
+    """Parse the optional provider-specific ``extra_body`` JSON object."""
+    if value is None or not value.strip():
+        return None
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise LLMConfigError(f"{key} must be a JSON object") from exc
+    if not isinstance(parsed, dict):
+        raise LLMConfigError(f"{key} must be a JSON object")
+    return parsed
+
+
 def coerce_bounded_int(value: int | str, key: str, *, max_value: int) -> int:
     """Parse an integer config value and enforce a positive upper bound."""
     try:
@@ -96,23 +173,26 @@ def coerce_bounded_int(value: int | str, key: str, *, max_value: int) -> int:
 
 
 class LLMConfigLoader:
-    """Load and validate default LLM settings from a .env file."""
+    """Load and validate default LLM settings from unified SDK configuration."""
 
     @classmethod
-    def load(cls, env_path: Path | None = None) -> LLMClientConfig:
-        resolved_env_path = env_path or default_env_path()
+    def load(cls, env_path: Path | None = None, *, default_path: Path | None = None) -> LLMClientConfig:
+        """Load LLM settings, with .env keys taking precedence over OS environment variables."""
         try:
-            values = DotEnvConfigSource.load(resolved_env_path)
+            resolved = load_config_values(env_path, default_path=default_path or default_env_path())
         except ConfigFileNotFoundError as exc:
-            raise LLMConfigError(f"LLM config file does not exist: {resolved_env_path}") from exc
+            raise LLMConfigError(f"LLM config file does not exist: {env_path}") from exc
 
+        values = resolved.values
         provider = str(values.get("A2AT_LLM_PROVIDER", "")).strip()
         model = str(values.get("A2AT_LLM_MODEL", "")).strip()
         api_key = str(values.get("A2AT_LLM_API_KEY", "")).strip()
         if not provider or not model:
-            raise LLMConfigError("A2AT_LLM_PROVIDER and A2AT_LLM_MODEL must be set in the .env file")
+            raise LLMConfigError(
+                "A2AT_LLM_PROVIDER and A2AT_LLM_MODEL must be set in the .env file or OS environment"
+            )
         if not api_key:
-            raise LLMConfigError("A2AT_LLM_API_KEY must be set in the .env file")
+            raise LLMConfigError("A2AT_LLM_API_KEY must be set in the .env file or OS environment")
 
         history_window = coerce_bounded_int(
             values.get("A2AT_LLM_HISTORY_WINDOW", "10"),
@@ -140,7 +220,7 @@ class LLMConfigLoader:
             api_key=api_key,
             base_url=str(values.get("A2AT_LLM_BASE_URL", "")).strip() or None,
             history_window=history_window,
-            max_tokens=coerce_optional_int(values.get("A2AT_LLM_MAX_TOKENS"), "A2AT_LLM_MAX_TOKENS"),
+            max_tokens=coerce_max_tokens(values.get("A2AT_LLM_MAX_TOKENS")),
             temperature=coerce_optional_float(values.get("A2AT_LLM_TEMPERATURE"), "A2AT_LLM_TEMPERATURE"),
             timeout_seconds=coerce_optional_float(
                 values.get("A2AT_LLM_TIMEOUT_SECONDS"),
@@ -149,6 +229,13 @@ class LLMConfigLoader:
             session_max_total=session_max_total,
             session_max_per_provider=session_max_per_provider,
             reasoning_effort=coerce_reasoning_effort(values.get("A2AT_LLM_REASONING_EFFORT")),
+            extra_body=coerce_extra_body(values.get("A2AT_LLM_EXTRA_BODY"), "A2AT_LLM_EXTRA_BODY"),
+            response_format=coerce_response_format(
+                values.get("A2AT_LLM_RESPONSE_FORMAT"), "A2AT_LLM_RESPONSE_FORMAT"
+            ),
+            timeout_retries=coerce_timeout_retries(
+                values.get("A2AT_LLM_TIMEOUT_RETRIES"), "A2AT_LLM_TIMEOUT_RETRIES"
+            ),
             ssl_verify=coerce_boolean(values.get("A2AT_LLM_SSL_VERIFY"), "A2AT_LLM_SSL_VERIFY", default=True),
             detail_log_enabled=coerce_boolean(
                 values.get("A2AT_LLM_DETAIL_LOG_ENABLED"),

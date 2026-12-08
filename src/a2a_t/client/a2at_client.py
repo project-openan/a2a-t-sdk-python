@@ -1,3 +1,20 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
 """High-level client facade for prompt generation and negotiation APIs (port of Java ``A2ATClient``).
 
 Besides the scenario-recognition task prompt generation API, the facade exposes the six
@@ -99,28 +116,30 @@ class A2ATClient:
         env_path: Path | None = None,
         logger: Any | None = None,
     ) -> None:
-        """Create one client facade from a ``.env`` file.
+        """Create one client facade from a ``.env`` file and OS environment variables.
 
         The configuration and the LLM client are resolved eagerly so that a misconfiguration
-        surfaces at construction instead of on the first call. The negotiation content service and
-        the template query service are assembled lazily on first use: both capture resource
-        snapshots at that point, so constructing the facade stays side-effect free for the
-        prompt-only flows.
+        surfaces at construction instead of on the first call. File values take precedence over
+        same-named environment variables. The negotiation content service and the template query
+        service are assembled lazily on first use: both capture resource snapshots at that point,
+        so constructing the facade stays side-effect free for the prompt-only flows.
 
         Args:
-            env_path: path of the ``.env`` file carrying the SDK configuration; ``None`` uses the
-                packaged ``package_data/.env`` default. The resolved file must exist — copy
-                ``env.example`` to ``.env`` first (every key is optional, an empty file works).
+            env_path: optional path of the ``.env`` file carrying SDK configuration; ``None`` uses
+                ``package_data/.env`` when present and otherwise uses OS environment variables only.
+                ``A2AT_LLM_PROVIDER``, ``A2AT_LLM_MODEL`` and ``A2AT_LLM_API_KEY`` are required;
+                other keys keep their existing defaults.
             logger: optional logger injected into the LLM client and the prompt generation
                 orchestrator; ``None`` uses each component's module-level logger.
 
         Raises:
-            ConfigFileNotFoundError: when the resolved ``.env`` path does not exist.
+            ConfigFileNotFoundError: when an explicitly supplied ``env_path`` does not exist.
             ConfigError: when a configuration value is invalid.
+            LLMConfigError: when required LLM configuration is missing or invalid.
         """
-        resolved_env_path = env_path or _default_env_path()
-        self._config = A2ATConfig.load(resolved_env_path)
-        llm_config = LLMConfigLoader.load(resolved_env_path)
+        default_path = _default_env_path() if env_path is None else None
+        self._config = A2ATConfig.load(env_path, default_path=default_path)
+        llm_config = LLMConfigLoader.load(env_path, default_path=default_path)
         # A2ATLLMClientDecorator (spec 2.2): stashes the token usage of every structured call
         # (client entry span attrs) and records the L2 gen_ai.client.token.usage metric.
         self._llm_client: Any = A2ATLLMClientDecorator(

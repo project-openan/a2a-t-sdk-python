@@ -1,6 +1,24 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
 from __future__ import annotations
 
 import inspect
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -14,6 +32,7 @@ if str(SRC_ROOT) not in sys.path:
 
 
 from a2a_t.client.prompt_generation.models import PromptGenerationResult
+from a2a_t.config.errors import ConfigFileNotFoundError
 from a2a_t.llm.models import LLMClientConfig
 from tests.support import TEST_ENV_PATH, ManagedTempDirTestCase
 
@@ -88,7 +107,7 @@ class A2ATClientTest(unittest.TestCase):
 
             self.assertIs(result, prompt_result)
 
-        load_llm_config.assert_called_once_with(TEST_ENV_PATH)
+        load_llm_config.assert_called_once_with(None, default_path=TEST_ENV_PATH)
         create_llm_client.assert_called_once_with(llm_config.provider, llm_config, logger=None)
         # The builder receives the observability-wrapped client (spec 2.2 A2ATLLMClientDecorator)
         # whose inner is the factory product.
@@ -121,6 +140,48 @@ class A2ATClientPromptResourceTimingTest(ManagedTempDirTestCase):
             encoding="utf-8",
         )
         return env_path
+
+    def test_constructor_uses_environment_when_default_file_is_missing(self) -> None:
+        from a2a_t.client.a2at_client import A2ATClient
+
+        prompt_builder = FakePromptGenerationBuilder(
+            FakePromptGenerationOrchestrator(PromptGenerationResult(success=True, prompt_text="prompt", failure=None))
+        )
+        llm_client = object()
+        missing_path = self.root / "missing-default.env"
+        environment = {
+            "A2AT_LANGUAGE": "zh-CN",
+            "A2AT_INPUT_TEXT_MAX_CHARS": "222",
+            "A2AT_LLM_PROVIDER": "openai",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-env",
+        }
+
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch("a2a_t.client.a2at_client._default_env_path", return_value=missing_path),
+            patch("a2a_t.client.a2at_client.LLMClientFactory.create", return_value=llm_client) as create_llm_client,
+            patch("a2a_t.client.a2at_client.PromptGenerationOrchestratorBuilder", return_value=prompt_builder),
+        ):
+            client = A2ATClient()
+
+        self.assertEqual(client._config.prompt.language, "zh-CN")
+        self.assertEqual(client._config.input_limits.max_text_chars, 222)
+        llm_config = create_llm_client.call_args.args[1]
+        self.assertEqual(llm_config.model, "env-model")
+        self.assertEqual(llm_config.api_key, "sk-env")
+
+    def test_constructor_still_rejects_an_explicit_missing_file(self) -> None:
+        from a2a_t.client.a2at_client import A2ATClient
+
+        environment = {
+            "A2AT_LLM_PROVIDER": "openai",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-env",
+        }
+        with patch.dict(os.environ, environment, clear=True):
+            with self.assertRaises(ConfigFileNotFoundError):
+                A2ATClient(env_path=self.root / "missing-explicit.env")
 
     def test_generate_task_prompt_still_fails_at_call_time_when_packaged_prompts_are_missing(self) -> None:
         from a2a_t.client.a2at_client import A2ATClient

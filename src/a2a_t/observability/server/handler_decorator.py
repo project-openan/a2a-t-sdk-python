@@ -1,11 +1,32 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
 """A2ATRequestHandlerDecorator: structural RequestHandler wrapper (spec 3.3, a2a-java parity).
 
 Spans created (SERVER side, names per the a2a-java dashboard):
 
 - entry spans ``SendMessage`` / ``SendStreamingMessage`` / ``GetTask`` / ... of
-  SERVER kind, explicit parent = traceparent extracted from
-  ``context.state["headers"]`` (no ASGI middleware; a RequestContext-shaped
-  ``context.call_context.state["headers"]`` is honoured as a fallback), ending
+  SERVER kind, explicit parent resolved via a three-tier chain (spec C1):
+  traceparent extracted from ``context.state["headers"]`` (no ASGI middleware;
+  a RequestContext-shaped ``context.call_context.state["headers"]`` is honoured
+  as a fallback) → ``state["a2at.parent_traceparent"]`` carrier for non-HTTP
+  inbound → the configured ``parent_context_provider`` callback (Context |
+  SpanContext | str, uniformly coerced; errors swallowed with WARN) → the OTel
+  ambient default, ending
   when the method returns (sync) or when the stream ends (streaming, try/finally);
 - per-event SERVER spans ``SendStreamingMessage-event`` in the SAME trace as the
   entry span, associated via LINK (D7: no parent-child - long-running async
@@ -36,6 +57,7 @@ but metrics and logs keep working.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import dataclasses
 import logging
 import time
@@ -45,13 +67,19 @@ from typing import Any
 
 from a2a_t.observability import _otel_compat
 from a2a_t.observability.attributes import (
+    ATTR_A2A_CONFIG_ID,
     ATTR_A2A_CONTEXT_ID,
     ATTR_A2A_EXTENSIONS,
+    ATTR_A2A_MESSAGE_ID,
     ATTR_A2A_OPERATION_NAME,
     ATTR_A2A_PARTS_NUMBER,
     ATTR_A2A_REQUEST,
     ATTR_A2A_RESPONSE,
+    ATTR_A2A_ROLE,
     ATTR_A2A_TASK_ID,
+    ATTR_A2A_TRANSPORT,
+    ATTR_A2AT_NEGOTIATION_TYPE,
+    ATTR_A2AT_TEMPLATE_URI,
     ATTR_AUTHORIZATION_POLICY_OPERATION_TYPE,
     ATTR_EXTENSION_NAME,
     ATTR_GEN_AI_CONVERSATION_ID,
@@ -73,14 +101,18 @@ from a2a_t.observability.attributes import (
     NEGOTIATION_EXTENSION,
     NEGOTIATION_SUFFIX,
     EventInfo,
+    _role_value,
     classify_event,
     extension_name_from_uri,
     extract_negotiation_attributes,
     extract_request_attributes,
+    extract_template_uri,
     is_negotiation_message,
+    negotiation_type_from_template_uri,
     normalize_metadata,
     unwrap_stream_response,
 )
+from a2a_t.observability.call_core import set_call_status
 from a2a_t.observability.config import A2ATObservabilityConfig
 from a2a_t.observability.logs import log_event
 from a2a_t.observability.payload import extract_payload, prepare_payload
@@ -93,6 +125,19 @@ _SEND_MESSAGE = "SendMessage"
 _SEND_STREAMING_MESSAGE = "SendStreamingMessage"
 _EVENT_SPAN_NAME = "SendStreamingMessage-event"
 _PUSH_SPAN_NAME = "SendMessage-pushNotification"
+#: D1: outbound header carrying ``a2at.task.id`` for receiver-side task correlation.
+_PUSH_TASK_ID_HEADER = "a2at-task-id"
+#: D1: task_id carrier from the wrapped ``_dispatch_notification`` to the httpx
+#: request hook (set around ``dispatch()``; the hook reads it to inject the
+#: ``a2at-task-id`` header alongside ``traceparent``).
+_PUSH_TASK_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("a2at_push_task_id", default=None)
+
+
+class PushDeliveryError(Exception):
+    """Sentinel for push delivery failure (a2a-python swallows the business exception → False)."""
+
+    def __str__(self) -> str:
+        return "push delivery failed"
 
 _METRIC_TASK_DURATION = "a2at.task.request.duration"
 _METRIC_INSTRUMENTS: dict[str, Any] = {}
@@ -254,26 +299,57 @@ def _end_span_quietly(span: Any) -> None:
         logger.warning("a2at: failed to end span", exc_info=True)
 
 
+def _reset_push_task_id_quietly(token: contextvars.Token[Any]) -> None:
+    """D1: restore the previous a2at-task-id context value; never raises.
+
+    ``ContextVar.reset`` raises ValueError when the token was created in a
+    different (mutated) context — the reset must never break span teardown.
+    """
+    try:
+        _PUSH_TASK_ID.reset(token)
+    except Exception:  # noqa: BLE001
+        logger.debug("a2at: push task-id contextvar reset failed", exc_info=True)
+
+
+def _negotiation_span_attributes(
+    operation_name: str,
+    conversation_id: str | None,
+    info: EventInfo,
+) -> dict[str, Any]:
+    """Attribute snapshot for ``*-negotiation`` spans (F: span_filter + span write share it)."""
+    attrs: dict[str, Any] = {
+        ATTR_GEN_AI_OPERATION_NAME: operation_name,
+        ATTR_EXTENSION_NAME: NEGOTIATION_EXTENSION,
+    }
+    if conversation_id:
+        attrs[ATTR_GEN_AI_CONVERSATION_ID] = conversation_id
+    if info.task_id:
+        attrs[ATTR_TASK_ID] = info.task_id
+    for key, value in extract_negotiation_attributes(info.message_metadata or {}).items():
+        attrs[key] = value
+    return attrs
+
+
 def _emit_negotiation_span(
     operation_name: str,
     kind: Any,
     context: Any,
     conversation_id: str | None,
     info: EventInfo,
+    config: A2ATObservabilityConfig,
 ) -> None:
     """``*-negotiation`` span (v3 addendum): instant marker, PARENT via ``context``."""
     try:
+        span_name = f"{operation_name}{NEGOTIATION_SUFFIX}"
+        attrs = _negotiation_span_attributes(operation_name, conversation_id, info)
+        # F: pre-creation span_filter gate (SDK-created span; errors → default create).
+        if not config.invoke_span_filter(span_name, attrs):
+            return
         tracer: Any = _otel_compat.get_tracer()
-        span = tracer.start_span(f"{operation_name}{NEGOTIATION_SUFFIX}", kind=kind, context=context)
+        span = tracer.start_span(span_name, kind=kind, context=context)
         if span is None:
             return
-        span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, operation_name)
-        span.set_attribute(ATTR_EXTENSION_NAME, NEGOTIATION_EXTENSION)
-        if conversation_id:
-            span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, conversation_id)
-        if info.task_id:
-            span.set_attribute(ATTR_TASK_ID, info.task_id)
-        for key, value in extract_negotiation_attributes(info.message_metadata or {}).items():
+        for key, value in attrs.items():
             span.set_attribute(key, value)
         span.end()
     except Exception:  # noqa: BLE001
@@ -340,11 +416,28 @@ class _ObservabilityEventQueue:
         self._log_event_info(info)
 
     def _start_event_span(self, info: EventInfo) -> Any | None:
+        if not self._config.resolved_event_span_enabled:
+            # F: per-event span switch — event LOGS and entry/negotiation/push spans stay on.
+            return None
         if self._record.operation_name != _SEND_STREAMING_MESSAGE:
             # Sync SendMessage also routes through a queue (DefaultRequestHandler):
             # only the streaming operation gets per-event spans (no phantom spans).
             return None
         if not self._span_active():
+            return None
+        # F: attribute snapshot shared by the span_filter gate and the span write.
+        attrs: dict[str, Any] = {
+            ATTR_STREAMING_EVENT_KIND: info.kind,
+            ATTR_GEN_AI_OPERATION_NAME: _SEND_STREAMING_MESSAGE,
+        }
+        if info.task_id:
+            attrs[ATTR_TASK_ID] = info.task_id
+        if info.task_status:
+            attrs[ATTR_TASK_STATUS] = info.task_status
+        if self._record.conversation_id:
+            attrs[ATTR_GEN_AI_CONVERSATION_ID] = self._record.conversation_id
+        if not self._config.invoke_span_filter(_EVENT_SPAN_NAME, attrs):
+            # F: user filter dropped this span — business flow and event logs unaffected.
             return None
         try:
             tracer: Any = _otel_compat.get_tracer()
@@ -361,14 +454,8 @@ class _ObservabilityEventQueue:
             span = tracer.start_span(_EVENT_SPAN_NAME, **kwargs)
             if span is None:
                 return None
-            span.set_attribute(ATTR_STREAMING_EVENT_KIND, info.kind)
-            if info.task_id:
-                span.set_attribute(ATTR_TASK_ID, info.task_id)
-            if info.task_status:
-                span.set_attribute(ATTR_TASK_STATUS, info.task_status)
-            span.set_attribute(ATTR_GEN_AI_OPERATION_NAME, _SEND_STREAMING_MESSAGE)
-            if self._record.conversation_id:
-                span.set_attribute(ATTR_GEN_AI_CONVERSATION_ID, self._record.conversation_id)
+            for key, value in attrs.items():
+                span.set_attribute(key, value)
             return span
         except Exception:
             logger.warning("a2at: failed to start stream event span", exc_info=True)
@@ -404,6 +491,7 @@ class _ObservabilityEventQueue:
             self._record.otel_context,
             self._record.conversation_id,
             info,
+            self._config,
         )
 
     def _log_negotiation(self, info: EventInfo) -> None:
@@ -512,12 +600,34 @@ class A2ATPushSenderDecorator:
         async def _dispatch_with_span(event: Any, push_info: Any, task_id: str) -> Any:
             info = classify_event(_unwrap(event))
             self._log_push(task_id, info)
-            span = self._start_push_span_for_url(task_id, info, _safe_getattr(push_info, "url"))
+            span = self._start_push_span_for_url(task_id, info, _safe_getattr(push_info, "url"), push_info)
             cm: Any = _safe_use_span(span)
+            # D1: the httpx request hook fires inside dispatch() and reads this
+            # contextvar to also inject the a2at-task-id header (span may be None
+            # with trace off — the task-id propagation is span-independent).
+            task_id_token = _PUSH_TASK_ID.set(task_id)
             try:
                 with cm:
-                    return await dispatch(event, push_info, task_id)
+                    result = await dispatch(event, push_info, task_id)
+                    # D1 delivery outcome: True → OK; False → ERROR sentinel.
+                    # a2a-python's BasePushNotificationSender swallows business
+                    # exceptions inside _dispatch_notification and returns False,
+                    # so False IS the failure signal (business exceptions are
+                    # unreachable at this wrapper layer).
+                    if span is not None and result is not None:
+                        if result is True:
+                            set_call_status(span, None)
+                        elif result is False:
+                            set_call_status(span, PushDeliveryError())
+                    return result
+            except BaseException as exc:
+                # Only wrapper-layer exceptions land here (e.g. cancellation,
+                # span-context failures); business errors already became False.
+                if span is not None:
+                    set_call_status(span, exc)
+                raise
             finally:
+                _reset_push_task_id_quietly(task_id_token)
                 if span is not None:
                     _end_span_quietly(span)
 
@@ -525,9 +635,62 @@ class A2ATPushSenderDecorator:
         wrapper._a2at_wrapped = True
         try:
             setattr(self._inner, "_dispatch_notification", _dispatch_with_span)
+            # D1: outbound traceparent injection rides the push sender's
+            # internal httpx client (push config cannot carry custom headers).
+            self._install_push_traceparent_hook()
             return True
         except Exception:  # noqa: BLE001
             logger.warning("a2at: failed to wrap _dispatch_notification", exc_info=True)
+            return False
+
+    def _install_push_traceparent_hook(self) -> bool:
+        """Inject traceparent + a2at-task-id into outbound push HTTP requests (spec D1).
+
+        Hooks the push sender's internal httpx.AsyncClient via event_hooks.
+        The push span's traceparent is written to request headers when a
+        valid span is current, alongside the ``a2at-task-id`` header carried
+        from the wrapped ``_dispatch_notification`` via a contextvar — both
+        feed receiver-side task correlation. Existing headers (including
+        traceparent, a2at-task-id and X-A2A-Notification-Token) are never
+        overwritten. Idempotent.
+        """
+        client = _safe_getattr(self._inner, "_client")
+        if client is None:
+            return False
+        try:
+            hooks = getattr(client, "_event_hooks", None)
+            if hooks is None:
+                return False
+            existing = hooks.setdefault("request", [])
+            if any(getattr(h, "_a2at_push_hook", False) for h in existing):
+                return True  # already instrumented
+
+            async def push_traceparent_hook(request: Any) -> None:
+                if not _otel_compat.is_enabled():
+                    return
+                try:
+                    current: Any = _otel_compat.get_current_span()
+                    ctx = current.get_span_context() if current is not None else None
+                    if ctx is not None and getattr(ctx, "is_valid", False):
+                        from a2a_t.observability.propagation import traceparent_from_span_context
+
+                        tp = traceparent_from_span_context(ctx)
+                        if tp is not None and "traceparent" not in request.headers:
+                            request.headers["traceparent"] = tp
+                    # D1: also propagate a2at.task.id — the wrapped
+                    # _dispatch_notification sets the carrier before dispatch.
+                    task_id = _PUSH_TASK_ID.get()
+                    if task_id and _PUSH_TASK_ID_HEADER not in request.headers:
+                        request.headers[_PUSH_TASK_ID_HEADER] = task_id
+                except Exception:  # noqa: BLE001
+                    logger.warning("a2at: push traceparent injection failed", exc_info=True)
+
+            hook: Any = push_traceparent_hook
+            hook._a2at_push_hook = True
+            existing.append(push_traceparent_hook)
+            return True
+        except Exception:  # noqa: BLE001
+            logger.warning("a2at: failed to install push traceparent hook", exc_info=True)
             return False
 
     async def send_notification(self, task_id: str, event: Any) -> Any:
@@ -554,10 +717,24 @@ class A2ATPushSenderDecorator:
             if span is not None:
                 _end_span_quietly(span)
 
-    def _start_push_span_for_url(self, task_id: str, info: EventInfo, url: Any) -> Any | None:
+    def _start_push_span_for_url(self, task_id: str, info: EventInfo, url: Any, push_info: Any = None) -> Any | None:
         if not _otel_compat.is_trace_enabled() or not self._config.trace_enabled:
             return None
         try:
+            # F: attribute snapshot shared by the span_filter gate and the span write.
+            attrs: dict[str, Any] = {
+                ATTR_TASK_ID: task_id,
+                ATTR_STREAMING_EVENT_KIND: info.kind,
+            }
+            if isinstance(url, str) and url:
+                attrs[ATTR_PUSH_NOTIFICATION_URL] = url
+            if push_info is not None:
+                config_id = _safe_getattr(push_info, "id")
+                if isinstance(config_id, str) and config_id:
+                    attrs[ATTR_A2A_CONFIG_ID] = config_id
+            if not self._config.invoke_span_filter(_PUSH_SPAN_NAME, attrs):
+                # F: user filter dropped this push span — the push itself still fires.
+                return None
             record = _lookup_task_span_context(task_id)
             tracer: Any = _otel_compat.get_tracer()
             kwargs: dict[str, Any] = {"kind": _otel_compat.SpanKind.CLIENT}
@@ -567,10 +744,8 @@ class A2ATPushSenderDecorator:
             span = tracer.start_span(_PUSH_SPAN_NAME, **kwargs)
             if span is None:
                 return None
-            span.set_attribute(ATTR_TASK_ID, task_id)
-            span.set_attribute(ATTR_STREAMING_EVENT_KIND, info.kind)
-            if isinstance(url, str) and url:
-                span.set_attribute(ATTR_PUSH_NOTIFICATION_URL, url)
+            for key, value in attrs.items():
+                span.set_attribute(key, value)
             return span
         except Exception:  # noqa: BLE001
             logger.warning("a2at: failed to start push notification span", exc_info=True)
@@ -590,6 +765,8 @@ class A2ATPushSenderDecorator:
 
 class A2ATRequestHandlerDecorator:
     """Structural RequestHandler wrapper creating a2a-java-parity server spans (spec 3.3)."""
+
+    _PARENT_TRACEPARENT_STATE_KEY = "a2at.parent_traceparent"
 
     def __init__(self, inner: Any, *, config: A2ATObservabilityConfig | None = None) -> None:
         self._inner = inner
@@ -702,6 +879,10 @@ class A2ATRequestHandlerDecorator:
             # Spec §8.1: trace off → no span; metrics/logs stay active.
             return None
         try:
+            # F: pre-creation span_filter gate with the request-attribute snapshot
+            # (SDK-created span only; filter errors → default create).
+            if not self._config.invoke_span_filter(name, extract_request_attributes(params, method=name)):
+                return None
             tracer: Any = _otel_compat.get_tracer()
             kwargs: dict[str, Any] = {"kind": _otel_compat.SpanKind.SERVER}
             parent_context = self._extract_parent_context(context)
@@ -711,16 +892,74 @@ class A2ATRequestHandlerDecorator:
             if span is None:
                 return None
             self._set_request_attributes(span, params, name)
+            self._set_transport_attribute(span, context)
             return span
         except Exception:  # noqa: BLE001 - observability must never break the flow
             logger.warning("a2at: failed to start server entry span %s", name, exc_info=True)
             return None
 
     def _extract_parent_context(self, context: Any) -> Any | None:
+        """Three-tier parent resolution: headers > state carrier > provider > ambient.
+
+        Provider errors are swallowed (WARN) — observability never breaks business.
+        State carrier is looked up in both context.state and call_context.state
+        (mirroring _extract_headers). Provider returns Context | SpanContext | str.
+        """
+        # Tier 1: headers traceparent (existing behavior, highest priority)
         headers = _extract_headers(context)
-        if not headers:
-            return None
-        return extract_trace_context(headers)
+        if headers:
+            parent = extract_trace_context(headers)
+            if parent is not None:
+                return parent
+
+        # Tier 2: state carrier (a2at.parent_traceparent, for non-HTTP inbound)
+        tp = self._state_carrier_traceparent(context)
+        if tp:
+            from a2a_t.observability.propagation import context_from_traceparent
+
+            parent = context_from_traceparent(tp)
+            if parent is not None:
+                return parent
+
+        # Tier 3: provider (config callback)
+        provider = self._config.parent_context_provider
+        if provider is not None:
+            try:
+                result = provider(context)
+            except Exception:  # noqa: BLE001 - provider errors never break business
+                logger.warning("a2at: parent_context_provider raised; falling back to ambient", exc_info=True)
+                result = None
+            if result is not None:
+                from a2a_t.observability.propagation import _coerce_parent_context
+
+                parent = _coerce_parent_context(result)
+                if parent is not None:
+                    return parent
+
+        # Tier 4: ambient default (OTel start_span default — unchanged)
+        return None
+
+    def _state_carrier_traceparent(self, context: Any) -> str | None:
+        """Look up a2at.parent_traceparent in context.state and call_context.state."""
+        for state in self._iter_states(context):
+            value = state.get(self._PARENT_TRACEPARENT_STATE_KEY)
+            if isinstance(value, str) and value:
+                return value
+        return None
+
+    @staticmethod
+    def _iter_states(context: Any) -> list[Mapping[str, Any]]:
+        """Yield state dicts from context.state and context.call_context.state."""
+        states: list[Mapping[str, Any]] = []
+        state = _safe_getattr(context, "state")
+        if isinstance(state, Mapping):
+            states.append(state)
+        call_context = _safe_getattr(context, "call_context")
+        if call_context is not None:
+            state2 = _safe_getattr(call_context, "state")
+            if isinstance(state2, Mapping):
+                states.append(state2)
+        return states
 
     def _set_request_attributes(self, span: Any, params: Any, method: str) -> None:
         attrs = extract_request_attributes(params, method=method)
@@ -731,15 +970,62 @@ class A2ATRequestHandlerDecorator:
             self._set_message_attributes(span, message)
         span.set_attribute(ATTR_A2A_OPERATION_NAME, method)
         self._set_regex_attributes(span, message)
+        self._set_template_attributes(span, message)
+        self._set_provider_attributes(span, method, attrs)
+
+    def _set_template_attributes(self, span: Any, message: Any) -> None:
+        """G: template.uri + negotiation.type from the request message metadata (never raises)."""
+        try:
+            metadata = normalize_metadata(_safe_getattr(message, "metadata")) if message is not None else {}
+            template_uri = extract_template_uri(metadata)
+            if template_uri:
+                span.set_attribute(ATTR_A2AT_TEMPLATE_URI, template_uri)
+                negotiation_type = negotiation_type_from_template_uri(template_uri)
+                if negotiation_type:
+                    span.set_attribute(ATTR_A2AT_NEGOTIATION_TYPE, negotiation_type)
+        except Exception:  # noqa: BLE001 - spec 8.1: extraction failure → DEBUG + omit
+            logger.debug("a2at: template attribute extraction failed", exc_info=True)
+
+    def _set_provider_attributes(self, span: Any, method: str, attrs: Mapping[str, Any]) -> None:
+        """G: attribute_provider extension — user extra attributes, no raw span exposure."""
+        try:
+            extra = self._config.invoke_attribute_provider(method, attrs)
+            if extra:
+                for key, value in extra.items():
+                    span.set_attribute(str(key), value)
+        except Exception:  # noqa: BLE001 - spec 8.2: never break the business flow
+            logger.debug("a2at: attribute_provider write failed", exc_info=True)
+
+    def _set_transport_attribute(self, span: Any, context: Any) -> None:
+        """G: ``gen_ai.agent.a2a.transport`` from ServerCallContext.state (a2a-java parity).
+
+        Same lookup scope as ``_extract_headers``: ``context.state`` first, then a
+        RequestContext-shaped ``context.call_context.state`` fallback.
+        """
+        try:
+            for state in self._iter_states(context):
+                transport = state.get("transport")
+                if isinstance(transport, str) and transport:
+                    span.set_attribute(ATTR_A2A_TRANSPORT, transport)
+                    return
+        except Exception:  # noqa: BLE001 - spec 8.1: extraction failure → DEBUG + omit
+            logger.debug("a2at: transport attribute extraction failed", exc_info=True)
 
     def _set_message_attributes(self, span: Any, message: Any) -> None:
-        """a2a-java double-writes + structural counts (spec 4.2; message_id/role are client-only)."""
+        """a2a-java double-writes + structural counts (spec 4.2/G: server-side
+        message_id/role are an a2a-java parity correction — previously client-only)."""
         context_id = _safe_getattr(message, "context_id")
         if isinstance(context_id, str) and context_id:
             span.set_attribute(ATTR_A2A_CONTEXT_ID, context_id)
         task_id = _safe_getattr(message, "task_id")
         if isinstance(task_id, str) and task_id:
             span.set_attribute(ATTR_A2A_TASK_ID, task_id)
+        message_id = _safe_getattr(message, "message_id")
+        if isinstance(message_id, str) and message_id:
+            span.set_attribute(ATTR_A2A_MESSAGE_ID, message_id)
+        role = _safe_getattr(message, "role")
+        if role is not None:
+            span.set_attribute(ATTR_A2A_ROLE, _role_value(message, role))
         extensions = _safe_getattr(message, "extensions")
         if isinstance(extensions, (list, tuple)) and extensions:
             joined = ",".join(str(extension) for extension in extensions)
@@ -834,6 +1120,7 @@ class A2ATRequestHandlerDecorator:
                         _context_with_span(span),
                         conversation_id,
                         info,
+                        self._config,
                     )
                 return
             if span is None:

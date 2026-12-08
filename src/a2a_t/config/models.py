@@ -1,3 +1,20 @@
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+#    Licensed under the Apache License, Version 2.0 (the "License"); you may
+#    not use this file except in compliance with the License. You may obtain
+#    a copy of the License at
+#
+#         http://www.apache.org/licenses/LICENSE-2.0
+#
+#    Unless required by applicable law or agreed to in writing, software
+#    distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+#    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+#    License for the specific language governing permissions and limitations
+#    under the License.
+
 """Configuration data models for a2a_t."""
 
 from __future__ import annotations
@@ -9,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
-from a2a_t.config.source import DotEnvConfigSource
+from a2a_t.config.source import load_config_values
 from a2a_t.core.errors.input_limit import InputLimitConfig
 
 logger = logging.getLogger(__name__)
@@ -129,7 +146,7 @@ class LlmRuntimeConfig:
 
     @classmethod
     def from_mapping(cls, values: Mapping[str, str] | None) -> "LlmRuntimeConfig":
-        """Build one LLM runtime config from raw ``.env`` values.
+        """Build one LLM runtime config from raw configuration values.
 
         A blank value keeps the default. A non-numeric value logs a warning and falls back to the
         default; an out-of-range value is clamped to the bound with a warning (Java
@@ -176,11 +193,15 @@ class A2ATConfig:
     llm: LlmRuntimeConfig = field(default_factory=LlmRuntimeConfig)
 
     @classmethod
-    def load(cls, env_path: Path) -> A2ATConfig:
-        """Load the complete runtime configuration from a .env file."""
-        values = DotEnvConfigSource.load(env_path)
+    def load(cls, env_path: Path | None = None, *, default_path: Path | None = None) -> A2ATConfig:
+        """Load runtime configuration from .env values and OS environment fallback.
+
+        File values take precedence over same-named environment variables. The default file may be
+        absent, but an explicitly supplied missing path raises ``ConfigFileNotFoundError``.
+        """
+        resolved = load_config_values(env_path, default_path=default_path)
         return cls(
-            prompt=PromptRuntimeConfig.from_mapping(values, base_dir=env_path.parent),
-            input_limits=InputLimitConfig.from_map(values),
-            llm=LlmRuntimeConfig.from_mapping(values),
+            prompt=PromptRuntimeConfig.from_mapping(resolved.values, base_dir=resolved.base_dir),
+            input_limits=InputLimitConfig.from_map(resolved.values),
+            llm=LlmRuntimeConfig.from_mapping(resolved.values),
         )
