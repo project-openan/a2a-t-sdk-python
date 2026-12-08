@@ -290,6 +290,8 @@ def test_the_instruction_carries_the_protocol_reply_channel() -> None:
     a2a_t = build_decision_instruction("OUTPUT CONTRACT")
 
     assert "Reply channel: standard A2A" in pure
+    assert "put every supplied value in filled_params" in pure
+    assert "Never answer an information or target question with a bare accept" in pure
     assert "Reply channel: A2A-T" not in pure
     assert "Reply channel: A2A-T" in a2a_t
     assert "Reply channel: standard A2A" not in a2a_t

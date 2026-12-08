@@ -698,6 +698,34 @@ async def test_an_unanswered_question_records_what_was_asked_and_why() -> None:
     assert "第 1 轮" in str(detail["reason"])
 
 
+async def test_a_non_empty_answer_records_its_grounding_annotations() -> None:
+    """Annotations are trace evidence; they must not change or suppress the sent reply."""
+
+    class _AnnotatedAnswer:
+        last_guard_notes = ["ungrounded region='InventedRegion': no source"]
+
+        def __call__(self, event: dict[str, object]) -> str:
+            del event
+            return "The region is InventedRegion."
+
+    spans: list[dict[str, object]] = []
+    transport = _FakeTransport([[_input_required(round_number=1)], [_completed()]])
+
+    await run_pure_client_flow(
+        transport=transport,  # type: ignore[arg-type]
+        user_request="Save energy.",
+        answer=_AnnotatedAnswer(),
+        trace_sink=spans.append,
+    )
+
+    note = next(span for span in spans if span["kind"] == "decision_annotated")
+    detail = note["detail"]
+    assert isinstance(detail, dict)
+    assert detail["notes"] == ["ungrounded region='InventedRegion': no source"]
+    assert detail["answer"] == "The region is InventedRegion."
+    assert transport.requests[-1][0].message.parts[0].text == "The region is InventedRegion."
+
+
 async def test_an_unanswered_question_is_also_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

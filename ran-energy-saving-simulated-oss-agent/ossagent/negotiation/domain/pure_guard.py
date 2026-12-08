@@ -1,29 +1,23 @@
-"""Grounding of an automatic pure-A2A answer.
+"""Normalization and grounding annotations of an automatic pure-A2A answer.
 
 The pure A2A hop has no Negotiation-T metadata: the decision agent's structured answer is rendered
-back into one plain-text message. There is no place to put a verifier after the fact, so the
-decision is sanitized before it is rendered:
+back into one plain-text message. The decision model owns the content; this module only:
 
-* a value must appear in the operator's original request or in an affirmative sentence of the
-  vendor's question; anything else is dropped instead of being sent as if the operator had typed it;
-* a counter is not an answer to an information question (the vendor asked for a value, not a plan),
-  unless it carries a corrected target whose rates the request or the question already states: some
-  vendors phrase a broken target ("overlapping time periods") as an information question. On a
-  feasibility/confirmation question a counter must state a concrete rate that concedes: no rate above
-  the request's own maximum, and none below the client's floor;
-* a bare "accept" is an answer only when the question itself states a concrete plan. A terse
-  vendor sentence such as ``Not feasible, please confirm`` offers nothing to agree to, so the
-  client must not send an empty affirmative; the question is relayed to the caller instead;
-* a rejection/abort has no value to carry, and the pure hop has no reject performative, so an
-  automatic decision that cannot answer sends nothing rather than a rationale the vendor would
-  read as its answer;
-* the client's throughput floor still applies to the values the answer carries.
+* normalizes a value's shape (a comma-joined ``siteList`` becomes a list);
+* records why a value has no source in the request, the question or the client decision basis;
+* applies the explicit client throughput floor in a policy run (a product contract).
 
-The caller renders the sanitized decision with :func:`ossagent.negotiation.domain.pure.policy.render_pure_answer`.
+It never removes a model-supplied value because of a grounding heuristic: the tester and the
+vendor judge whether the reply is right. A guard false negative must never turn into a missing
+negotiation reply.
+
+The caller renders the normalized decision with
+:func:`ossagent.negotiation.domain.pure.policy.render_pure_answer`.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 
 from data_model.target_grammar import parse_rates
@@ -35,13 +29,8 @@ from ossagent.negotiation.domain.grounding import (
     server_entity_values,
     server_target_rates,
 )
-from ossagent.negotiation.domain.manual_answer import asks_for_confirmation, ungrounded_answer_fields
+from ossagent.negotiation.domain.manual_answer import ungrounded_answer_fields
 from ossagent.negotiation.domain.policy import ClientPolicy
-
-
-def _asks_for_confirmation(propose: NegotiationProposeView) -> bool:
-    """Return whether the proposal asks the client to confirm a plan."""
-    return asks_for_confirmation(propose.content)
 
 
 def _rate_values(text: str) -> list[float]:
@@ -49,64 +38,120 @@ def _rate_values(text: str) -> list[float]:
     return parse_rates(text)
 
 
-def _carried_target(decision: NegotiationDecision) -> str:
-    """Return the throughput target a counter carries, empty when it carries none."""
-    for source in (decision.counter_params, decision.filled_params):
-        if not isinstance(source, Mapping):
-            continue
-        value = source.get("guaranteedThroughputTarget")
-        if isinstance(value, str) and value.strip():
-            return value
-    return ""
+def _non_empty_values(raw: Mapping[str, object] | None) -> dict[str, object]:
+    """Return the supplied values that carry content."""
+    if not isinstance(raw, Mapping):
+        return {}
+    return {
+        name: value
+        for name, value in raw.items()
+        if value is not None and not (isinstance(value, str) and not value.strip())
+    }
 
 
-def _answers_information_with_grounded_target(
-    decision: NegotiationDecision,
+def _sequence_value(name: str, value: object) -> object:
+    """Split a comma/and-joined site list so each site grounds independently.
+
+    The decision model often writes ``siteList`` as one comma-joined string while the client
+    conditions state it with commas and an ``and``. Grounding the whole string treats it as one
+    invented value; each site must be checked on its own.
+    """
+    if name != "siteList" or not isinstance(value, str):
+        return value
+    parts = [
+        part.strip()
+        for part in re.split(r"\s*(?:,|，|\band\b)\s*", value)
+        if part.strip()
+    ]
+    return parts if len(parts) > 1 else value
+
+
+def _note_ungrounded(
+    values: Mapping[str, object],
+    *,
     request_text: str,
     propose: NegotiationProposeView,
-) -> bool:
-    """Return whether a counter to an information question states a target from a known source.
+    basis: str,
+    notes: list[str],
+) -> None:
+    """Append a note for every value no allowed source grounds; keep every value.
 
-    A counter is normally a plan while the vendor asked for a value. The real EMS phrases a broken
-    target as an information question ("Overlapping time periods ... prevent determining a unique
-    target"); there the only correct answer is a corrected target. A counter that carries such a
-    target, whose rates the request or the question already states, is that answer. A counter with
-    no target, or with values nobody stated, is still not an answer.
+    The request, the affirmative proposal and the client decision basis are all legitimate
+    sources: a case-level client condition is what the corpus supplies for a missing
+    rate/region/RAT. The same pass covers every Task-T field, not only a throughput target.
     """
-    target = _carried_target(decision)
-    rates = set(_rate_values(target))
-    if not rates:
-        return False
-    known = set(_rate_values(request_text)) | set(_rate_values(propose.content))
-    return rates <= known
+    if not values:
+        return
+    allow = (basis,) if basis and basis.strip() else ()
+    unsupported = set(ungrounded_answer_fields(request_text, values, allow=allow))
+    offered = server_entity_values(propose)
+    for name in list(unsupported):
+        value = values[name]
+        if normalize(value) in offered.get(name, set()) or server_contains(propose, value):
+            unsupported.discard(name)
+    if "guaranteedThroughputTarget" in unsupported:
+        # A target may be grounded by its rates even when its exact notation is new: the request
+        # or question states the same rates in a different window notation.
+        target_rates = set(parse_rates(str(values.get("guaranteedThroughputTarget") or "")))
+        known_rates = (
+            set(_rate_values(request_text))
+            | set(_rate_values(propose.content))
+            | set(_rate_values(basis))
+        )
+        if target_rates and target_rates <= known_rates:
+            unsupported.discard("guaranteedThroughputTarget")
+    source = (
+        "the request, the question or the client conditions"
+        if allow
+        else "the request or the question"
+    )
+    for name in sorted(unsupported):
+        notes.append(f"ungrounded {name}={values[name]!r}: {source} does not state it")
 
 
-def _counter_problem(
+def _note_prose_rates(
     counter: str,
-    request_text: str,
-    policy: ClientPolicy,
     *,
-    apply_client_policy: bool = True,
-) -> str | None:
-    """Return why one free-text counter cannot be sent, or ``None`` when it is acceptable.
-
-    A pure-A2A feasibility answer is prose, so the only machine-checkable constraint is the rate:
-    it must state a concrete value, and it may only concede (never exceed the request's own
-    maximum). The client floor applies unless an agent-authored reply owns the decision.
-    """
-    rates = _rate_values(counter)
+    request_text: str,
+    propose: NegotiationProposeView,
+    basis: str,
+    notes: list[str],
+) -> None:
+    """Append a note for every rate in a counter prose no allowed source states."""
+    rates = set(_rate_values(counter))
     if not rates:
-        return "it states no rate"
-    request_rates = _rate_values(request_text)
-    if request_rates and max(rates) > max(request_rates):
-        return "it raises the rate above the original request"
-    floor = policy.min_throughput_mbps if apply_client_policy else None
-    if floor is not None and min(rates) < floor:
-        return f"it goes below the client minimum of {floor:g} Mbps"
-    return None
+        return
+    known = (
+        set(_rate_values(request_text))
+        | set(_rate_values(propose.content))
+        | set(_rate_values(basis))
+    )
+    for rate in sorted(rates - known):
+        notes.append(
+            f"ungrounded counter rate {rate:g}Mbps: the request, the question or the client "
+            "conditions do not state it"
+        )
 
 
-def sanitize_pure_decision(
+def _apply_floor(
+    values: Mapping[str, object], policy: ClientPolicy, notes: list[str]
+) -> dict[str, object]:
+    """Remove a target below the explicit client floor (a product contract, not a heuristic)."""
+    floor = policy.min_throughput_mbps
+    target = values.get("guaranteedThroughputTarget")
+    if floor is None or not isinstance(target, str):
+        return dict(values)
+    target_values = parse_rates(target)
+    if not target_values or min(target_values) >= floor:
+        return dict(values)
+    notes.append(
+        f"dropped guaranteedThroughputTarget={target!r}: below the client minimum of "
+        f"{floor:g} Mbps"
+    )
+    return {name: value for name, value in values.items() if name != "guaranteedThroughputTarget"}
+
+
+def normalize_pure_decision(
     decision: NegotiationDecision,
     *,
     request_text: str,
@@ -114,8 +159,8 @@ def sanitize_pure_decision(
     policy: ClientPolicy,
     basis: str = "",
     apply_client_policy: bool = True,
-) -> tuple[NegotiationDecision | None, list[str]]:
-    """Return the decision the pure hop may send, or ``None`` when it cannot answer.
+) -> tuple[NegotiationDecision, list[str]]:
+    """Normalize one pure decision and annotate grounding problems; never suppress a reply.
 
     Args:
         decision: Automatic decision produced by the decision agent.
@@ -124,106 +169,71 @@ def sanitize_pure_decision(
         policy: Acceptance limits of this client.
         basis: Shared principles plus case conditions. A tester agent run hands the agent its own
             ground; a value those layers name is answerable even when the request omits it.
-        apply_client_policy: Apply the process policy's counter/floor limits. A tester agent run
-            passes ``False`` so the agent alone decides, matching the A2A-T agent mode; grounding
-            still applies.
+        apply_client_policy: Apply the explicit client throughput floor. A tester agent run passes
+            ``False`` so the agent alone decides; grounding is advisory in both modes.
 
     Returns:
-        The sanitized decision (or ``None`` when the client must not answer) and the notes for the
-        trace/log.
+        The normalized decision (never ``None``) and the notes for the trace/log. A note explains
+        a value with no allowed source; it never removes the value.
     """
     notes: list[str] = []
-    if decision.action in ("reject", "abort"):
-        return None, [
-            f"the model returned {decision.action}; a pure A2A question has no reject channel, so "
-            "the client sends no answer"
-        ]
-    if decision.action == "counter" and propose.kind == "information":
-        if not _answers_information_with_grounded_target(decision, request_text, propose):
-            return None, ["a counter is not an answer to an information question"]
-        # The vendor reported a target it cannot read as one plan. Correcting it is the answer,
-        # and on this hop a corrected plan is a counter (the reply grammar says so). Dropping it
-        # left the run with no outbound message and no reason (yellow-zone run 0dad00a4).
-        notes.append("the counter corrects the target the question reports")
-    if decision.action == "counter":
-        counter = decision.counter_proposal
-        if isinstance(counter, str) and counter.strip():
-            if not apply_client_policy:
-                # The agent authored this counter; the rate rules below are the process policy's
-                # acceptance limits, not a sanity check the agent has to satisfy. A time-only
-                # concession states no rate by design.
-                return decision, notes
-            problem = _counter_problem(
-                counter,
-                request_text,
-                policy,
-                apply_client_policy=apply_client_policy,
-            )
-            if problem is None:
-                return decision, notes
-            notes.append(f"dropped the counter proposal ({problem})")
-            decision = decision.model_copy(update={"counter_proposal": None})
-
     filled = {
-        name: value
-        for name, value in (decision.filled_params or {}).items()
-        if value is not None and not (isinstance(value, str) and not value.strip())
+        name: _sequence_value(name, value)
+        for name, value in _non_empty_values(decision.filled_params).items()
     }
-    if not filled:
-        if not apply_client_policy and decision.action == "accept":
-            # The agent read this question and the earlier rounds of this negotiation; a bare
-            # accept is its answer, and the renderer sends the fixed "Accepted. Please proceed."
-            # The rules below keep the deterministic path from agreeing to a plan nobody stated.
-            return decision.model_copy(update={"filled_params": None}), notes
-        if decision.action == "accept" and _asks_for_confirmation(propose):
-            if server_target_rates(propose):
-                # The question states the revised plan itself ("reduce ... to 2Mbps"), so a plain
-                # affirmative is the complete answer. Render the deterministic affirmative instead
-                # of the model's rationale so a negative sentence cannot travel as the agreement.
-                return decision.model_copy(update={"filled_params": None, "rationale": ""}), [
-                    "an affirmative answer to a confirmation question carries no Task-T value"
-                ]
-            # "Not feasible, please confirm" names no value and no alternative: there is nothing to
-            # agree to. Returning nothing relays the question to the caller (the tester's recorded
-            # answer or the operator's card) instead of sending a useless "Accepted. Please proceed."
-            return None, [
-                "the confirmation question states no concrete plan; the question is relayed to the "
-                "caller instead of being accepted without a value"
-            ]
-        return None, [*notes, "the decision carries no value to answer the question"]
+    counter_params = {
+        name: _sequence_value(name, value)
+        for name, value in _non_empty_values(decision.counter_params).items()
+    }
+    values = {**counter_params, **filled}
+    _note_ungrounded(values, request_text=request_text, propose=propose, basis=basis, notes=notes)
 
-    allow = (basis,) if basis and basis.strip() else ()
-    unsupported = set(ungrounded_answer_fields(request_text, filled, allow=allow))
-    offered = server_entity_values(propose)
-    for name in list(unsupported):
-        value = filled[name]
-        if normalize(value) in offered.get(name, set()) or server_contains(propose, value):
-            unsupported.discard(name)
-    if basis and "guaranteedThroughputTarget" in unsupported:
-        # A case condition states the acceptable rate, not the whole segment notation; the same
-        # rule the A2A-T grounding uses lets its rates ground the target.
-        basis_rates = set(parse_rates(basis))
-        target_rates = set(parse_rates(str(filled.get("guaranteedThroughputTarget") or "")))
-        if target_rates and target_rates <= basis_rates:
-            unsupported.discard("guaranteedThroughputTarget")
-    for name in sorted(unsupported):
-        notes.append(f"dropped {name}={filled.pop(name)!r}: neither the request nor the question states it")
+    counter = decision.counter_proposal
+    if isinstance(counter, str) and counter.strip():
+        _note_prose_rates(
+            counter, request_text=request_text, propose=propose, basis=basis, notes=notes
+        )
+    if decision.action == "counter" and propose.kind == "information" and not values:
+        notes.append(
+            "prose-only information answer: the decision carries no structured value to verify"
+        )
+    if (
+        decision.action == "accept"
+        and propose.kind in ("information", "target")
+        and not values
+        and not (server_target_rates(propose) or server_entity_values(propose))
+    ):
+        notes.append(
+            "bare accept: the decision states no value for an information or target question"
+        )
 
-    floor = policy.min_throughput_mbps if apply_client_policy else None
-    target = filled.get("guaranteedThroughputTarget")
-    if floor is not None and isinstance(target, str):
-        target_values = parse_rates(target)
-        if target_values and min(target_values) < floor:
-            notes.append(
-                f"dropped guaranteedThroughputTarget={target!r}: below the client minimum of "
-                f"{floor:g} Mbps"
-            )
-            filled.pop("guaranteedThroughputTarget", None)
+    if apply_client_policy:
+        values = _apply_floor(values, policy, notes)
+        floor = policy.min_throughput_mbps
+        if isinstance(counter, str) and counter.strip() and floor is not None:
+            rates = set(_rate_values(counter))
+            if rates and min(rates) < floor:
+                notes.append(
+                    f"dropped the counter proposal: it goes below the client minimum of "
+                    f"{floor:g} Mbps"
+                )
+                counter = None
 
-    if not filled:
-        return None, [*notes, "no grounded value is left; the client sends no answer"]
+    if values:
+        # The pure renderer has one text channel: keep every normalized value visible to it.
+        filled = dict(values)
+        counter_params = dict(values) if decision.action == "counter" else {}
+    else:
+        filled = {}
+        counter_params = {}
 
-    return decision.model_copy(update={"filled_params": filled}), notes
+    return decision.model_copy(
+        update={
+            "counter_proposal": counter,
+            "filled_params": filled or None,
+            "counter_params": counter_params or None,
+        }
+    ), notes
 
 
-__all__ = ["sanitize_pure_decision"]
+__all__ = ["normalize_pure_decision"]

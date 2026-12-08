@@ -5,14 +5,13 @@ vendor negotiates in prose. The answer is built in two tiers:
 
 1. a deterministic plan (:mod:`ossagent.negotiation.domain.pure.concession`) when the terse question has a value the
    request itself implies (a rate-quality term, a bare rate, or a long-outage concession);
-2. the ADK decision agent for everything else, sanitized by
-   :func:`ossagent.negotiation.domain.pure_guard.sanitize_pure_decision` and rendered as free text.
+2. the ADK decision agent for everything else, normalized and annotated by
+   :func:`ossagent.negotiation.domain.pure_guard.normalize_pure_decision` and rendered as free text.
 
-A value the client does not own is never invented. The EMS owns the network inventory (regions,
-sites, RAT capabilities, frequencies), so when a question asks for one and neither tier can ground
-it, the client asks the server to provide the value. The exchange is bounded to
-:data:`MAX_SERVER_ASKS` questions; a server that still has not provided the value after that gets an
-explicit rejection. Automatic mode has no operator to hand the question to.
+The decision model owns the negotiation content. Grounding is advisory: the guard may normalise a
+value's shape and record that no source states it, but it never removes the model's reply. The
+tester and the vendor judge the answer. The deterministic ask/reject fallback is reached only when
+the decision carries no text at all.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ from ossagent.negotiation.domain.manual_answer import missing_item_labels
 from ossagent.negotiation.domain.policy import ClientPolicy
 from ossagent.negotiation.domain.pure.concession import plan_pure_answer
 from ossagent.negotiation.domain.pure.policy import render_pure_answer
-from ossagent.negotiation.domain.pure_guard import sanitize_pure_decision
+from ossagent.negotiation.domain.pure_guard import normalize_pure_decision
 from ossagent.a2a.a2at_client.protocol.pure_view import pure_proposal_view
 from ossagent.negotiation.ports import NegotiationDecisionProvider
 
@@ -114,9 +113,9 @@ class AutoPureAnswer:
             policy: Client acceptance limits.
             request_text: Operator request used for grounding; the runtime keeps it current.
             max_server_asks: Questions answered with "please provide" before the client rejects.
-            apply_client_policy: Apply the deterministic concession plan and the client floor.
-                A tester agent run passes ``False`` so the agent alone decides, as the A2A-T
-                flow does; grounding and rendering still apply.
+            apply_client_policy: Apply the deterministic concession plan and the explicit client
+                floor. A tester agent run passes ``False`` so the agent alone decides, as the
+                A2A-T flow does; grounding is advisory in both modes.
             max_rounds: Round budget of the flow, used when the vendor does not number its
                 rounds. The decision prompt must state the real budget: the client keeps
                 conceding one step per round until it is spent.
@@ -139,6 +138,9 @@ class AutoPureAnswer:
         #: Why the last question was left unanswered, empty when an answer was sent. The flow
         #: copies it into the ``answer_unavailable`` trace row so a silent round stays diagnosable.
         self.last_skip_reason: str = ""
+        #: Grounding annotations of the last reply. The flow copies them into a trace row; they
+        #: never change the reply itself.
+        self.last_guard_notes: list[str] = []
 
     def set_user_request(self, request_text: str | None) -> None:
         """Keep the operator request the runtime is executing."""
@@ -178,6 +180,7 @@ class AutoPureAnswer:
     async def __call__(self, event: Mapping[str, object]) -> str:
         """Return the free-text answer of one pure-A2A question."""
         self.last_skip_reason = ""
+        self.last_guard_notes = []
         self._rounds += 1
         propose, session = pure_proposal_view(
             event,
@@ -225,7 +228,7 @@ class AutoPureAnswer:
                 return plan.text
         self._set_provider_context()
         decision = await self._provider.respond(propose, session)
-        grounded, notes = sanitize_pure_decision(
+        normalized, notes = normalize_pure_decision(
             decision,
             request_text=request_text,
             propose=propose,
@@ -233,13 +236,19 @@ class AutoPureAnswer:
             basis=self._basis_text,
             apply_client_policy=self._apply_client_policy,
         )
-        if grounded is not None:
+        self.last_guard_notes = list(notes)
+        if normalized.action in ("reject", "abort"):
+            # The pure hop has no reject performative, but the model's refusal is still its
+            # answer: send it as text instead of turning it into a server question.
+            text = _refusal_text(normalized) or _render(normalized)
+        else:
+            text = _render(normalized)
+        if text.strip():
             self._server_asks = 0
-            self._announce(grounded, propose, session)
-            text = _render(grounded)
+            self._announce(normalized, propose, session)
             self._remember(propose, text)
             return text
-        text = self._ask_or_reject(propose, session, decision, notes)
+        text = self._ask_or_reject(propose, session, normalized, notes)
         self._remember(propose, text)
         return text
 
