@@ -27,7 +27,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import Any
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 
 __all__ = [
     "__version__",
