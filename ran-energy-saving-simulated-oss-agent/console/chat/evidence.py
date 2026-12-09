@@ -965,6 +965,19 @@ def _build_observations(
             detail = _mapping(event.get("detail"))
             reason = _text(detail.get("reason")) or _text(event.get("title"))
             add(kind, reason or kind)
+        if kind == "decision_annotated":
+            detail = _mapping(event.get("detail"))
+            notes = detail.get("notes")
+            if not isinstance(notes, list):
+                continue
+            for note in notes:
+                fact = _text(note)
+                if "planned-step retry: model corrected after the retry" in fact:
+                    add("planned_step_retry_succeeded", fact)
+                elif "sent the deterministic step" in fact:
+                    add("planned_step_enforced", fact)
+                elif fact.startswith("planned-step guard disabled"):
+                    add("reject_with_step_available", fact)
 
     for event in negotiation_events:
         if _text(event.get("decisionAction")) != "counter":
