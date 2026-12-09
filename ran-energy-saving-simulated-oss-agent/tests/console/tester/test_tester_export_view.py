@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from a2a_t.core.metadata import NEGOTIATION_T_EXTENSION_URI
 from ossagent.a2a.a2at_client.flow.client_flow import ClientFlowResult
 from ossagent.run import RunState
 from ossagent.run.transcript import NegotiationTranscript
@@ -429,6 +430,54 @@ def test_the_answer_carries_the_reference_workbook_keys() -> None:
     ]
     # The outbound Task-T falls back to round 1; the submission status carries no round.
     assert [exchange["round"] for exchange in exchanges] == [1, 1, None]
+
+
+def test_an_a2a_t_negotiation_reply_keeps_its_extension_metadata() -> None:
+    """An A2A-T reply carries its body in the Negotiation-T metadata, not in the text part."""
+    run = RunState(run_id="a" * 32, scenario="night", mode="auto", transport="sse")
+    run.trace_id = "b" * 32
+    run.traces = [
+        {
+            "kind": "message_sent",
+            "round": 1,
+            "contextId": "ctx-1",
+            "startedAt": "2026-12-08T08:58:52.767Z",
+            "durationMs": 3,
+            "detail": {
+                "performative": "ACCEPT",
+                "summary": "modify ran energy saving task",
+                "messageId": "message-2",
+                "taskId": "task-1",
+                "templateUri": "Negotiation-T/feasibility-negotiation/accept-reject/v1",
+                "negotiationUri": NEGOTIATION_T_EXTENSION_URI,
+                "negotiationT": "## Feasibility Negotiation Result\nAccept the alternative.",
+                "negotiationContext": {
+                    "round": 1,
+                    "id": "ctx-1",
+                    "maxRounds": 3,
+                    "performative": "ACCEPT",
+                },
+            },
+        }
+    ]
+    run.transcript = NegotiationTranscript(scenario="night", language="en-US", model_mode="live")
+
+    answer = build_answer(
+        run,
+        refs={},
+        traceparent="00-" + "b" * 32 + "-" + "0" * 15 + "1-01",
+    )
+
+    message = answer["exchanges"][0]["payload"]["message"]
+    # The text part is the short label the wire carried; the reply body stays under its
+    # extension URI, and the negotiation context says which round/performative it answers.
+    assert message["parts"] == [{"text": "modify ran energy saving task"}]
+    assert message["metadata"][NEGOTIATION_T_EXTENSION_URI] == (
+        "## Feasibility Negotiation Result\nAccept the alternative."
+    )
+    assert message["metadata"]["negotiationContext"]["performative"] == "ACCEPT"
+    assert message["contextId"] == "ctx-1"
+    assert message["taskId"] == "task-1"
 
 
 def test_scores_and_labels_follow_the_reference_mapping() -> None:

@@ -196,7 +196,7 @@ def _collect_exchanges(
                     "direction": "OUT",
                     "messageType": message_type,
                     "templateUri": detail_map.get("templateUri"),
-                    "payload": _outbound_payload(detail_map),
+                    "payload": _outbound_payload(detail_map, span),
                     "durationMs": _number(span.get("durationMs")),
                     "timestamp": str(span.get("startedAt") or ""),
                 },
@@ -233,14 +233,27 @@ def _collect_exchanges(
     return [exchange for _seq, _position, exchange in pending]
 
 
-def _outbound_payload(detail: Mapping[str, object]) -> dict[str, object]:
-    """Reconstruct the outbound A2A message body from one ``message_sent`` span detail."""
+def _outbound_payload(
+    detail: Mapping[str, object], span: Mapping[str, object] | None = None
+) -> dict[str, object]:
+    """Reconstruct the outbound A2A message body from one ``message_sent`` span detail.
+
+    An A2A-T message carries its task and negotiation bodies in metadata keyed by the extension
+    URI; its text part is only a short label. The Exchange tab has no other copy of those bodies,
+    so both extension keys and the negotiation context are rebuilt here.
+    """
+    span_map = span if isinstance(span, Mapping) else {}
     text = detail.get("taskT") or detail.get("summary") or ""
     metadata: dict[str, object] = {}
     if detail.get("templateUri"):
         metadata["templateUri"] = detail["templateUri"]
     if detail.get("extensionUri") and detail.get("taskT"):
         metadata[str(detail["extensionUri"])] = detail["taskT"]
+    if detail.get("negotiationUri") and detail.get("negotiationT"):
+        metadata[str(detail["negotiationUri"])] = detail["negotiationT"]
+    negotiation_context = detail.get("negotiationContext")
+    if isinstance(negotiation_context, Mapping) and negotiation_context:
+        metadata["negotiationContext"] = dict(negotiation_context)
     message: dict[str, object] = {
         "role": "ROLE_USER",
         "parts": [{"text": str(text)}],
@@ -248,6 +261,12 @@ def _outbound_payload(detail: Mapping[str, object]) -> dict[str, object]:
     }
     if detail.get("messageId"):
         message["messageId"] = detail["messageId"]
+    for key, value in (
+        ("contextId", span_map.get("contextId")),
+        ("taskId", detail.get("taskId")),
+    ):
+        if value:
+            message[key] = value
     return {"message": message}
 
 
