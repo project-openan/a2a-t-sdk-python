@@ -16,6 +16,7 @@ the decision carries no text at all.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Mapping
 from typing import Any, Final
@@ -23,14 +24,17 @@ from typing import Any, Final
 from data_model.models import DecisionBasis, NegotiationDecision
 from data_model.run_constants import PURE_CLIENT_MAX_ROUNDS
 
+from ossagent.negotiation.adapters.prompts import planned_step_retry_prompt
 from ossagent.negotiation.domain.grounding import server_target_rates
 from ossagent.negotiation.domain.manual_answer import missing_item_labels
 from ossagent.negotiation.domain.policy import ClientPolicy
-from ossagent.negotiation.domain.pure.concession import plan_pure_answer
+from ossagent.negotiation.domain.pure.concession import plan_followup_answer, plan_pure_answer
 from ossagent.negotiation.domain.pure.policy import render_pure_answer
 from ossagent.negotiation.domain.pure_guard import normalize_pure_decision
 from ossagent.a2a.a2at_client.protocol.pure_view import pure_proposal_view
 from ossagent.negotiation.ports import NegotiationDecisionProvider
+
+_LOGGER = logging.getLogger("ran_energy_saving.pure_auto")
 
 #: Questions the client may answer with "please provide the value" before it rejects.
 MAX_SERVER_ASKS: Final[int] = 3
@@ -105,6 +109,7 @@ class AutoPureAnswer:
         max_server_asks: int = MAX_SERVER_ASKS,
         apply_client_policy: bool = True,
         max_rounds: int = PURE_CLIENT_MAX_ROUNDS,
+        enforce_planned_step: bool = True,
     ) -> None:
         """Create one automatic answer.
 
@@ -119,6 +124,10 @@ class AutoPureAnswer:
             max_rounds: Round budget of the flow, used when the vendor does not number its
                 rounds. The decision prompt must state the real budget: the client keeps
                 conceding one step per round until it is spent.
+            enforce_planned_step: Give a rejecting model one corrective turn when a concession
+                step is still available, then send the deterministic step if it rejects again.
+                This is a business-rule guard, not the client floor, so it stays on in the
+                tester's agent mode; pass ``False`` only to measure the bare model.
         """
         self._provider = provider
         self._policy = policy
@@ -126,6 +135,7 @@ class AutoPureAnswer:
         self._max_server_asks = max(1, max_server_asks)
         self._apply_client_policy = apply_client_policy
         self._max_rounds = max(1, max_rounds)
+        self._enforce_planned_step = enforce_planned_step
         self._basis_text = ""
         self._server_asks = 0
         #: Questions this answer has seen. The real EMS does not number its rounds, so this is
@@ -228,6 +238,7 @@ class AutoPureAnswer:
                 return plan.text
         self._set_provider_context()
         decision = await self._provider.respond(propose, session)
+        decision = await self._apply_planned_step_guard(decision, propose, session)
         normalized, notes = normalize_pure_decision(
             decision,
             request_text=request_text,
@@ -236,7 +247,8 @@ class AutoPureAnswer:
             basis=self._basis_text,
             apply_client_policy=self._apply_client_policy,
         )
-        self.last_guard_notes = list(notes)
+        # Keep the planned-step notes emitted before normalization; the grounding notes append.
+        self.last_guard_notes = [*self.last_guard_notes, *notes]
         if normalized.action in ("reject", "abort"):
             # The pure hop has no reject performative, but the model's refusal is still its
             # answer: send it as text instead of turning it into a server question.
@@ -251,6 +263,60 @@ class AutoPureAnswer:
         text = self._ask_or_reject(propose, session, normalized, notes)
         self._remember(propose, text)
         return text
+
+    async def _apply_planned_step_guard(
+        self,
+        decision: NegotiationDecision,
+        propose: Any,
+        session: Any,
+    ) -> NegotiationDecision:
+        """Turn a reject into a planned concession step when one is still available.
+
+        The principles forbid rejecting while a step remains, but the model owns the decision and
+        can misread them (yellow-zone run 04754fb3). The step is derived deterministically from
+        this request and the previous answer; the model gets one corrective turn, then that step
+        is sent. ``enforce_planned_step=False`` keeps the bare model decision and records the fact.
+        """
+        if decision.action not in ("reject", "abort"):
+            return decision
+        if propose.kind != "feasibility" or server_target_rates(propose):
+            return decision
+        request_text = self._request_text or _provider_text(self._provider)
+        last_answer = self._history[-1][1] if self._history else None
+        step = plan_followup_answer(request_text, propose, self._policy, last_answer)
+        if step is None:
+            return decision
+        if not self._enforce_planned_step:
+            self.last_guard_notes.append(
+                f"planned-step guard disabled: a step remains: {step.text}"
+            )
+            return decision
+        self.last_guard_notes.append(
+            f"planned-step retry: model rejected while a step remained: {step.text}"
+        )
+        reconsider = getattr(self._provider, "reconsider", None)
+        if callable(reconsider):
+            try:
+                retried = await reconsider(
+                    propose, session, planned_step_retry_prompt(step.text)
+                )
+            except Exception as exc:  # noqa: BLE001 - the deterministic step is the fallback
+                _LOGGER.warning("planned-step retry failed: %s", exc)
+                retried = None
+            if retried is not None and _carries_a_plan(retried):
+                self.last_guard_notes.append(
+                    "planned-step retry: model corrected after the retry"
+                )
+                return retried
+            note = "model still rejected; sent the deterministic step"
+        else:
+            note = "no reconsider support; sent the deterministic step"
+        self.last_guard_notes.append(f"planned-step retry: {note}: {step.text}")
+        return NegotiationDecision(
+            action="counter",
+            rationale=step.rationale,
+            counter_proposal=step.text,
+        )
 
     def _remember(self, propose: Any, answer: str) -> None:
         """Record what the vendor asked and what this client actually sent."""
@@ -332,6 +398,7 @@ def build_auto_pure_answer(
     max_server_asks: int = MAX_SERVER_ASKS,
     apply_client_policy: bool = True,
     max_rounds: int = PURE_CLIENT_MAX_ROUNDS,
+    enforce_planned_step: bool = True,
 ) -> AutoPureAnswer:
     """Build the automatic pure-A2A answer callback."""
     return AutoPureAnswer(
@@ -341,6 +408,7 @@ def build_auto_pure_answer(
         max_server_asks=max_server_asks,
         apply_client_policy=apply_client_policy,
         max_rounds=max_rounds,
+        enforce_planned_step=enforce_planned_step,
     )
 
 
@@ -430,6 +498,21 @@ def _provider_text(provider: Any) -> str:
     """Return the request text a provider carries for the current hop."""
     getter = getattr(provider, "grounding_text", None)
     return getter() if callable(getter) else ""
+
+
+def _carries_a_plan(decision: NegotiationDecision) -> bool:
+    """Return whether a retried decision states a concrete plan instead of refusing again."""
+    if decision.action == "counter":
+        return bool(
+            decision.counter_proposal or decision.counter_params or decision.filled_params
+        )
+    if decision.action == "accept":
+        return bool(
+            decision.filled_params
+            or decision.confirmed_intent
+            or decision.feasibility_summary
+        )
+    return False
 
 
 def _render(decision: NegotiationDecision) -> str:

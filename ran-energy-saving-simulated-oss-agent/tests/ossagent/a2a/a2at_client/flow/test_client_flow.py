@@ -715,6 +715,14 @@ async def test_accept_span_carries_the_refilled_task_t_and_the_negotiation_paylo
     assert str(accept["taskT"]).startswith("Refilled Task-T prompt:")
     assert str(accept["negotiationT"]).startswith("Accept from data:")
     assert str(accept["negotiationUri"]).endswith("/Negotiation-T/v1")
+    # The Exchange tab rebuilds the wire metadata; the context (round, performative, maxRounds)
+    # is not derivable from the body, so the send span must keep it.
+    assert accept["negotiationContext"] == {
+        "id": CONTEXT_ID,
+        "round": 1,
+        "maxRounds": 3,
+        "performative": "ACCEPT",
+    }
 
 
 async def test_modify_only_run_continues_the_selected_task() -> None:

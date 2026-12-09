@@ -35,7 +35,7 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-12-07.1"
+    assert principles.version == "2026-12-09.1"
 
 
 def test_a_named_feasibility_alternative_outranks_the_concession_ladder() -> None:
@@ -56,6 +56,15 @@ def test_the_plan_less_objection_is_a_concession_rule() -> None:
     # Protocol grammar is not part of the shared business basis.
     assert "Standard-A2A terse confirmation" not in text
     assert "A2A-T has no counter performative" not in text
+
+
+def test_an_absent_floor_is_not_a_reason_to_refuse() -> None:
+    """The yellow-zone run read 'no floor' as 'no acceptable concession' and rejected."""
+    text = load_principles().text
+
+    assert "its absence is never a reason to refuse" in text
+    assert "one step lowers the highest-rate segment" in text
+    assert "the client chooses the dimension and the step" in text
 
 
 def test_a_requested_version_must_match_the_file(tmp_path: Path) -> None:

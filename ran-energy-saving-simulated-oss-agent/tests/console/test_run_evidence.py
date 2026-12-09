@@ -771,6 +771,61 @@ async def test_evidence_reports_the_yellow_zone_facts(tmp_path: Path) -> None:
     } <= codes
 
 
+async def test_evidence_reports_a_planned_step_retry_or_guard(tmp_path: Path) -> None:
+    """A model reject that the client continued is a fact, not a silent counter."""
+    db_path = tmp_path / "client-state.sqlite3"
+    await _seed_run(db_path)
+    transcript = _base_transcript(
+        events=[
+            {
+                "seq": 10,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": ["planned-step retry: model corrected after the retry"],
+                    "question": "Not feasible, please confirm",
+                    "answer": "Lower the guaranteed throughput target to 5Mbps during the outage.",
+                },
+            },
+            {
+                "seq": 11,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": [
+                        "planned-step retry: model still rejected; sent the deterministic step: "
+                        "Lower the guaranteed throughput target to 5Mbps during the outage."
+                    ],
+                    "question": "Not feasible, please confirm",
+                    "answer": "Lower the guaranteed throughput target to 5Mbps during the outage.",
+                },
+            },
+            {
+                "seq": 12,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": [
+                        "planned-step guard disabled: a step remains: Lower the guaranteed "
+                        "throughput target to 5Mbps during the outage."
+                    ],
+                    "question": "Not feasible, please confirm",
+                    "answer": "Reject: no lower rate is acceptable.",
+                },
+            },
+        ]
+    )
+    document = await _build(tmp_path, db_path, transcript=transcript)
+
+    assert document is not None
+    codes = {item["code"] for item in document["observations"]}
+    assert {
+        "planned_step_retry_succeeded",
+        "planned_step_enforced",
+        "reject_with_step_available",
+    } <= codes
+
+
 async def test_evidence_reports_client_conditions_empty_as_a_fact(tmp_path: Path) -> None:
     """The report's key question (was the condition basis empty?) is answerable from the trace."""
     db_path = tmp_path / "client-state.sqlite3"

@@ -140,6 +140,37 @@ def plan_pure_answer(
     )
 
 
+def plan_followup_answer(
+    request_text: str,
+    propose: NegotiationProposeView,
+    policy: ClientPolicy,
+    last_answer: str | None,
+) -> PureConcession | None:
+    """Return the next ladder step after one answer this client already sent.
+
+    ``plan_pure_answer`` is stateless: on case 28 it always returns 5Mbps, even when 5Mbps was the
+    previous answer. A corrective or enforced reply must move one step further, so the previous
+    answer is the authority on the current rate. A window-only answer carries no rate; the request
+    plan still supplies the first step. ``None`` means no step remains.
+    """
+    if propose.kind != "feasibility" or server_target_rates(propose):
+        return None
+    previous_rates = tuple(parse_rates(last_answer or ""))
+    if not previous_rates:
+        return plan_pure_answer(request_text, propose, policy)
+    current = max(previous_rates)
+    next_rate = _concede(current, _policy_floor(policy))
+    if next_rate is None:
+        return None
+    return PureConcession(
+        text=f"Lower the guaranteed throughput target to {next_rate:g}Mbps during the outage.",
+        rationale=(
+            f"the previous answer's highest rate is {current:g}Mbps; "
+            f"the client concedes one ladder step to {next_rate:g}Mbps"
+        ),
+    )
+
+
 def _derived_rate(request_text: str) -> float | None:
     """Return the rate a rate-quality sentence implies, or ``None`` when the request has none."""
     bare = _BARE_RATE.search(request_text)
@@ -186,4 +217,9 @@ def _clock(value: str) -> str:
     return f"{int(hour):02d}:{minute}"
 
 
-__all__ = ["FEASIBILITY_FLOOR_MBPS", "PureConcession", "plan_pure_answer"]
+__all__ = [
+    "FEASIBILITY_FLOOR_MBPS",
+    "PureConcession",
+    "plan_followup_answer",
+    "plan_pure_answer",
+]

@@ -245,4 +245,46 @@ assert.equal(scratchPrefill.clientConditions, "The maximum guaranteed rate is 10
 assert.equal(context.scratchPrefill({ user_input: "text" }).clientConditions, "");
 assert.equal(context.scratchPrefill(null).userInput, "");
 
+// The Exchange tab shows what an A2A-T message carries in metadata. The text part of an
+// outbound negotiation reply is only a label, so the Negotiation-T body and its
+// negotiationContext must be surfaced instead of being hidden under the raw payload.
+const negotiationUri =
+  "https://projects.tmforum.org/a2aproject/telecommunication/extensions/Negotiation-T/v1";
+const replyPayload = {
+  message: {
+    role: "ROLE_USER",
+    parts: [{ text: "modify ran energy saving task" }],
+    metadata: {
+      templateUri: "Negotiation-T/feasibility-negotiation/accept-reject/v1",
+      [negotiationUri]: "## Feasibility Negotiation Result\nAccept the alternative.",
+      negotiationContext: { round: 1, maxRounds: 3, performative: "ACCEPT" },
+    },
+  },
+};
+const replyEntries = context.exchangeMetadataEntries(
+  replyPayload,
+  context.exchangeText(replyPayload),
+);
+assert.equal(replyEntries.length, 2, "the reply body and its context are both listed");
+assert.equal(replyEntries[0][0], negotiationUri, "the extension body keeps its URI as the key");
+assert.ok(
+  replyEntries[0][1].includes("Accept the alternative."),
+  "the Negotiation-T body is shown",
+);
+assert.equal(replyEntries[1][0], "negotiationContext");
+assert.equal(replyEntries[1][1].performative, "ACCEPT");
+
+// An inbound Task-T body is already the visible text; repeating it in a metadata block would
+// show the same prose twice.
+const inboundPayload = {
+  role: "ROLE_AGENT",
+  parts: [{ text: "## Feasibility Negotiation\nServer proposal." }],
+  metadata: { [negotiationUri]: "## Feasibility Negotiation\nServer proposal." },
+};
+assert.equal(
+  context.exchangeMetadataEntries(inboundPayload, context.exchangeText(inboundPayload)).length,
+  0,
+  "a body already shown as the message text is not repeated",
+);
+
 console.log("tester render harness: ok");

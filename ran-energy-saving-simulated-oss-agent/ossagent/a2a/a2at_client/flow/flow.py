@@ -14,6 +14,7 @@ from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest
 from a2a_t.core.errors.exceptions import PromptGenerationError
 from a2a_t.core.metadata import (
+    NEGOTIATION_CONTEXT_METADATA_KEY,
     NEGOTIATION_T_EXTENSION_URI,
     TASK_T_EXTENSION_URI,
     TEMPLATE_URI_METADATA_KEY,
@@ -392,6 +393,12 @@ async def run_client_flow(
             detail["taskT"] = task_t[:4000]
         if negotiation_t is not None:
             detail["negotiationT"] = negotiation_t[:4000]
+        # The negotiation context (round, performative, max rounds, id) is metadata of its own;
+        # the Exchange tab rebuilds the wire message from this span, and the body alone cannot
+        # tell a round-2 counter from a round-1 accept.
+        negotiation_context = metadata.get(NEGOTIATION_CONTEXT_METADATA_KEY)
+        if isinstance(negotiation_context, Mapping) and negotiation_context:
+            detail["negotiationContext"] = dict(negotiation_context)
         sample_phase = metadata.get(SAMPLE_PHASE_METADATA_KEY)
         if isinstance(sample_phase, str) and sample_phase:
             detail["samplePhase"] = sample_phase

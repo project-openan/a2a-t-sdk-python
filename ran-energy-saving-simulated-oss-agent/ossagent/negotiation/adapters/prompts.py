@@ -52,6 +52,20 @@ DECISION_CONSISTENCY_PROMPT: Final[str] = (
     "or use reject/abort and omit every field that states a plan."
 )
 
+
+def planned_step_retry_prompt(step_text: str) -> str:
+    """Build the corrective turn sent when a reject still has a concession step available.
+
+    The step is derived deterministically by the caller from the operator request and the previous
+    answer, so the model is not asked to invent a value. The turn keeps the output contract of the
+    agent: one JSON decision, action counter, naming the step.
+    """
+    return (
+        "Your previous decision was a rejection, but a concession step is still available: "
+        f"{step_text} Return one NegotiationDecision JSON object with action=counter and "
+        "counter_proposal naming exactly this step; do not reject while a step remains."
+    )
+
 #: Reply grammar of one A2A-T hop: the protocol has no counter performative.
 _A2A_T_REPLY_BLOCK: Final[str] = (
     "Reply channel: A2A-T.\n"
@@ -196,8 +210,9 @@ def build_decision_prompt(
         options = f"Server options for {propose.options.field}: {values}\n\n"
     pure_confirmation = _pure_confirmation(propose)
     pure_fact = (
-        "This is a standard-A2A prose question. The server names no concrete alternative plan.\n"
-        "Concede one step of the client's own; do not reject while a step remains.\n"
+        "This is a standard-A2A prose question. The server names no concrete alternative plan; "
+        "that is normal for this kind of question and is not a reason to reject. The client names "
+        "its own next concession step, and rejects only when no step remains.\n"
         if pure_confirmation
         else ""
     )
@@ -224,10 +239,20 @@ def _decision_basis_block(basis: DecisionBasis | None) -> str:
     if basis is None:
         return ""
     principles = basis.principles.strip() or "(none)"
-    conditions = basis.client_conditions.strip() or "(none)"
+    conditions = basis.client_conditions.strip()
     version = basis.principles_version.strip()
     heading = "Client decision basis (shared negotiation principles"
     heading += f", version {version})" if version else ")"
+    if not conditions:
+        # An empty block must not read as a constraint that overrides the principles: the
+        # yellow-zone run cited "case-specific conditions" that were empty as a reason to reject.
+        return (
+            f"{heading}:\n"
+            f"{principles}\n\n"
+            "Case-specific client conditions:\n(none)\n\n"
+            "No case-specific conditions apply; the shared negotiation principles alone govern "
+            "this reply.\n\n"
+        )
     return (
         f"{heading}:\n"
         f"{principles}\n\n"

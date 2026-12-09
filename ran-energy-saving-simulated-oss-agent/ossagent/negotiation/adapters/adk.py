@@ -308,6 +308,45 @@ class AdkDecisionProvider:
         ):
             return await self._respond(propose, session)
 
+    async def reconsider(
+        self,
+        propose: NegotiationProposeView,
+        session: NegotiationContext,
+        correction: str,
+    ) -> NegotiationDecision | None:
+        """Run one corrective turn in the negotiation's own ADK session.
+
+        The pure planned-step guard calls this after a reject that still has a concession step:
+        the same session already holds the model's own reject, so it can correct itself without a
+        second explanation. ``None`` means the retry produced no usable decision; the caller then
+        sends the deterministic step instead.
+        """
+        if not isinstance(correction, str) or not correction.strip():
+            return None
+        with trace_scope(
+            role="client",
+            context_id=propose.context_id or propose.negotiation_id,
+            stage="client_decision_agent",
+        ):
+            try:
+                final_event = await self._run_turn(
+                    self._session_id(propose.negotiation_id), correction
+                )
+            except DecisionProviderError as exc:
+                _LOGGER.warning("planned-step retry could not run: %s", exc)
+                return None
+        if final_event is None:
+            return None
+        parsed = _decision_from_event(final_event)
+        decision = parsed.decision
+        if decision is None:
+            _log_unparseable_decision("planned-step retry", final_event, parsed.problem)
+            return None
+        if decision_consistency_problem(decision) is not None:
+            _LOGGER.warning("planned-step retry stayed self-contradictory")
+            return None
+        return decision
+
     async def _respond(
         self,
         propose: NegotiationProposeView,

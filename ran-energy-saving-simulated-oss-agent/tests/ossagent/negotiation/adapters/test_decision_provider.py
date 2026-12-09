@@ -253,6 +253,23 @@ def test_build_decision_prompt_without_a_basis_has_no_basis_section() -> None:
     assert "Proposal content:" in prompt
 
 
+def test_an_empty_conditions_block_does_not_claim_precedence() -> None:
+    """An empty block must not read as a constraint that overrides the shared principles."""
+    from data_model.models import DecisionBasis
+
+    basis = DecisionBasis(
+        principles="Never agree to a rate below the client floor.",
+        principles_version="2026-12-09.1",
+        client_conditions="",
+    )
+
+    prompt = build_decision_prompt(_view(), _session(1), decision_basis=basis)
+
+    assert "Case-specific client conditions:\n(none)" in prompt
+    assert "take precedence" not in prompt
+    assert "shared negotiation principles alone govern this reply" in prompt
+
+
 def test_build_decision_prompt_names_the_protocol_of_the_hop() -> None:
     """The same question is not called an A2A-T proposal when it arrives on standard A2A."""
     pure = build_decision_prompt(
@@ -280,8 +297,68 @@ def test_a_plan_less_pure_question_requires_a_concession_step() -> None:
 
     prompt = build_decision_prompt(propose, _session(1), protocol=PROTOCOL_PURE)
 
-    assert "The server names no concrete alternative plan." in prompt
-    assert "Concede one step of the client's own; do not reject while a step remains." in prompt
+    assert "The server names no concrete alternative plan" in prompt
+    assert "is not a reason to reject" in prompt
+    assert "rejects only when no step remains" in prompt
+
+
+async def test_adk_provider_reconsiders_a_reject_with_a_corrective_turn() -> None:
+    """The planned-step retry runs in the same session and returns the corrected decision."""
+    reject = json.dumps({"action": "reject", "rationale": "no grounded value"})
+    counter = json.dumps(
+        {
+            "action": "counter",
+            "rationale": "concede",
+            "counter_proposal": "Lower the guaranteed throughput target to 5Mbps during the outage.",
+        }
+    )
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model, model=_scripted_model(reject, counter)
+    )
+    view = _view("feasibility", content="Not feasible, please confirm")
+    session = _session(2)
+
+    first = await provider.respond(view, session)
+    assert first.action == "reject"
+
+    retried = await provider.reconsider(
+        view,
+        session,
+        "A concession step is still available: Lower the guaranteed throughput target to 5Mbps.",
+    )
+
+    assert retried is not None
+    assert retried.action == "counter"
+    assert retried.counter_proposal == (
+        "Lower the guaranteed throughput target to 5Mbps during the outage."
+    )
+
+
+async def test_adk_provider_reconsider_returns_none_for_a_non_decision() -> None:
+    reject = json.dumps({"action": "reject", "rationale": "no grounded value"})
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model, model=_scripted_model(reject, "not a decision")
+    )
+    view = _view("feasibility", content="Not feasible, please confirm")
+    session = _session(2)
+    await provider.respond(view, session)
+
+    assert await provider.reconsider(view, session, "A concession step is still available.") is None
+
+
+async def test_adk_provider_reconsider_ignores_an_empty_correction() -> None:
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model, model=_scripted_model("{}")
+    )
+
+    assert (
+        await provider.reconsider(
+            _view("feasibility", content="Not feasible, please confirm"),
+            _session(2),
+            "   ",
+        )
+        is None
+    )
 
 
 def test_the_instruction_carries_the_protocol_reply_channel() -> None:

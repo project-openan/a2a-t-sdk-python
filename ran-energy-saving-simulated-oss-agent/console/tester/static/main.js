@@ -1837,6 +1837,38 @@ function exchangeText(payload) {
   return text || textBlock(payload);
 }
 
+/** Return the A2A message of one exchange payload (the reconstructor wraps it in ``message``). */
+function exchangeMessage(payload) {
+  return payload && typeof payload === "object" && payload.message && typeof payload.message === "object"
+    ? payload.message
+    : payload;
+}
+
+/**
+ * Return the metadata entries of one exchange that the visible text does not already show.
+ *
+ * An A2A-T message keeps its Task-T and Negotiation-T bodies under the extension URI while the
+ * text part is only a short label. The extension bodies and the negotiation context are listed
+ * separately; a body the message text already repeats (an inbound propose) is not shown twice.
+ */
+function exchangeMetadataEntries(payload, renderedText) {
+  const message = exchangeMessage(payload);
+  const metadata =
+    message && typeof message === "object" && message.metadata && typeof message.metadata === "object"
+      ? message.metadata
+      : null;
+  if (!metadata || Array.isArray(metadata)) return [];
+  const rendered = String(renderedText || "");
+  const entries = [];
+  for (const [key, value] of Object.entries(metadata)) {
+    if (key === "templateUri") continue;
+    if (key !== "negotiationContext" && !String(key).includes("-T")) continue;
+    if (typeof value === "string" && rendered.includes(value.trim())) continue;
+    entries.push([key, value]);
+  }
+  return entries;
+}
+
 function exchangeMeta(exchange) {
   const bits = [];
   if (typeof exchange.round === "number") bits.push(`Round ${exchange.round}`);
@@ -1864,7 +1896,18 @@ function renderExchangesTab(item, body) {
       el("span", "summary", exchangeMeta(exchange)),
     );
     block.append(head);
-    block.append(el("pre", "mono case-pre", exchangeText(exchange.payload)));
+    const text = exchangeText(exchange.payload);
+    block.append(el("pre", "mono case-pre", text));
+    // An A2A-T message carries its real body in metadata under the extension URI; the expanded
+    // block keeps it visible instead of forcing the reader into the raw payload JSON.
+    for (const [key, value] of exchangeMetadataEntries(exchange.payload, text)) {
+      const metadata = document.createElement("details");
+      metadata.className = "trace-event";
+      metadata.open = true;
+      metadata.append(el("summary", "", key));
+      metadata.append(el("pre", "mono case-pre", textBlock(value)));
+      block.append(metadata);
+    }
     const details = document.createElement("details");
     details.className = "trace-event";
     details.append(el("summary", "", t(copy, "exchange.fullPayload")));

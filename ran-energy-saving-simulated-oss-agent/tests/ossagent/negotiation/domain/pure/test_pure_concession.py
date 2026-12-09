@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 from ossagent.negotiation.domain.policy import ClientPolicy
-from ossagent.negotiation.domain.pure.concession import plan_pure_answer
+from ossagent.negotiation.domain.pure.concession import plan_followup_answer, plan_pure_answer
 from data_model.models import NegotiationProposeView
+
+#: The yellow-zone case 28 request: overlapping windows, ten-hour outage, rates 10 and 5 Mbps.
+CASE_28_REQUEST = (
+    "Because LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion zone experienced a "
+    "power outage from 08:00 to 18:00 on the second day, the guaranteed bandwidth for "
+    "LTE_RF_1039 and NRDT_Peru_102_63_21_15 needs to be modified to 10 Mbit/s from 08:00 to "
+    "12:00 and 5 Mbit/s from 11:00 to 18:00."
+)
 
 
 def _question(content: str = "Not feasible, please confirm", *, kind: str = "feasibility") -> NegotiationProposeView:
@@ -107,3 +115,45 @@ def test_an_information_question_does_not_use_the_rate_plan() -> None:
         plan_pure_answer(request, _question("Which region?", kind="information"), ClientPolicy())
         is None
     )
+
+
+def test_a_followup_step_moves_down_from_the_previous_answer() -> None:
+    """The stateless plan would repeat 5Mbps; the follow-up must walk the ladder."""
+    first_answer = (
+        "Correct the overlapping windows to non-overlapping segments: guarantee 10 Mbit/s from "
+        "08:00 to 12:00 and 5 Mbit/s from 12:00 to 18:00."
+    )
+    conceded_once = "Lower the guaranteed throughput target to 5Mbps during the outage."
+    conceded_twice = "Lower the guaranteed throughput target to 2Mbps during the outage."
+
+    first = plan_followup_answer(CASE_28_REQUEST, _question(), ClientPolicy(), first_answer)
+    second = plan_followup_answer(CASE_28_REQUEST, _question(), ClientPolicy(), conceded_once)
+
+    assert first is not None
+    assert first.text == conceded_once
+    assert second is not None
+    assert second.text == conceded_twice
+    assert (
+        plan_followup_answer(CASE_28_REQUEST, _question(), ClientPolicy(), conceded_twice) is None
+    )
+
+
+def test_a_followup_without_a_previous_rate_falls_back_to_the_request_plan() -> None:
+    """A window-only first answer still grounds the first rate step in the request."""
+    question = _question()
+
+    assert plan_followup_answer(
+        CASE_28_REQUEST, question, ClientPolicy(), None
+    ) == plan_pure_answer(CASE_28_REQUEST, question, ClientPolicy())
+
+
+def test_a_followup_ignores_a_target_question() -> None:
+    question = _question("Overlapping time periods ...", kind="target")
+
+    assert plan_followup_answer(CASE_28_REQUEST, question, ClientPolicy(), None) is None
+
+
+def test_a_followup_ignores_a_question_that_states_an_alternative() -> None:
+    question = _question("Reduce the rate to 2Mbps; confirm it.")
+
+    assert plan_followup_answer(CASE_28_REQUEST, question, ClientPolicy(), None) is None
