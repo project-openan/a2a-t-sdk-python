@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from typing import Final
 
-from ossagent.run import STATUS_RUNNING, RunConflictError, RunManager
+from ossagent.run import STATUS_RUNNING, RunConflictError, RunManager, RunState
 from ossagent.store.ports import ClientStore
 from infra.config import SampleConfig
 from data_model.models import NegotiationDecision
@@ -28,6 +28,12 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from console.chat.ems_tasks import build_ems_task_routes
+from console.chat.evidence import (
+    build_evidence_document,
+    parse_evidence_options,
+    render_evidence_json,
+    render_evidence_text,
+)
 from console.chat.start_run import StartRunDefaults, _start_error, parse_start_run
 from console.chat.trace import ingest_run_trace, run_trace_json
 from console.shared.request_source import request_source
@@ -43,6 +49,10 @@ _LOGGER = logging.getLogger("ran_energy_saving.web.chat")
 
 #: Trace ingest path; it is exempt from the user bearer and authenticated by the trace token.
 TRACE_INGEST_PATH_PATTERN: Final[re.Pattern[str]] = re.compile(r"/api/runs/[^/]+/trace")
+
+#: A run id is an opaque token, never a path fragment; this also blocks traversal in the evidence
+#: reader, which joins it under the runs directory.
+RUN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 
 
 def chat_assets_present(directory: Path = CHAT_DIR) -> bool:
@@ -150,10 +160,33 @@ async def _stream_run_events(
     return EventSourceResponse(stream(), ping=15)
 
 
+def _live_evidence_payload(manager: RunManager, live: RunState) -> dict[str, object]:
+    """Collect the live run fields the evidence builder cannot read from persistence yet.
+
+    A stuck run is the most urgent forensic case, but its final turn is still in memory. The
+    snapshot is read here, on the event loop, so the evidence thread never touches mutable run
+    state. The live task map lets a handed-over run name a successor that has not finished (and
+    therefore has no persisted Task id yet).
+    """
+    live_task_runs: dict[str, list[str]] = {}
+    for candidate in manager.live_runs():
+        for task_id in (candidate.remote_task_id, candidate.target_task_id):
+            if task_id:
+                live_task_runs.setdefault(task_id, []).append(candidate.run_id)
+    return {
+        "snapshot": live.snapshot(),
+        "principlesVersion": live.principles_version,
+        "negotiationPrinciples": live.negotiation_principles,
+        "runMode": live.run_mode,
+        "liveTaskRuns": live_task_runs,
+    }
+
+
 def build_run_routes(
     *,
     manager: RunManager,
     runs_dir: Path,
+    client_db_path: str | None = None,
     finished_grace_seconds: float,
 ) -> list[Route]:
     """Build the run-scoped routes of the Web UI."""
@@ -163,6 +196,54 @@ def build_run_routes(
         run_id = request.path_params["run_id"]
         records = await asyncio.to_thread(read_wire_records, runs_dir, run_id)
         return JSONResponse({"runId": run_id, "records": records, "enabled": bool(records)})
+
+    async def run_evidence(request: Request) -> Response:
+        """Return one run's self-contained forensic evidence package."""
+        run_id = request.path_params["run_id"]
+        if not RUN_ID_PATTERN.fullmatch(run_id) or run_id in {".", ".."}:
+            return JSONResponse(
+                {"error": "The run id is not a safe opaque token.", "code": "invalid_run_id"},
+                status_code=400,
+            )
+        try:
+            options = parse_evidence_options(request.query_params)
+        except ValueError as exc:
+            return JSONResponse(
+                {"error": str(exc), "code": "invalid_evidence_params"},
+                status_code=400,
+            )
+        live = manager.get(run_id)
+        live_payload = _live_evidence_payload(manager, live) if live is not None else None
+        document = await asyncio.to_thread(
+            build_evidence_document,
+            run_id=run_id,
+            runs_dir=runs_dir,
+            client_db_path=client_db_path,
+            live=live_payload,
+            options=options,
+        )
+        if document is None:
+            return JSONResponse(
+                {"error": "Unknown run.", "code": "unknown_run"}, status_code=404
+            )
+        if options.output_format == "json":
+            body = render_evidence_json(document)
+            media_type = "application/json; charset=utf-8"
+            suffix = "json"
+        else:
+            body = render_evidence_text(document)
+            media_type = "text/plain; charset=utf-8"
+            suffix = "txt"
+        filename = f"run-{run_id[:8]}-evidence.{suffix}"
+        return Response(
+            content=body,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     async def run_status(request: Request) -> Response:
         run = manager.get(request.path_params["run_id"])
@@ -257,6 +338,7 @@ def build_run_routes(
 
     return [
         Route("/api/runs/{run_id}/wire", run_wire),
+        Route("/api/runs/{run_id}/evidence", run_evidence),
         Route("/api/runs/{run_id}", run_status),
         Route("/api/runs/{run_id}/cancel", cancel_run, methods=["POST"]),
         Route("/api/runs/{run_id}/events", run_events),
@@ -355,6 +437,7 @@ def build_chat_routes(
         *build_run_routes(
             manager=manager,
             runs_dir=runs_dir,
+            client_db_path=config.client_db_path,
             finished_grace_seconds=finished_grace_seconds,
         ),
         Route("/api/runs/{run_id}/trace", ingest_trace, methods=["POST"]),
