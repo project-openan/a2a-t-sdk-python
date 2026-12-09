@@ -91,6 +91,14 @@ const ZH = {
   "empty.noRoundItems": "该轮次没有运行项。",
   "scratch.title": "临时请求",
   "scratch.hint": "不保存用例，只跑一次；不参与预期断言，只记录结果。",
+  "scratch.caseLabel": "载入用例",
+  "scratch.caseNone": "不载入",
+  "scratch.caseLoaded": "已载入用例 {id}；下面两个输入可直接修改。",
+  "scratch.caseLoadFailed": "载入用例失败：{error}",
+  "scratch.userInputLabel": "user_input",
+  "scratch.conditionsLabel": "client_conditions（决策依据，可空）",
+  "scratch.conditionsPlaceholder": "可选：这段文本会作为 case-level 决策依据传给客户端模型。",
+  "scratch.conditionsHint": "作为 case-level 决策依据传给客户端模型；不会写回用例。",
   "scratch.placeholder": "输入一段自然语言请求，例如：Implement energy-saving in A2ATestRegion region ...",
   "scratch.run": "运行临时请求",
   "scratch.needInput": "请输入请求文本。",
@@ -351,6 +359,16 @@ const EN = {
   "scratch.title": "Ad-hoc request",
   "scratch.hint":
     "Not saved as a case; runs once, skips expectation checks and only records the result.",
+  "scratch.caseLabel": "Load a case",
+  "scratch.caseNone": "Do not load",
+  "scratch.caseLoaded": "Loaded case {id}; edit either input below.",
+  "scratch.caseLoadFailed": "Could not load the case: {error}",
+  "scratch.userInputLabel": "user_input",
+  "scratch.conditionsLabel": "client_conditions (decision basis, optional)",
+  "scratch.conditionsPlaceholder":
+    "Optional: this text is handed to the client decision model as the case-level basis.",
+  "scratch.conditionsHint":
+    "Handed to the client decision model as the case-level basis; never written back to the case.",
   "scratch.placeholder":
     "Enter a natural-language request, e.g.: Implement energy-saving in A2ATestRegion region ...",
   "scratch.run": "Run ad-hoc request",

@@ -32,6 +32,11 @@ ALL_STAGES: Final[tuple[str, ...]] = (
     "final",
 )
 
+#: Stages an ad-hoc request can stop at: the runtime chain the tester observes. The SDK stages
+#: (intent/task_t/validate) belong to a corpus case's own expectations, so they are not offered
+#: for a scratch request, which has no case document to judge.
+RUNTIME_STAGES: Final[tuple[str, ...]] = ("send", "negotiate", "accepted", "working", "final")
+
 #: Stage status used by ``working`` when the Task never left ``SUBMITTED``: yellow, not red.
 STAGE_WAITING: Final[str] = "waiting"
 #: Stage status for a deviation the client did not cause: the case is not contradicted, but the
@@ -171,6 +176,7 @@ __all__ = [
     "DEFAULT_WORKING_TIMEOUT_SECONDS",
     "MAX_CONCURRENCY",
     "MAX_ROUNDS",
+    "RUNTIME_STAGES",
     "SCHEMA",
     "SCHEMA_V1",
     "SCHEMA_V2",

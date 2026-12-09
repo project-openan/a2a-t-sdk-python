@@ -84,7 +84,10 @@ class CaseItem:
     tokens: dict[str, object] = field(default_factory=dict)
     error: str | None = None
     baseline: dict[str, object] | None = None
+    #: Ad-hoc only: the operator's request text.
     scratch: str | None = None
+    #: Ad-hoc only: case-level decision conditions handed to the client agent.
+    client_conditions: str = ""
     #: Previous executions of this item (a rerun appends before it resets the row).
     attempts: list[dict[str, object]] = field(default_factory=list)
     #: Vendor-facing trace id of the run (``run.trace_id``, 32 lowercase hex digits).
@@ -188,6 +191,7 @@ class CaseItem:
             "error": self.error,
             "baseline": self.baseline,
             "scratch": self.scratch,
+            "clientConditions": self.client_conditions,
             "attempts": [dict(attempt) for attempt in self.attempts],
             "traceId": self.trace_id,
             "langfuseUrl": self.langfuse_url,

@@ -1312,6 +1312,25 @@ async def test_load_restores_the_persisted_stages(tmp_path: Path) -> None:
     assert stage["durationMs"] == 12
 
 
+async def test_load_restores_a_scratch_client_conditions(tmp_path: Path) -> None:
+    manager = _manager(tmp_path, _FakeRuns(_finish))
+    created = manager.create_scratch(
+        user_input="Create an energy saving task for A2ATestRegion.",
+        protocol=PROTOCOL_A2A_T,
+        client_conditions="The maximum guaranteed rate is 10Mbps.",
+        stop_after="negotiate",
+    )
+    batch_id = str(created["batchId"])
+
+    reloaded = _manager(tmp_path, _FakeRuns(_finish)).get(batch_id)
+
+    assert reloaded is not None
+    assert reloaded["stopAfter"] == "negotiate"
+    item = reloaded["items"][0]
+    assert isinstance(item, Mapping)
+    assert item["clientConditions"] == "The maximum guaranteed rate is 10Mbps."
+
+
 def test_the_status_snapshot_shows_every_browsers_running_batch(tmp_path: Path) -> None:
     """The one global view: two browsers, two IPs, both visible; the owner filter still applies."""
     manager = _manager(tmp_path, _FakeRuns(lambda run: None))

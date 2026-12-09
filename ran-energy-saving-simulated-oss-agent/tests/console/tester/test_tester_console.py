@@ -468,11 +468,166 @@ async def test_a_scratch_request_runs_without_expectations(client: httpx.AsyncCl
     )
     assert created.status_code == 201
     batch_id = created.json()["batchId"]
+    assert created.json()["stopAfter"] == "accepted", "the tester default applies"
     await client.post(f"/api/tester/batches/{batch_id}/start")
     finished = await _wait_batch(client, batch_id)
     item = finished["items"][0]
     assert item["caseId"] == 0
+    assert item["stages"]["accepted"]["status"] == "recorded"
+    assert "final" not in item["stages"], "the default stop is the tester's accepted stage"
+
+
+class _BasisRecordingRuntime(_PassRuntime):
+    """Pass-through runtime double keeping the decision basis of every run."""
+
+    def __init__(self, seen: list[object]) -> None:
+        self._seen = seen
+
+    async def run(self, **kwargs: object) -> ClientFlowResult:
+        self._seen.append(kwargs.get("decision_basis"))
+        return await super().run(**kwargs)
+
+
+async def test_a_scratch_request_carries_client_conditions(
+    offline_config: SampleConfig,
+    tmp_path: Path,
+) -> None:
+    seen: list[object] = []
+
+    async def factory(*args: object, **kwargs: object) -> _BasisRecordingRuntime:
+        del args, kwargs
+        return _BasisRecordingRuntime(seen)
+
+    app = create_app(
+        offline_config,
+        runs_dir=tmp_path,
+        runtime_factory=factory,
+        finished_grace_seconds=0.0,
+        protocols=(PROTOCOL_A2A_T, PROTOCOL_PURE),
+        ems_enabled=False,
+        tester_prompt_client=FakePromptClient(),
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        created = await http.post(
+            "/api/tester/scratch",
+            json={
+                "userInput": "Create an energy saving task for A2ATestRegion.",
+                "clientConditions": "The maximum guaranteed rate is 10Mbps.",
+                "protocol": "a2a-t",
+                "timeoutSeconds": 60,
+            },
+        )
+        assert created.status_code == 201
+        payload = created.json()
+        assert payload["items"][0]["clientConditions"] == "The maximum guaranteed rate is 10Mbps."
+        batch_id = payload["batchId"]
+        await http.post(f"/api/tester/batches/{batch_id}/start")
+        finished = await _wait_batch(http, batch_id)
+        assert finished["status"] == "finished"
+
+    assert len(seen) == 1
+    basis = seen[0]
+    assert getattr(basis, "client_conditions", None) == "The maximum guaranteed rate is 10Mbps."
+
+
+class _SendThenHangRuntime:
+    """Runtime double that sends one message and keeps the run open afterwards."""
+
+    async def run(
+        self,
+        *,
+        trace_sink: Callable[[dict[str, object]], None] | None = None,
+        **kwargs: object,
+    ) -> ClientFlowResult:
+        del kwargs
+        if trace_sink is not None:
+            recorder = TraceRecorder("test", id_prefix="fake")
+            trace_sink(
+                recorder.emit(
+                    kind="message_sent",
+                    phase="task_prompt",
+                    title="message sent",
+                    actor="client",
+                    side="client",
+                ).to_dict()
+            )
+        await asyncio.sleep(30)
+        return ClientFlowResult(final_state=FINAL_STATE_TASK_COMPLETED)
+
+    async def aclose(self) -> None:
+        """Release the runtime."""
+
+
+async def test_a_scratch_request_stops_at_the_requested_stage(
+    offline_config: SampleConfig,
+    tmp_path: Path,
+) -> None:
+    async def factory(*args: object, **kwargs: object) -> _SendThenHangRuntime:
+        del args, kwargs
+        return _SendThenHangRuntime()
+
+    app = create_app(
+        offline_config,
+        runs_dir=tmp_path,
+        runtime_factory=factory,
+        finished_grace_seconds=0.0,
+        protocols=(PROTOCOL_A2A_T, PROTOCOL_PURE),
+        ems_enabled=False,
+        tester_prompt_client=FakePromptClient(),
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        created = await http.post(
+            "/api/tester/scratch",
+            json={
+                "userInput": "Create an energy saving task for A2ATestRegion.",
+                "protocol": "a2a-t",
+                "stopAfter": "send",
+                "timeoutSeconds": 60,
+            },
+        )
+        assert created.status_code == 201
+        assert created.json()["stopAfter"] == "send"
+        batch_id = created.json()["batchId"]
+        await http.post(f"/api/tester/batches/{batch_id}/start")
+        finished = await _wait_batch(http, batch_id, timeout=10.0)
+        assert finished["status"] == "finished"
+
+    stage_names = {stage["stage"] for stage in finished["items"][0]["stages"].values()}
+    assert "send" in stage_names
+    assert "final" not in stage_names, "the run was not followed to its end"
+
+
+async def test_a_scratch_request_can_stop_at_final(client: httpx.AsyncClient) -> None:
+    created = await client.post(
+        "/api/tester/scratch",
+        json={
+            "userInput": "Create an energy saving task for A2ATestRegion.",
+            "protocol": "a2a-t",
+            "stopAfter": "final",
+            "timeoutSeconds": 60,
+        },
+    )
+    assert created.status_code == 201
+    batch_id = created.json()["batchId"]
+    await client.post(f"/api/tester/batches/{batch_id}/start")
+    finished = await _wait_batch(client, batch_id)
+    item = finished["items"][0]
     assert item["stages"]["final"]["status"] == "recorded"
+    assert {"send", "negotiate", "accepted", "working", "final"} <= set(item["stages"])
+
+
+async def test_a_scratch_request_rejects_an_sdk_stop_after(client: httpx.AsyncClient) -> None:
+    response = await client.post(
+        "/api/tester/scratch",
+        json={
+            "userInput": "Create an energy saving task for A2ATestRegion.",
+            "protocol": "a2a-t",
+            "stopAfter": "validate",
+        },
+    )
+    assert response.status_code == 400
 
 
 async def test_retry_rebuilds_only_the_failed_items(

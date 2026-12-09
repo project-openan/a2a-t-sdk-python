@@ -234,4 +234,15 @@ assert.equal(
   "a finished row is rerunnable",
 );
 
+// Loading a corpus case into the ad-hoc form copies only the two editable inputs. The case
+// document is the source; a missing field fills an empty string instead of undefined.
+const scratchPrefill = context.scratchPrefill({
+  user_input: "Create an energy saving task for A2ATestRegion.",
+  client_conditions: "The maximum guaranteed rate is 10Mbps.",
+});
+assert.equal(scratchPrefill.userInput, "Create an energy saving task for A2ATestRegion.");
+assert.equal(scratchPrefill.clientConditions, "The maximum guaranteed rate is 10Mbps.");
+assert.equal(context.scratchPrefill({ user_input: "text" }).clientConditions, "");
+assert.equal(context.scratchPrefill(null).userInput, "");
+
 console.log("tester render harness: ok");
