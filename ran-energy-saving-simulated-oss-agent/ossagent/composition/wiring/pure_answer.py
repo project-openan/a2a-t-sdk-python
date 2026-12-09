@@ -53,8 +53,9 @@ class _AnnouncingPureAnswer:
     ``accept`` decision. That routes through the same decision span and ``negotiation_events``
     writer the A2A-T side uses, which keeps both protocols comparable.
 
-    The wrapper also mirrors the inner answer's ``last_skip_reason``: the flow reads the wrapper,
-    so an empty answer keeps the reason the guard dropped it.
+    The wrapper also mirrors the inner answer's ``last_skip_reason`` and ``last_guard_notes``: the
+    flow reads the wrapper, so an empty answer keeps its reason and a non-empty answer keeps the
+    grounding annotations for the trace.
     """
 
     def __init__(
@@ -72,6 +73,8 @@ class _AnnouncingPureAnswer:
         self._rounds = 0
         #: Why the inner answer was empty, empty when it answered.
         self.last_skip_reason = ""
+        #: Grounding annotations of the inner answer, empty when nothing was flagged.
+        self.last_guard_notes: list[str] = []
 
     async def __call__(self, event: Mapping[str, object]) -> str:
         """Record the question, delegate the answer and publish the decision it caused."""
@@ -87,6 +90,8 @@ class _AnnouncingPureAnswer:
             result = await result
         text = result if isinstance(result, str) else ""
         self.last_skip_reason = str(getattr(self._answer, "last_skip_reason", "") or "")
+        notes = getattr(self._answer, "last_guard_notes", None)
+        self.last_guard_notes = [str(note) for note in notes] if isinstance(notes, list) else []
         if self._on_decision_made is not None and text.strip():
             self._on_decision_made(
                 NegotiationDecision(action="accept", rationale=text),

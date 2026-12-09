@@ -250,6 +250,13 @@ async def _drive_negotiation(
             )
             break
         last_question, last_answer = question, text.strip()
+        _emit_answer_annotations(
+            trace_sink,
+            answer,
+            pending,
+            round_number=rounds + 1,
+            answer_text=text,
+        )
         if on_answer is not None:
             await on_answer(pending, text)
         # A vendor question may carry no conversation ids (a standalone ROLE_AGENT message).
@@ -460,6 +467,32 @@ async def _answer_for(
     if inspect.isawaitable(result):
         result = await result
     return result if isinstance(result, str) else ""
+
+
+def _emit_answer_annotations(
+    trace_sink: Callable[[dict[str, object]], None] | None,
+    answer: Callable[[dict[str, object]], str | Awaitable[str]] | None,
+    pending: Mapping[str, object],
+    *,
+    round_number: int,
+    answer_text: str,
+) -> None:
+    """Record the guard annotations of one sent reply; they never change the reply."""
+    notes = getattr(answer, "last_guard_notes", None)
+    if not isinstance(notes, list) or not notes:
+        return
+    _emit_flow_note(
+        trace_sink,
+        kind="decision_annotated",
+        title="Pure A2A reply carries grounding annotations",
+        round_number=round_number,
+        context_id=_text(pending.get("context_id")),
+        detail={
+            "notes": [str(note) for note in notes],
+            "question": _text(pending.get("text")) or "",
+            "answer": answer_text,
+        },
+    )
 
 
 def _emit_flow_note(

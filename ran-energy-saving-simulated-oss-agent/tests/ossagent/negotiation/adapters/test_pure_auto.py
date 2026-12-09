@@ -7,8 +7,6 @@ from a2a_t.core.metadata import NegotiationContext
 from ossagent.negotiation.domain.policy import ClientPolicy
 from ossagent.negotiation.adapters.pure_auto import (
     ASK_TEMPLATE,
-    MAX_SERVER_ASKS,
-    REJECT_TEMPLATE,
     AutoPureAnswer,
     build_auto_pure_answer,
 )
@@ -86,8 +84,8 @@ async def test_the_model_answer_is_rendered_as_free_text() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_server_owned_value_the_client_cannot_ground_is_requested_from_the_server() -> None:
-    """The EMS owns the inventory; automatic mode has no operator to hand the question to."""
+async def test_a_reject_is_sent_as_the_models_refusal() -> None:
+    """A refusal is the model's answer; the guard must not turn it into a server question."""
     provider = _Provider(
         NegotiationDecision(
             action="reject",
@@ -99,30 +97,28 @@ async def test_a_server_owned_value_the_client_cannot_ground_is_requested_from_t
 
     text = await answer(_event())
 
-    assert text == ASK_TEMPLATE.format(item="The request names no concrete site list.")
+    assert text == "Reject: The request names no concrete site list."
 
 
 @pytest.mark.asyncio
-async def test_the_client_rejects_after_the_server_ask_budget() -> None:
+async def test_a_reject_is_sent_on_every_round() -> None:
     provider = _Provider(
         NegotiationDecision(action="reject", rationale="the region is missing")
     )
     answer = build_auto_pure_answer(provider, ClientPolicy())
     answer.set_user_request("Create an energy saving task with no usable value.")
 
-    texts = [await answer(_event()) for _ in range(MAX_SERVER_ASKS)]
+    texts = [await answer(_event()) for _ in range(3)]
 
-    assert all(text == ASK_TEMPLATE.format(item="the region is missing") for text in texts[:-1])
-    assert texts[-1] == REJECT_TEMPLATE.format(item="the region is missing")
+    assert texts == ["Reject: the region is missing"] * 3
 
 
 @pytest.mark.asyncio
-async def test_a_grounded_answer_resets_the_ask_budget() -> None:
+async def test_a_grounded_answer_and_a_later_refusal_are_both_sent() -> None:
     provider = _Provider(NegotiationDecision(action="reject", rationale="missing value"))
     answer = build_auto_pure_answer(provider, ClientPolicy())
     answer.set_user_request("Create an energy saving task with no usable value.")
-    for _ in range(MAX_SERVER_ASKS - 1):
-        await answer(_event())
+    assert await answer(_event()) == "Reject: missing value"
 
     provider.decision = NegotiationDecision(
         action="accept",
@@ -133,24 +129,23 @@ async def test_a_grounded_answer_resets_the_ask_budget() -> None:
     assert await answer(_event("Which region?")) == "The region is A2ATestRegion."
 
     provider.decision = NegotiationDecision(action="reject", rationale="missing value")
-    provider.request_text = "Create an energy saving task with no usable value."
-    answer.set_user_request(provider.request_text)
-    assert await answer(_event()) == ASK_TEMPLATE.format(item="missing value")
+    answer.set_user_request("Create an energy saving task with no usable value.")
+    assert await answer(_event()) == "Reject: missing value"
 
 
 @pytest.mark.asyncio
-async def test_an_information_question_names_the_required_item() -> None:
+async def test_an_information_reject_is_sent_as_the_models_refusal() -> None:
     provider = _Provider(NegotiationDecision(action="reject", rationale="cannot answer"))
     answer = build_auto_pure_answer(provider, ClientPolicy())
     answer.set_user_request("Create an energy saving task.")
 
     text = await answer(_event("Please provide the correct region name."))
 
-    assert text == ASK_TEMPLATE.format(item="Region")
+    assert text == "Reject: cannot answer"
 
 
 @pytest.mark.asyncio
-async def test_a_question_that_states_a_plan_keeps_the_plain_affirmative() -> None:
+async def test_a_confirmation_keeps_the_models_plain_affirmative() -> None:
     provider = _Provider(NegotiationDecision(action="accept", rationale="Confirmed."))
     answer = build_auto_pure_answer(provider, ClientPolicy())
     answer.set_user_request(
@@ -159,7 +154,7 @@ async def test_a_question_that_states_a_plan_keeps_the_plain_affirmative() -> No
 
     text = await answer(_event("Reduce the throughput target from 10Mbps to 2Mbps; confirm it."))
 
-    assert text == "Accepted. Please proceed."
+    assert text == "Confirmed."
 
 
 @pytest.mark.asyncio
@@ -399,7 +394,8 @@ async def test_an_information_question_keeps_a_counter_that_carries_a_grounded_t
 
 
 @pytest.mark.asyncio
-async def test_an_information_question_still_drops_a_counter_with_an_invented_target() -> None:
+async def test_an_information_counter_with_an_invented_target_is_sent_and_annotated() -> None:
+    """The guard annotates an ungrounded value; it no longer suppresses the model's reply."""
     provider = _Provider(
         NegotiationDecision(
             action="counter",
@@ -413,9 +409,209 @@ async def test_an_information_question_still_drops_a_counter_with_an_invented_ta
 
     text = await answer(_event("Please provide the correct region name."))
 
-    # The counter is dropped; the round falls back to asking for the item the vendor named.
-    assert text == ASK_TEMPLATE.format(item="Region")
-    assert "20Mbps" not in text
+    assert text == "Raise the rate to 20Mbps."
+    assert any("ungrounded" in note for note in answer.last_guard_notes)
+
+
+@pytest.mark.asyncio
+async def test_an_information_counter_takes_a_basis_region() -> None:
+    """Case 61: the missing region is in the case conditions, not in the request or question."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="the case names the region",
+            counter_proposal="The region is A2ATestRegion1.",
+            filled_params={"region": "A2ATestRegion1"},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions="The region for this request is A2ATestRegion1.",
+        )
+    )
+    answer.set_user_request("Create an energy saving task.")
+
+    text = await answer(
+        _event("The energy saving region is missing. Please provide the region.")
+    )
+
+    assert text == "The region is A2ATestRegion1."
+
+
+@pytest.mark.asyncio
+async def test_an_information_counter_takes_a_basis_target() -> None:
+    """Cases 27/36/67/68/31: the accepted rate is only in the case conditions."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="the case names the rate",
+            counter_proposal="Set the guaranteed throughput targets: 08:00-12:00→10Mbps.",
+            counter_params={"guaranteedThroughputTarget": "{08:00-12:00,10Mbps}"},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions="The maximum guaranteed rate the client accepts is 10Mbps.",
+        )
+    )
+    answer.set_user_request(
+        "During the 08:00-12:00 outage, maximize the rate as much as possible."
+    )
+
+    text = await answer(
+        _event("Guaranteed throughput target by site is missing. Please provide it.")
+    )
+
+    assert text == "Set the guaranteed throughput targets: 08:00-12:00→10Mbps."
+
+
+@pytest.mark.asyncio
+async def test_an_information_counter_takes_a_basis_non_target_value() -> None:
+    """Case 87/20/38: a RAT correction is a value answer, not an invented target."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="the case names the valid RAT",
+            counter_proposal="The RAT of the energy saving cell is NR.",
+            filled_params={"rat": "NR"},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions="2G is not supported; the energy-saving cell RAT is NR.",
+        )
+    )
+    answer.set_user_request("Implement energy-saving for 2G in A2ATestRegion.")
+
+    text = await answer(
+        _event("The Energy saving cell RAT format is invalid. Please provide a valid value.")
+    )
+
+    assert text == "The RAT of the energy saving cell is NR."
+
+
+@pytest.mark.asyncio
+async def test_an_information_counter_takes_a_basis_site_list() -> None:
+    """Case 32: the model joins the sites with commas; each site must ground independently."""
+    sites = "LTE_81255_Lampsite, BTS59005G101_246_11_8, LTE_RF_1039"
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="the case conditions list the sites",
+            counter_proposal=f"The sites are {sites} in A2ATestRegion area.",
+            filled_params={"siteList": sites},
+            counter_params={"siteList": sites},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions=(
+                "The sites affected by the outage in A2ATestRegion are LTE_81255_Lampsite, "
+                "BTS59005G101_246_11_8 and LTE_RF_1039."
+            ),
+        )
+    )
+    answer.set_user_request(
+        "Modify the energy-saving plan for LTE_81255_Lampsite, BTS59005G101_246_11_8, and a "
+        "few others in A2ATestRegion region."
+    )
+
+    text = await answer(
+        _event(
+            "The site list is not fully determined due to a vague reference 'a few others'. "
+            "Please provide the complete concrete site list."
+        )
+    )
+
+    assert text == f"The sites are {sites} in A2ATestRegion area."
+
+
+@pytest.mark.asyncio
+async def test_a_prose_only_information_counter_is_sent_and_annotated() -> None:
+    """A prose-only answer is the model's reply; it is sent and flagged for review."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="the case names the region",
+            counter_proposal="The region is A2ATestRegion1.",
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions="The region for this request is A2ATestRegion1.",
+        )
+    )
+    answer.set_user_request("Create an energy saving task.")
+
+    text = await answer(
+        _event("The energy saving region is missing. Please provide the region.")
+    )
+
+    assert text == "The region is A2ATestRegion1."
+    assert any("prose-only" in note for note in answer.last_guard_notes)
+
+
+@pytest.mark.asyncio
+async def test_a_bare_accept_to_a_target_conflict_is_sent_and_annotated() -> None:
+    """Case 88 R1: the model's bare accept is sent; the annotation says it states no value."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="accept",
+            rationale="the request states no overlap",
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request(
+        "Modify the guaranteed bandwidth to 10 Mbit/s from 08:00 to 12:00 and "
+        "5 Mbit/s from 10:00 to 18:00."
+    )
+
+    text = await answer(
+        _event(
+            "Overlapping time periods in the rate guarantee target prevent determining a unique "
+            "target for the overlap."
+        )
+    )
+
+    assert text == "the request states no overlap"
+    assert any("bare accept" in note for note in answer.last_guard_notes)
+
+
+@pytest.mark.asyncio
+async def test_a_counter_prose_with_an_invented_rate_is_sent_and_annotated() -> None:
+    provider = _Provider(
+        NegotiationDecision(
+            action="counter",
+            rationale="raise the rate",
+            counter_proposal="Raise the rate to 20Mbps.",
+            filled_params={"guaranteedThroughputTarget": "{08:00-12:00,10Mbps}"},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions="The maximum guaranteed rate the client accepts is 10Mbps.",
+        )
+    )
+    answer.set_user_request("During the outage, maximize the rate.")
+
+    text = await answer(
+        _event("Guaranteed throughput target by site is missing. Please provide it.")
+    )
+
+    assert text == "Raise the rate to 20Mbps."
+    assert any("ungrounded counter rate" in note for note in answer.last_guard_notes)
 
 
 @pytest.mark.asyncio
@@ -488,20 +684,30 @@ async def test_the_earlier_run_memory_is_not_mixed_into_the_negotiation_history(
 
 
 @pytest.mark.asyncio
-async def test_a_rejection_after_the_ask_budget_is_recorded_in_the_history() -> None:
-    """The history records what was actually sent, including the final refusal."""
+async def test_a_rejection_is_recorded_in_the_history() -> None:
+    """The history records what was actually sent, including the refusal."""
     provider = _Provider(NegotiationDecision(action="reject", rationale="missing value"))
     answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
     answer.set_user_request("Create an energy saving task with no usable value.")
 
-    for _ in range(MAX_SERVER_ASKS):
-        await answer(_event())
-    provider.decision = NegotiationDecision(action="reject", rationale="missing value")
+    await answer(_event())
     await answer(_event())
 
     history = provider.contexts[-1]
     assert history is not None
-    assert REJECT_TEMPLATE.format(item="missing value") in history
+    assert "Reject: missing value" in history
+
+
+@pytest.mark.asyncio
+async def test_a_decision_with_no_content_falls_back_to_the_server_ask() -> None:
+    """Only a decision with nothing to send keeps the deterministic ask fallback."""
+    provider = _Provider(NegotiationDecision(action="counter", rationale=""))
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request("Create an energy saving task.")
+
+    text = await answer(_event("Please provide the correct region name."))
+
+    assert text == ASK_TEMPLATE.format(item="Region")
 
 
 @pytest.mark.asyncio
@@ -513,7 +719,7 @@ async def test_a_long_rationale_is_excerpted_at_a_sentence_boundary() -> None:
                 "The request names no site list. It also omits the outage window and the "
                 "guaranteed throughput target for every site in the region, which the client "
                 "cannot infer from the proposal alone because the proposal only states a "
-                "feasibility verdict."
+                "feasibility verdict, and the client cannot recover the value."
             ),
         )
     )
@@ -522,7 +728,7 @@ async def test_a_long_rationale_is_excerpted_at_a_sentence_boundary() -> None:
 
     text = await answer(_event())
 
-    assert text == ASK_TEMPLATE.format(item="The request names no site list.")
+    assert text == "Reject: The request names no site list."
 
 
 @pytest.mark.asyncio
@@ -567,8 +773,8 @@ async def test_a_reject_without_a_named_item_states_the_models_own_reason() -> N
 
 
 @pytest.mark.asyncio
-async def test_an_ungrounded_accept_without_a_named_item_sends_nothing() -> None:
-    """An answer that cannot be grounded and names no missing item must not become a question."""
+async def test_an_ungrounded_accept_is_sent_and_annotated() -> None:
+    """An ungrounded value is the model's reply; it is sent and flagged, not turned into a question."""
     provider = _Provider(
         NegotiationDecision(
             action="accept",
@@ -581,12 +787,13 @@ async def test_an_ungrounded_accept_without_a_named_item_sends_nothing() -> None
 
     text = await answer(_event("Please confirm."))
 
-    assert text == ""
+    assert text == "The region is InventedRegion."
+    assert any("ungrounded region" in note for note in answer.last_guard_notes)
 
 
 @pytest.mark.asyncio
-async def test_a_dropped_accept_records_why_nothing_was_sent() -> None:
-    """An empty answer must still explain what the model returned and what grounding dropped."""
+async def test_an_ungrounded_accept_is_annotated_and_a_grounded_one_is_clean() -> None:
+    """The annotation explains what grounding missed; it never suppresses the reply."""
     provider = _Provider(
         NegotiationDecision(
             action="accept",
@@ -599,9 +806,8 @@ async def test_a_dropped_accept_records_why_nothing_was_sent() -> None:
 
     text = await answer(_event("Not feasible, please confirm."))
 
-    assert text == ""
-    assert "accept" in answer.last_skip_reason
-    assert "region" in answer.last_skip_reason
+    assert text == "The region is A2ATestRegion."
+    assert any("ungrounded region" in note for note in answer.last_guard_notes)
 
     provider.decision = NegotiationDecision(
         action="accept",
@@ -610,4 +816,4 @@ async def test_a_dropped_accept_records_why_nothing_was_sent() -> None:
     )
     answer.set_user_request("Create an energy saving task for A2ATestRegion.")
     assert await answer(_event("Which region?")) == "The region is A2ATestRegion."
-    assert answer.last_skip_reason == ""
+    assert answer.last_guard_notes == []

@@ -278,17 +278,27 @@ class EvalBatchManager:
         *,
         user_input: str,
         protocol: str,
+        client_conditions: str = "",
+        stop_after: str = "accepted",
         timeout_seconds: float | None = 300.0,
         keep_tasks: bool = False,
         owner: str = "",
         owner_source: Mapping[str, object] | None = None,
     ) -> dict[str, object]:
-        """Create a one-item batch for an ad-hoc request (full flow only)."""
+        """Create a one-item batch for an ad-hoc request (full flow only).
+
+        ``client_conditions`` is the case-level decision basis the operator wants to try; it is
+        handed to the client agent exactly like a corpus case's conditions, but never written back
+        to a case file. ``stop_after`` bounds the observation window to one runtime stage; a
+        scratch request has no SDK stages to judge.
+        """
         text = user_input.strip()
         if not text:
             raise ValueError(self._messages.get("scratch_empty"))
         if protocol not in {PROTOCOL_A2A_T, PROTOCOL_A2A}:
             raise ValueError(f"unknown protocol {protocol!r}")
+        if stop_after not in constants.RUNTIME_STAGES:
+            raise ValueError(self._messages.get("scratch_stage_invalid"))
         principles = self._load_principles(None)
         defaults = self._protocol_defaults.get(coercion._runtime_protocol(protocol), {})
         item = models.CaseItem(
@@ -296,12 +306,13 @@ class EvalBatchManager:
             name=self._messages.get("scratch_item_name"),
             protocol=protocol,
             scratch=text,
+            client_conditions=client_conditions.strip(),
         )
         batch = models._Batch(
             batch_id=f"batch-{uuid.uuid4().hex[:12]}",
             case_ids=[0],
             protocols=[protocol],
-            stop_after="accepted",
+            stop_after=stop_after,
             timeout_seconds=coercion._positive_or_none(timeout_seconds) or 300.0,
             principles_version=principles.version,
             principles_text=principles.text,
@@ -1334,7 +1345,13 @@ class EvalBatchManager:
     async def _run_scratch(
         self, batch: models._Batch, index: int, item: models.CaseItem, messages: TesterMessages
     ) -> None:
-        """Run an ad-hoc request through the full flow; no expectations are asserted."""
+        """Run an ad-hoc request through the full flow; no expectations are asserted.
+
+        The item carries the operator's ``client_conditions`` as the run's decision basis, so the
+        ad-hoc form exercises the same basis path a corpus case does. ``batch.stop_after`` bounds
+        the observation window: the run is released as soon as the requested runtime stage is
+        reached, which is what makes an ad-hoc check of ``accepted`` quick.
+        """
         if item.scratch is None or item.cancel_requested:
             return
         runtime_protocol = coercion._runtime_protocol(item.protocol)
@@ -1350,7 +1367,15 @@ class EvalBatchManager:
             conversation_id=conversation_id,
             user_id="tester",
             idempotency_key=idempotency_key,
-            source={"kind": "tester", "channel": "tester-scratch", "batchId": batch.batch_id},
+            source={
+                "kind": "tester",
+                "channel": "tester-scratch",
+                "batchId": batch.batch_id,
+                "caseId": item.case_id,
+                "caseName": item.name,
+                "stopAfter": batch.stop_after,
+            },
+            client_conditions=item.client_conditions,
             negotiation_principles=batch.principles_text,
             principles_version=batch.principles_version,
         )
@@ -1358,35 +1383,81 @@ class EvalBatchManager:
         self._persist(batch)
         if item.cancel_requested:
             await self._runs.cancel(run.run_id)
-        timed_out = await self._wait_for_run(run, self._resolved_timeout(batch))
-        actual = run.result.final_state if run.result is not None else None
-        if run.status == STATUS_FAILED:
-            failure = run.error or messages.get("run_failed")
-            item.stages["final"] = models.StageResult(
-                "final", STAGE_ERROR, failure, expected=None, actual=actual
-            )
-            item.error = failure
-        elif timed_out:
-            failure = messages.get("scratch_timeout")
-            item.stages["final"] = models.StageResult(
-                "final", STAGE_ERROR, failure, expected=None, actual=actual
-            )
-            item.error = failure
-        else:
-            item.stages["final"] = models.StageResult(
-                "final",
+        try:
+            await self._wait_for_scratch_stage(batch, item, run, messages)
+        finally:
+            await self._collect_metrics(item, run, messages=messages)
+            if not batch.keep_tasks:
+                await self._release_item_runs(
+                    item,
+                    run,
+                    reason=f"The tester ended observation at the '{batch.stop_after}' stage.",
+                )
+
+    async def _wait_for_scratch_stage(
+        self,
+        batch: models._Batch,
+        item: models.CaseItem,
+        run: RunState,
+        messages: TesterMessages,
+    ) -> None:
+        """Record the ad-hoc run up to ``batch.stop_after`` and stop observing there.
+
+        Every reached stage is recorded (never judged): an ad-hoc request has no case expectation.
+        The run itself may keep working after the stage; the caller releases it once this returns.
+        """
+        timeout_seconds = self._resolved_timeout(batch)
+        working_timeout_seconds = self._resolved_working_timeout(batch)
+        for stage in constants.RUNTIME_STAGES:
+            actual: object
+            if stage == "send":
+                actual = await self._wait_for_span(run, "message_sent", timeout_seconds)
+            elif stage == "negotiate":
+                await self._wait_for_negotiation(run, 0, timeout_seconds)
+                actual = len(run.proposals)
+            elif stage == "accepted":
+                await self._wait_for_acceptance_state(
+                    run,
+                    timeout_seconds,
+                    require_evidence=verdicts._requires_acceptance_evidence(run),
+                )
+                actual = verdicts._task_observation(run)
+            elif stage == "working":
+                await self._wait_for_working_state(run, working_timeout_seconds)
+                actual = verdicts._task_observation(run)
+            else:
+                timed_out = await self._wait_for_run(run, timeout_seconds)
+                actual = run.result.final_state if run.result is not None else None
+                if run.status == STATUS_FAILED:
+                    failure = run.error or messages.get("run_failed")
+                    item.stages["final"] = models.StageResult(
+                        "final", STAGE_ERROR, failure, expected=None, actual=actual
+                    )
+                    item.error = failure
+                elif timed_out:
+                    failure = messages.get("scratch_timeout")
+                    item.stages["final"] = models.StageResult(
+                        "final", STAGE_ERROR, failure, expected=None, actual=actual
+                    )
+                    item.error = failure
+                else:
+                    item.stages["final"] = models.StageResult(
+                        "final",
+                        STAGE_RECORDED,
+                        messages.get("scratch_recorded"),
+                        expected=None,
+                        actual=actual,
+                    )
+                return
+            item.stages[stage] = models.StageResult(
+                stage,
                 STAGE_RECORDED,
                 messages.get("scratch_recorded"),
                 expected=None,
                 actual=actual,
             )
-        await self._collect_metrics(item, run, messages=messages)
-        if not batch.keep_tasks:
-            await self._release_item_runs(
-                item,
-                run,
-                reason="The tester ended observation after the scratch request.",
-            )
+            if stage == batch.stop_after:
+                return
 
     async def _release_item_runs(
         self,
@@ -2975,6 +3046,11 @@ class EvalBatchManager:
                 error=item.get("error") if isinstance(item.get("error"), str) else None,
                 baseline=dict(item.get("baseline") or {}) if isinstance(item.get("baseline"), Mapping) else None,
                 scratch=item.get("scratch") if isinstance(item.get("scratch"), str) else None,
+                client_conditions=(
+                    item.get("clientConditions")
+                    if isinstance(item.get("clientConditions"), str)
+                    else ""
+                ),
                 attempts=models._load_attempts(item.get("attempts")),
                 trace_id=item.get("traceId") if isinstance(item.get("traceId"), str) else "",
                 langfuse_url=(

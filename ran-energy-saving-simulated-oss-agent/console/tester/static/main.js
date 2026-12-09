@@ -124,6 +124,18 @@ async function loadMeta() {
     stopAfter.append(option);
   }
   stopAfter.value = meta?.defaults?.stopAfter || "accepted";
+  // An ad-hoc request has no case document, so the SDK-only stages cannot be observed; offering
+  // them would look like a stop point that never exists. Its default is the tester's own default.
+  const scratchStopAfter = $("scratch-stop-after");
+  clear(scratchStopAfter);
+  for (const stage of meta?.stopAfter || STAGE_ORDER) {
+    if (SDK_STAGES.has(stage)) continue;
+    const option = el("option", "", t(copy, "meta.stageOption", { label: STAGE_LABELS[stage] || stage, key: stage }));
+    option.value = stage;
+    scratchStopAfter.append(option);
+  }
+  const scratchDefault = meta?.defaults?.stopAfter || "accepted";
+  scratchStopAfter.value = SDK_STAGES.has(scratchDefault) ? "accepted" : scratchDefault;
   $("config-timeout").value = meta?.defaults?.timeoutSeconds ?? "";
   $("config-working-timeout").value = meta?.defaults?.workingTimeoutSeconds ?? "";
   const concurrency = $("config-concurrency");
@@ -153,6 +165,51 @@ async function loadCatalog() {
   }
   populateFilters();
   renderCatalog();
+  populateScratchCases();
+}
+
+//: The two case fields an ad-hoc request may adopt; every other field stays the operator's own.
+function scratchPrefill(caseDoc) {
+  return {
+    userInput:
+      caseDoc && typeof caseDoc.user_input === "string" ? caseDoc.user_input : "",
+    clientConditions:
+      caseDoc && typeof caseDoc.client_conditions === "string"
+        ? caseDoc.client_conditions
+        : "",
+  };
+}
+
+function populateScratchCases() {
+  const select = $("scratch-case");
+  if (!select) return;
+  clear(select);
+  const none = el("option", "", t(copy, "scratch.caseNone"));
+  none.value = "";
+  select.append(none);
+  for (const item of state.catalog) {
+    const option = el("option", "", `${String(item.id).padStart(2, "0")} · ${item.name}`);
+    option.value = String(item.id);
+    select.append(option);
+  }
+}
+
+async function loadScratchCase() {
+  const caseId = $("scratch-case").value;
+  const status = $("scratch-case-status");
+  if (!caseId) {
+    status.textContent = "";
+    return;
+  }
+  try {
+    const payload = await getJson(`/api/tester/catalog/${encodeURIComponent(caseId)}`);
+    const prefill = scratchPrefill(payload.case);
+    $("scratch-input").value = prefill.userInput;
+    $("scratch-conditions").value = prefill.clientConditions;
+    status.textContent = t(copy, "scratch.caseLoaded", { id: caseId });
+  } catch (error) {
+    status.textContent = t(copy, "scratch.caseLoadFailed", { error: error.message || error });
+  }
 }
 
 function populateFilters() {
@@ -307,7 +364,9 @@ async function startScratch() {
   try {
     const created = await postJson("/api/tester/scratch", {
       userInput,
+      clientConditions: $("scratch-conditions").value.trim(),
       protocol: $("scratch-protocol").value,
+      stopAfter: $("scratch-stop-after").value,
       timeoutSeconds: Number($("scratch-timeout").value) || 300,
       keepTasks: $("config-keep-tasks").checked,
     });
@@ -1403,6 +1462,9 @@ function caseSection(title, value) {
 function renderCaseTab(item, body) {
   if (item.caseId === 0) {
     body.append(caseSection(t(copy, "scratch.title"), item.scratch || ""));
+    if (item.clientConditions) {
+      body.append(caseSection(t(copy, "scratch.conditionsLabel"), item.clientConditions));
+    }
     return;
   }
   const drawer = state.drawer;
@@ -2218,6 +2280,7 @@ function wireEvents() {
   $("export-json").addEventListener("click", () => exportBatch("json"));
   $("export-xlsx").addEventListener("click", () => exportBatch("xlsx"));
   $("scratch-run").addEventListener("click", startScratch);
+  $("scratch-case").addEventListener("change", () => void loadScratchCase());
   $("history-select").addEventListener("change", () => openBatch($("history-select").value));
   $("round-filter").addEventListener("change", () => {
     state.roundFilter = $("round-filter").value;

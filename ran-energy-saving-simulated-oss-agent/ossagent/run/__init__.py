@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ossagent.run.manager import RunManager
+from ossagent.run.manager import HANDED_OVER, RunManager
 from ossagent.run.state import (
     SESSION_SWEEP_INTERVAL_SECONDS,
     STATUS_FAILED,
@@ -18,6 +18,7 @@ from ossagent.run.state import (
 )
 
 __all__ = [
+    "HANDED_OVER",
     "SESSION_SWEEP_INTERVAL_SECONDS",
     "STATUS_FAILED",
     "STATUS_FINISHED",

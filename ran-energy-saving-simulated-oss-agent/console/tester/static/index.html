@@ -209,15 +209,35 @@
           <h2 data-i18n="scratch.title">临时请求</h2>
           <span class="summary" data-i18n="scratch.hint">不保存用例，只跑一次；不参与预期断言，只记录结果。</span>
         </div>
-        <textarea class="scratch-box" id="scratch-input" rows="7"
-          data-i18n-placeholder="scratch.placeholder"
-          placeholder="输入一段自然语言请求，例如：Implement energy-saving in A2ATestRegion region ..."></textarea>
+        <div class="scratch-case-row">
+          <label class="scratch-case"><span data-i18n="scratch.caseLabel">载入用例</span>
+            <select id="scratch-case">
+              <option value="" data-i18n="scratch.caseNone">不载入</option>
+            </select>
+          </label>
+          <span class="status-line" id="scratch-case-status"></span>
+        </div>
+        <label class="scratch-field"><span data-i18n="scratch.userInputLabel">user_input</span>
+          <textarea class="scratch-box" id="scratch-input" rows="7"
+            data-i18n-placeholder="scratch.placeholder"
+            placeholder="输入一段自然语言请求，例如：Implement energy-saving in A2ATestRegion region ..."></textarea>
+        </label>
+        <label class="scratch-field">
+          <span data-i18n="scratch.conditionsLabel">client_conditions（决策依据，可空）</span>
+          <textarea class="scratch-box scratch-conditions" id="scratch-conditions" rows="4"
+            data-i18n-placeholder="scratch.conditionsPlaceholder"
+            placeholder="可选：这段文本会作为 case-level 决策依据传给客户端模型。"></textarea>
+          <span class="summary" data-i18n="scratch.conditionsHint">作为 case-level 决策依据传给客户端模型；不会写回用例。</span>
+        </label>
         <div class="config-grid">
           <label><span data-i18n="field.protocol">协议</span>
             <select id="scratch-protocol">
               <option value="a2a-t">A2A-T</option>
               <option value="a2a">A2A</option>
             </select>
+          </label>
+          <label class="stop-after"><span data-i18n="field.stopAfter">执行到</span>
+            <select id="scratch-stop-after"></select>
           </label>
           <label><span data-i18n="field.timeout">超时（秒）</span>
             <input id="scratch-timeout" type="number" min="1" step="1" value="300">

@@ -51,6 +51,9 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         ),
         "no_runnable_cases": "没有可执行的用例。",
         "scratch_empty": "临时请求不能为空。",
+        "scratch_stage_invalid": (
+            "临时请求只能停在运行阶段：send / negotiate / accepted / working / final。"
+        ),
         "principles_load_failed": "无法加载通用协商原则：{error}",
         "persist_failed": "批次持久化失败：{error}",
         "batch_cancelled": "批次已取消。",
@@ -404,6 +407,10 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         ),
         "no_runnable_cases": "There are no runnable cases.",
         "scratch_empty": "The ad-hoc request cannot be empty.",
+        "scratch_stage_invalid": (
+            "An ad-hoc request can only stop at a runtime stage: "
+            "send / negotiate / accepted / working / final."
+        ),
         "principles_load_failed": "Unable to load the shared negotiation principles: {error}",
         "persist_failed": "Failed to persist the test batch: {error}",
         "batch_cancelled": "The test batch was cancelled.",
