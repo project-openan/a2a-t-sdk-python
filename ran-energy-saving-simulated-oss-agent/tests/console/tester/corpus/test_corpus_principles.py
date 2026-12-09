@@ -35,7 +35,7 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-12-09.1"
+    assert principles.version == "2026-12-09.2"
 
 
 def test_a_named_feasibility_alternative_outranks_the_concession_ladder() -> None:
@@ -65,6 +65,21 @@ def test_an_absent_floor_is_not_a_reason_to_refuse() -> None:
     assert "its absence is never a reason to refuse" in text
     assert "one step lowers the highest-rate segment" in text
     assert "the client chooses the dimension and the step" in text
+
+
+def test_the_concession_ladder_example_starts_above_ten_mbps() -> None:
+    """A 15Mbps request must step to 10Mbps, not jump to the 5Mbps rung of a 10→5→2 example."""
+    text = load_principles().text
+
+    assert "15Mbps -> 10Mbps -> 5Mbps -> 2Mbps" in text
+    # The example alone does not say where the ladder starts; the rule must name the rungs and
+    # anchor them to the operator's rate, or a 15Mbps request reads 5Mbps as its first rung
+    # (yellow-zone case 30).
+    assert "The ladder rungs are" in text
+    assert "10Mbps, 5Mbps and 2Mbps" in text
+    assert "the rate the original request states is the starting point" in text
+    assert "15Mbps request moves to 10Mbps, never" in text
+    assert "Never skip a rung" in text
 
 
 def test_a_requested_version_must_match_the_file(tmp_path: Path) -> None:
