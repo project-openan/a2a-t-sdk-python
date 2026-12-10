@@ -462,51 +462,77 @@ async def test_each_round_sees_the_previous_question_and_answer() -> None:
     assert first in provider.contexts[1]
 
 
+MULTI_REGION_QUESTION_EN = (
+    "Multiple regions 'A2ATestRegion, RegionA, RegionB' are not supported. "
+    "Please provide a single energy saving region."
+)
+MULTI_REGION_QUESTION_ZH = (
+    "多个区域 'A2ATestRegion, RegionA, RegionB' 不受支持。请提供单个节能区域。"
+)
+
+
 @pytest.mark.asyncio
-async def test_a_multi_region_question_is_answered_with_the_last_region() -> None:
-    """Field run 6518473d: the vendor names the regions and asks for one; answer it, don't refuse."""
+@pytest.mark.parametrize("question", [MULTI_REGION_QUESTION_EN, MULTI_REGION_QUESTION_ZH])
+async def test_a_multi_region_question_is_answered_by_the_decision_model(question: str) -> None:
+    """The vendor's multi-region question is the model's to answer; no client-side picker runs."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="accept",
+            rationale="The case conditions name the region.",
+            filled_params={"region": "A2ATestRegion"},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request("Enable energy saving in A2ATestRegion, RegionA, and RegionB.")
+    answer.set_decision_basis(
+        DecisionBasis(
+            client_conditions=(
+                "When the request names several test regions, the single region to use is "
+                "A2ATestRegion."
+            )
+        )
+    )
+
+    text = await answer(_event(question))
+
+    assert text == "The region is A2ATestRegion."
+    assert len(provider.calls) == 1
+    assert provider.decision_basis is not None
+    assert "single region to use is A2ATestRegion" in provider.decision_basis.client_conditions
+
+
+@pytest.mark.asyncio
+async def test_a_multi_region_refusal_is_sent_as_the_client_refusal() -> None:
+    """A model refusal must not be rewritten into a request for the value (run 6518473d)."""
     provider = _Provider(
         NegotiationDecision(
             action="reject",
-            rationale=(
-                "The original request explicitly requires enabling energy saving across three "
-                "distinct regions. The client has no authority to consolidate, rename, or invent "
-                "a single region to satisfy the server's constraint."
-            ),
+            rationale="The client has no authority to consolidate multiple regions.",
         )
     )
     answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
-    answer.set_user_request(
-        "Enable energy saving in A2ATestRegion, A2ATestRegion2, and A2ATestRegion3. The guaranteed "
-        "rate is {00:00-07:00,2Mbps}."
-    )
+    answer.set_user_request("Enable energy saving in A2ATestRegion, RegionA, and RegionB.")
 
-    text = await answer(
-        _event(
-            "Multiple regions 'A2ATestRegion,A2ATestRegion2,A2ATestRegion3' are not supported. "
-            "Please provide a single energy saving region."
-        )
-    )
+    text = await answer(_event(MULTI_REGION_QUESTION_EN))
 
-    assert text == "The region is A2ATestRegion3."
-    assert provider.calls == []
+    assert text == "Reject: The client has no authority to consolidate multiple regions."
+    assert "Please provide" not in text
+    assert len(provider.calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_an_unquoted_multi_region_question_is_answered_too() -> None:
-    provider = _Provider(NegotiationDecision(action="reject", rationale="no authority"))
+async def test_an_accept_without_filled_values_is_rendered_from_its_rationale() -> None:
+    """An accept that carries no value still has to produce a non-empty answer."""
+    provider = _Provider(
+        NegotiationDecision(action="accept", rationale="The region is A2ATestRegion.")
+    )
     answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
-    answer.set_user_request(
-        "Enable energy saving in A2ATestRegion, A2ATestRegion2, and A2ATestRegion3."
-    )
+    answer.set_user_request("Enable energy saving in A2ATestRegion, RegionA, and RegionB.")
 
-    text = await answer(
-        _event(
-            "Multiple regions A2ATestRegion, A2ATestRegion2, and A2ATestRegion3 are not supported."
-        )
-    )
+    text = await answer(_event(MULTI_REGION_QUESTION_EN))
 
-    assert text == "The region is A2ATestRegion3."
+    assert text == "The region is A2ATestRegion."
+    assert len(provider.calls) == 1
 
 
 @pytest.mark.asyncio
