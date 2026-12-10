@@ -105,7 +105,7 @@ expect:
         expected_rounds: 1
         kinds: null
         rounds:
-          - The region is A2ATestRegion3.
+          - The region is A2ATestRegion.
       final_state: null
 assert:
   intent: true
