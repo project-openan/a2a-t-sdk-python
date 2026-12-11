@@ -563,6 +563,36 @@ def test_task_created_span_reuses_the_identity_learned_from_a_poll(tmp_path: Pat
     assert created[-1]["contextId"] == "ctx-9"
 
 
+def test_the_recorded_target_joins_adjacent_segments(tmp_path: Path) -> None:
+    """The evidence must not carry ``{...}{day2,...}`` as one unreadable value (yellow zone)."""
+    run = RunState(run_id="run-target", scenario="night", mode="auto", transport="sse")
+    run.transcript = NegotiationTranscript(
+        scenario="night",
+        language="en-US",
+        model_mode="live",
+        mode="auto",
+        transport="sse",
+        runs_dir=tmp_path,
+    )
+
+    entry = run.record_decision(
+        NegotiationDecision(
+            action="counter",
+            rationale="Lower the highest segment one rung.",
+            counter_params={
+                "guaranteedThroughputTarget": (
+                    "{08:00-10:00,10Mbps}{day2,15:00-18:00,10Mbps}"
+                )
+            },
+        ),
+        None,
+    )
+
+    assert entry["counterParams"]["guaranteedThroughputTarget"] == (
+        "{08:00-10:00,10Mbps},{day2,15:00-18:00,10Mbps}"
+    )
+
+
 def test_a_decision_records_who_made_it(tmp_path: Path) -> None:
     """A machine decision must not be recorded as the engineer's."""
     run = RunState(run_id="run-auto", scenario="night", mode="auto", transport="sse")

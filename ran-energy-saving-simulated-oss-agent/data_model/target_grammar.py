@@ -150,6 +150,21 @@ def canonical_target(text: object, language: str) -> str:
     return format_segments_for_language(segments, language) if segments else ""
 
 
+#: Two segments written back to back (``{...}{...}``) with no separator between them.
+_ADJACENT_SEGMENTS: Final[re.Pattern[str]] = re.compile(r"\}\s*\{")
+
+
+def join_adjacent_segments(text: str) -> str:
+    """Separate back-to-back target segments with the comma the canonical form uses.
+
+    A display-only repair: a live model recorded ``{08:00-10:00,10Mbps}{day2,15:00-18:00,10Mbps}``
+    as one structured value. Every value and qualifier (``day2``) is kept exactly as recorded; only
+    the missing separator is inserted. The text sent to the vendor is built from the decision, not
+    from this repaired copy.
+    """
+    return _ADJACENT_SEGMENTS.sub("},{", text)
+
+
 def has_overlap(segments: Sequence[TargetSegment]) -> bool:
     """Return whether any two target segments overlap."""
     intervals = sorted((segment.start_minutes, segment.end_minutes) for segment in segments)

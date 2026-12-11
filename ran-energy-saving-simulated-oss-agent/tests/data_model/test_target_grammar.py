@@ -13,9 +13,18 @@ from data_model.target_grammar import (
     find_segments,
     format_segments,
     has_segment,
+    join_adjacent_segments,
     normalize_text,
     parse_rates,
 )
+
+
+def test_adjacent_target_segments_are_comma_joined_for_display() -> None:
+    """The recorded structured target must read as one list and keep a day qualifier."""
+    assert join_adjacent_segments("{08:00-10:00,10Mbps}{day2,15:00-18:00,10Mbps}") == (
+        "{08:00-10:00,10Mbps},{day2,15:00-18:00,10Mbps}"
+    )
+    assert join_adjacent_segments("{08:00-10:00,10Mbps}") == "{08:00-10:00,10Mbps}"
 
 
 @pytest.mark.parametrize(

@@ -25,6 +25,7 @@ from typing import Any, Final, Literal, Protocol
 from a2a_t.core.metadata import NegotiationContext
 from infra.config import DISCOVERY_DIRECT
 from data_model.models import DecisionBasis, NegotiationDecision, NegotiationProposeView
+from data_model.target_grammar import join_adjacent_segments
 from data_model.run_constants import (
     MODE_AUTO,
     MODE_CONFIRM,
@@ -961,8 +962,16 @@ class RunState:
         )
         phase = infer_decision_phase(decision.action)
         seq, step = self.allocate(phase)
+        filled_params = _display_params(decision.filled_params)
+        counter_params = _display_params(decision.counter_params)
+        recorded = decision
+        if filled_params != decision.filled_params or counter_params != decision.counter_params:
+            # Only the evidence copy changes: the flow renders the wire text from `decision`.
+            recorded = decision.model_copy(
+                update={"filled_params": filled_params, "counter_params": counter_params}
+            )
         entry = self.transcript.record_decision(
-            decision,
+            recorded,
             propose=propose,
             phase=phase,
             phase_step=step,
@@ -993,9 +1002,9 @@ class RunState:
             detail={
                 "action": decision.action,
                 "rationale": decision.rationale,
-                "filledParams": dict(decision.filled_params) if decision.filled_params else None,
+                "filledParams": filled_params,
                 "counterProposal": decision.counter_proposal,
-                "counterParams": dict(decision.counter_params) if decision.counter_params else None,
+                "counterParams": counter_params,
                 "confirmedIntent": decision.confirmed_intent,
                 "feasibilitySummary": decision.feasibility_summary,
                 "confirmedBy": "engineer" if origin == "human" and self.mode == MODE_CONFIRM else None,
@@ -1037,9 +1046,9 @@ class RunState:
                     performative=_performative_for_decision(decision.action),
                     content={
                         "action": decision.action,
-                        "filledParams": (dict(decision.filled_params) if decision.filled_params else None),
+                        "filledParams": _display_params(decision.filled_params),
                         "counterProposal": decision.counter_proposal,
-                        "counterParams": (dict(decision.counter_params) if decision.counter_params else None),
+                        "counterParams": _display_params(decision.counter_params),
                         "confirmedIntent": decision.confirmed_intent,
                         "feasibilitySummary": decision.feasibility_summary,
                         "decidedBy": origin,
@@ -1241,6 +1250,24 @@ def _string_value(value: object) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
     return None
+
+
+def _display_params(params: Mapping[str, object] | None) -> dict[str, object] | None:
+    """Return the recorded copy of one params map with back-to-back target segments separated.
+
+    The decision itself is not touched: the wire text is rendered from it unchanged, and only the
+    evidence copy is repaired (yellow-zone run 4cda9eab recorded ``{...}{day2,...}`` as one value).
+    """
+    if not params:
+        return None
+    return {
+        key: (
+            join_adjacent_segments(value)
+            if key == "guaranteedThroughputTarget" and isinstance(value, str)
+            else value
+        )
+        for key, value in params.items()
+    }
 
 
 def _performative_for_decision(action: str) -> str:
