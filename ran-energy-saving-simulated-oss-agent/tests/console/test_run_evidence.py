@@ -841,6 +841,38 @@ async def test_evidence_reports_client_conditions_empty_as_a_fact(tmp_path: Path
     assert len(facts) == 1
 
 
+async def test_evidence_reports_client_conditions_present_as_a_fact(tmp_path: Path) -> None:
+    """A run told the conditions must say so, not only report the empty case (report C)."""
+    db_path = tmp_path / "client-state.sqlite3"
+    await _seed_run(db_path)
+    document = await _build(tmp_path, db_path, transcript=_base_transcript())
+
+    assert document is not None
+    codes = {item["code"] for item in document["observations"]}
+    assert "decision_basis_client_conditions_present" in codes
+    assert "decision_basis_client_conditions_empty" not in codes
+
+
+async def test_evidence_marks_the_baseline_run_role(tmp_path: Path) -> None:
+    """A paired Create baseline must not read as a mysterious no-negotiation run (report H3)."""
+    db_path = tmp_path / "client-state.sqlite3"
+    await _seed_run(db_path, source={"channel": "tester-baseline-pure"})
+    document = await _build(tmp_path, db_path, transcript=_base_transcript())
+
+    assert document is not None
+    assert document["run"]["runRole"] == "baseline"
+
+
+async def test_evidence_marks_a_blocked_followup_run_role(tmp_path: Path) -> None:
+    """A replacement request is a follow-up of the run's own gate, not a second case."""
+    db_path = tmp_path / "client-state.sqlite3"
+    await _seed_run(db_path, source={"requestRole": "blocked_followup"})
+    document = await _build(tmp_path, db_path, transcript=_base_transcript())
+
+    assert document is not None
+    assert document["run"]["runRole"] == "blocked_followup"
+
+
 async def test_evidence_includes_full_prompt_only_on_request_and_deduplicates(
     tmp_path: Path,
 ) -> None:

@@ -58,9 +58,11 @@ class NegotiationDecision(BaseModel):
         counter_params: Sample-only ``{cellId, window, targetRate}`` plan accompanying a sample
             ``counter`` decision. It is not an A2A-T wire field and is never sent to the vendor.
         confirmed_intent: On ``accept``, the task intent the client confirms, when the negotiation
-            type requires one.
+            type requires one. Optional: a pure-A2A reply renders from ``filled_params`` and
+            ``rationale``, so the transcript records ``null`` when the model omits it. A ``null``
+            here is not a missing decision.
         feasibility_summary: On ``accept``, the client's feasibility summary, when the negotiation
-            type requires one.
+            type requires one. Optional for the same reason as ``confirmed_intent``.
     """
 
     action: NegotiationAction
