@@ -242,6 +242,9 @@ class EvalBatchManager:
                             name=case_name(case.get("name"), self._language),
                             protocol=protocol,
                             round_index=round_index,
+                            # Resolve now, not only at execution: the snapshot must show the
+                            # conditions the run will actually be told (yellow-zone report H2).
+                            client_conditions=case_client_conditions(case),
                         )
                     )
         if not items:

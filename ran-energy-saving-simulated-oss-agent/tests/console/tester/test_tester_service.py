@@ -1331,6 +1331,22 @@ async def test_load_restores_a_scratch_client_conditions(tmp_path: Path) -> None
     assert item["clientConditions"] == "The maximum guaranteed rate is 10Mbps."
 
 
+def test_create_copies_the_case_conditions_into_the_item(tmp_path: Path) -> None:
+    """The item must show the conditions the run is actually told (yellow-zone report H2)."""
+    manager = _manager(tmp_path, _FakeRuns(lambda run: None))
+    manager._catalog.get(1)["client_conditions"] = (
+        "When the request names several regions, the single region to use is A2ATestRegion."
+    )
+
+    created = manager.create(case_ids=[1], protocols=[PROTOCOL_A2A_T], stop_after="final")
+
+    item = created["items"][0]
+    assert isinstance(item, Mapping)
+    assert item["clientConditions"] == (
+        "When the request names several regions, the single region to use is A2ATestRegion."
+    )
+
+
 def test_the_status_snapshot_shows_every_browsers_running_batch(tmp_path: Path) -> None:
     """The one global view: two browsers, two IPs, both visible; the owner filter still applies."""
     manager = _manager(tmp_path, _FakeRuns(lambda run: None))
