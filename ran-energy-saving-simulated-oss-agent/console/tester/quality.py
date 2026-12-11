@@ -7,7 +7,7 @@ from typing import Final
 
 from ossagent.run import RunState
 
-from console.tester.corpus.client_quality import ClientQualityObservation
+from console.tester.corpus.client_quality import ClientQualityObservation, is_pure_protocol
 
 _DECISION_TRACE_KINDS: Final[frozenset[str]] = frozenset(
     {"accept", "reject", "abort", "counter"}
@@ -39,6 +39,7 @@ def _client_quality_observations(run: RunState) -> list[ClientQualityObservation
     traces = [trace for trace in (run.traces or []) if isinstance(trace, Mapping)]
     proposals = list(run.proposals or [])
     proposals_by_round = {proposal.round: proposal for proposal in proposals}
+    pure = is_pure_protocol(str(getattr(run, "protocol", "") or ""))
     sent: list[dict[str, object]] = []
     records: list[dict[str, object]] = []
     for index, trace in enumerate(traces):
@@ -46,11 +47,18 @@ def _client_quality_observations(run: RunState) -> list[ClientQualityObservation
         if kind == "message_sent":
             detail = trace.get("detail")
             detail_map = detail if isinstance(detail, Mapping) else {}
+            performative = str(detail_map.get("performative") or "").upper()
+            # A2A-T keeps the full Negotiation-T text in the metadata copy and only a short label
+            # in the text part; a pure-A2A reply is the sent message itself (performative MESSAGE).
+            if performative == "MESSAGE":
+                text = str(detail_map.get("summary") or "")
+            else:
+                text = str(detail_map.get("negotiationT") or "")
             sent.append(
                 {
                     "round": _round_number(trace.get("round")),
-                    "performative": str(detail_map.get("performative") or "").upper(),
-                    "summary": str(detail_map.get("summary") or ""),
+                    "performative": performative,
+                    "text": text,
                 }
             )
             continue
@@ -86,19 +94,22 @@ def _client_quality_observations(run: RunState) -> list[ClientQualityObservation
             proposal = proposals[index]
         action = str(record["action"])
         wanted = _PERFORMATIVE_BY_ACTION.get(action)
-        matching = next(
-            (
-                entry
-                for entry in sent
-                if wanted is not None
-                and entry["performative"] == wanted
-                and (
-                    round_number is None
-                    or entry["round"] is None
-                    or entry["round"] == round_number
-                )
-            ),
-            None,
+        same_round = [
+            entry
+            for entry in sent
+            if round_number is None or entry["round"] is None or entry["round"] == round_number
+        ]
+        if pure:
+            # The pure hop sends a message, not an accept/reject performative: any message of the
+            # round is the dispatched answer (a counter included), so it is the structure proof.
+            matching = same_round[0] if same_round else None
+        else:
+            matching = next(
+                (entry for entry in same_round if entry["performative"] == wanted),
+                None,
+            )
+        answer = next(
+            (str(entry["text"]) for entry in same_round if entry["text"]), ""
         )
         observations.append(
             ClientQualityObservation(
@@ -107,6 +118,7 @@ def _client_quality_observations(run: RunState) -> list[ClientQualityObservation
                 decision=action,
                 # A decision that never dispatched its performative is structurally wrong.
                 structure_ok=matching is not None,
+                answer=answer,
             )
         )
     return observations
