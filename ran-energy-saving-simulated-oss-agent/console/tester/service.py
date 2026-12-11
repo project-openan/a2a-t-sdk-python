@@ -339,8 +339,12 @@ class EvalBatchManager:
             raise ValueError(self._messages.get("principles_load_failed", error=error)) from error
 
     def get(self, batch_id: str, *, owner: str = "") -> dict[str, object] | None:
-        """Return one batch snapshot, or ``None`` when unknown or owned by someone else."""
-        batch = self._owned(batch_id, owner)
+        """Return one batch snapshot, or ``None`` when unknown or owned by someone else.
+
+        A caller with no tester cookie is a read-only operator (the API/evidence clients do not
+        carry the browser cookie): it may read any batch. Mutations still require the owner.
+        """
+        batch = self._owned(batch_id, None if not owner else owner)
         return None if batch is None else self._snapshot(batch)
 
     async def start(self, batch_id: str, *, owner: str = "") -> dict[str, object]:
@@ -544,7 +548,7 @@ class EvalBatchManager:
                 for batch in sorted(
                     self._batches.values(), key=lambda item: item.created_at, reverse=True
                 )
-                if batch.owner_id == owner
+                if not owner or batch.owner_id == owner
             ][:limit]
         summaries: list[dict[str, object]] = []
         for path in sorted(
@@ -558,7 +562,8 @@ class EvalBatchManager:
                 continue
             if not isinstance(document, Mapping) or document.get("schema") not in constants._SCHEMAS:
                 continue
-            if str(document.get("ownerId") or "") != owner:
+            # No cookie = read-only operator; the list is the persisted history in full.
+            if owner and str(document.get("ownerId") or "") != owner:
                 continue
             summaries.append(
                 {
