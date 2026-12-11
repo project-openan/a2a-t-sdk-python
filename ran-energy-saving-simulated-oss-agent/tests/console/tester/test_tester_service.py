@@ -1331,6 +1331,54 @@ async def test_load_restores_a_scratch_client_conditions(tmp_path: Path) -> None
     assert item["clientConditions"] == "The maximum guaranteed rate is 10Mbps."
 
 
+def test_a_read_without_a_tester_cookie_sees_every_batch(tmp_path: Path) -> None:
+    """A missing cookie is a read-only caller, not a different owner (yellow-zone report H1)."""
+    manager = _manager(tmp_path, _FakeRuns(lambda run: None))
+    created = manager.create(
+        case_ids=[1],
+        protocols=[PROTOCOL_A2A_T],
+        stop_after="final",
+        owner="browser-a",
+    )
+    batch_id = str(created["batchId"])
+
+    assert manager.get(batch_id, owner="browser-a") is not None
+    assert manager.get(batch_id, owner="") is not None
+    listed = manager.list_batches(owner="")
+    assert any(row["batchId"] == batch_id for row in listed)
+
+
+async def test_a_mutation_without_a_tester_cookie_is_still_refused(tmp_path: Path) -> None:
+    """Read-only access must not become a way to start somebody else's batch."""
+    manager = _manager(tmp_path, _FakeRuns(lambda run: None))
+    created = manager.create(
+        case_ids=[1],
+        protocols=[PROTOCOL_A2A_T],
+        stop_after="final",
+        owner="browser-a",
+    )
+    batch_id = str(created["batchId"])
+
+    with pytest.raises(KeyError):
+        await manager.start(batch_id, owner="")
+
+
+def test_create_copies_the_case_conditions_into_the_item(tmp_path: Path) -> None:
+    """The item must show the conditions the run is actually told (yellow-zone report H2)."""
+    manager = _manager(tmp_path, _FakeRuns(lambda run: None))
+    manager._catalog.get(1)["client_conditions"] = (
+        "When the request names several regions, the single region to use is A2ATestRegion."
+    )
+
+    created = manager.create(case_ids=[1], protocols=[PROTOCOL_A2A_T], stop_after="final")
+
+    item = created["items"][0]
+    assert isinstance(item, Mapping)
+    assert item["clientConditions"] == (
+        "When the request names several regions, the single region to use is A2ATestRegion."
+    )
+
+
 def test_the_status_snapshot_shows_every_browsers_running_batch(tmp_path: Path) -> None:
     """The one global view: two browsers, two IPs, both visible; the owner filter still applies."""
     manager = _manager(tmp_path, _FakeRuns(lambda run: None))

@@ -438,15 +438,29 @@ def _build_meta(
 
     case_id = source.get("caseId")
     case_name = _text(source.get("caseName"))
+    run_mode = (
+        _text(transcript_doc.get("runMode"))
+        or _text(_mapping(live).get("runMode"))
+        or _text(primary.get("runMode"))
+    )
+    channel = _text(source.get("channel"))
+    request_role = _text(source.get("requestRole"))
+    if request_role:
+        run_role = request_role
+    elif channel.startswith("tester-baseline-"):
+        run_role = "baseline"
+    elif run_mode == "modify":
+        run_role = "modify"
+    else:
+        run_role = "create"
     return {
         "runId": _text(primary.get("runId")) or run_id,
         "batchId": _text(source.get("batchId")),
         "caseId": case_id if isinstance(case_id, (int, str)) else None,
         "caseName": case_name,
         "protocol": _text(primary.get("protocol")),
-        "runMode": _text(transcript_doc.get("runMode"))
-        or _text(_mapping(live).get("runMode"))
-        or _text(primary.get("runMode")),
+        "runMode": run_mode,
+        "runRole": run_role,
         "decisionMode": _text(primary.get("mode")),
         "scenario": _text(primary.get("scenario")),
         "conversationId": _text(primary.get("conversationId")),
@@ -1010,7 +1024,13 @@ def _build_observations(
     )
     if basis is not None:
         conditions = _text(_mapping(basis.get("detail")).get("clientConditions"))
-        if not conditions:
+        if conditions:
+            add(
+                "decision_basis_client_conditions_present",
+                "decision_basis_recorded carries "
+                f"{len(conditions)} character(s) of case-specific client conditions.",
+            )
+        else:
             add(
                 "decision_basis_client_conditions_empty",
                 "decision_basis_recorded reports clientConditions as empty.",
@@ -1459,6 +1479,7 @@ def _metadata_rows(run: Mapping[str, object]) -> list[tuple[str, str]]:
         ("batch", _text(run.get("batchId")) or "not recorded"),
         ("case", case),
         ("protocol", _text(run.get("protocol")) or "not recorded"),
+        ("runRole", _text(run.get("runRole")) or "not recorded"),
         ("runMode", _text(run.get("runMode")) or "not recorded"),
         ("decisionMode", _text(run.get("decisionMode")) or "not recorded"),
         ("scenario", _text(run.get("scenario")) or "not recorded"),

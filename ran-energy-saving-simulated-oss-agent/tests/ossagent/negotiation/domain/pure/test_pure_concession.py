@@ -62,6 +62,16 @@ def test_a_long_outage_concedes_one_step_down() -> None:
     assert plan.text == "Lower the guaranteed throughput target to 5Mbps during the outage."
 
 
+def test_a_request_above_the_ladder_steps_to_its_top_rung() -> None:
+    """15Mbps is not on the 10→5→2 ladder; the first step is still one rung, not a jump to 5."""
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 15Mbps."
+
+    plan = plan_pure_answer(request, _question(), ClientPolicy())
+
+    assert plan is not None
+    assert plan.text == "Lower the guaranteed throughput target to 10Mbps during the outage."
+
+
 def test_the_ladder_reaches_the_vendor_floor() -> None:
     request = "A power outage from 08:00 to 18:00; the guaranteed rate is 5Mbps."
 
