@@ -1379,6 +1379,46 @@ def test_create_copies_the_case_conditions_into_the_item(tmp_path: Path) -> None
     )
 
 
+async def test_the_run_gets_the_conditions_the_item_shows(tmp_path: Path) -> None:
+    """The batch snapshot is the contract: what the item shows is what the run is told (H)."""
+    manager = _manager(tmp_path, _FakeRuns(_finish))
+    manager._catalog.get(1)["client_conditions"] = "case-level condition"
+    created = manager.create(
+        case_ids=[1],
+        protocols=[PROTOCOL_A2A_T],
+        stop_after="final",
+        timeout_seconds=2,
+    )
+    batch = manager._batches[str(created["batchId"])]
+    batch.items[0].client_conditions = "item-level condition"
+
+    await manager.start(str(created["batchId"]))
+    await _wait_status(manager, str(created["batchId"]), "finished")
+
+    assert manager._runs.calls[-1]["client_conditions"] == "item-level condition"
+
+
+async def test_a_stale_item_without_conditions_does_not_send_the_case_conditions(
+    tmp_path: Path,
+) -> None:
+    """A batch created before the item carried conditions must run without them, not diverge."""
+    manager = _manager(tmp_path, _FakeRuns(_finish))
+    manager._catalog.get(1)["client_conditions"] = "case-level condition"
+    created = manager.create(
+        case_ids=[1],
+        protocols=[PROTOCOL_A2A_T],
+        stop_after="final",
+        timeout_seconds=2,
+    )
+    batch = manager._batches[str(created["batchId"])]
+    batch.items[0].client_conditions = ""
+
+    await manager.start(str(created["batchId"]))
+    await _wait_status(manager, str(created["batchId"]), "finished")
+
+    assert manager._runs.calls[-1]["client_conditions"] == ""
+
+
 def test_the_status_snapshot_shows_every_browsers_running_batch(tmp_path: Path) -> None:
     """The one global view: two browsers, two IPs, both visible; the owner filter still applies."""
     manager = _manager(tmp_path, _FakeRuns(lambda run: None))

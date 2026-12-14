@@ -1172,7 +1172,9 @@ class EvalBatchManager:
                 target_server_task_id = str(baseline["taskId"])
                 target_server_context_id = str(baseline["contextId"])
 
-        resolved_conditions = case_client_conditions(case)
+        # The batch item is the frozen snapshot the operator sees; the run must be told exactly
+        # that, never a case value re-read at execution time (yellow-zone report H).
+        resolved_conditions = item.client_conditions
         conversation_id, idempotency_key = self._run_identity(batch, index, item)
         mode = MODE_AUTO
         run = await self._runs.start(
