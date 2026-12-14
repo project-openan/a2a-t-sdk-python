@@ -45,6 +45,8 @@ principles: |-
      Example: the server recommends reducing the rate to 2Mbps -> reply 2Mbps.
      Put the accepted target in `filled_params.guaranteedThroughputTarget` and describe it in
      `feasibility_summary`; do not restate values the negotiation did not change.
+     Name the site or segment whose value changes, so the summary states which part of the
+     request moved; a summary that names only the rate leaves the vendor unable to tell.
      When the request names a concrete alternative (a rate, a cap or a window), accept that
      alternative; do not substitute a smaller step from the concession ladder.
      When the server says the request is not feasible and names no alternative, make one

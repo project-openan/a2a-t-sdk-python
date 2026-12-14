@@ -124,6 +124,14 @@ def test_the_target_value_carries_no_site_name() -> None:
     assert "never a site or region name" in text
 
 
+def test_the_feasibility_summary_names_the_changed_site() -> None:
+    """The case-29 body names LTE_RF_1039; a summary with only the rate leaves it unidentified."""
+    text = load_principles().text
+
+    assert "Name the site or segment whose value changes" in text
+    assert "which part of the" in text
+
+
 def test_the_concession_ladder_example_starts_above_ten_mbps() -> None:
     """A 15Mbps request must step to 10Mbps, not jump to the 5Mbps rung of a 10→5→2 example."""
     text = load_principles().text
