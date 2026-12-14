@@ -144,6 +144,21 @@ async def test_a_reject_with_a_planned_step_is_retried_and_the_correction_is_sen
 
 
 @pytest.mark.asyncio
+async def test_a_target_correction_reject_is_not_turned_into_a_rate_step() -> None:
+    """A target correction is not a concession question, even when the model rejects it."""
+    provider = _RetryProvider(
+        NegotiationDecision(action="reject", rationale="the overlap must be corrected"),
+        NegotiationDecision(action="counter", rationale="unexpected", counter_proposal="x"),
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), request_text=CASE_28_REQUEST)
+
+    text = await answer(_event(CASE_28_R1_QUESTION))
+
+    assert text == "Reject: the overlap must be corrected"
+    assert provider.corrections == []
+
+
+@pytest.mark.asyncio
 async def test_a_failed_retry_sends_the_deterministic_step() -> None:
     provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
 

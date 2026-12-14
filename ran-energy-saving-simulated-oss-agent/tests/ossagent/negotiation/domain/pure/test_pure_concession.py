@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ossagent.a2a.a2at_client.protocol.pure_view import KIND_UNTAGGED
 from ossagent.negotiation.domain.policy import ClientPolicy
 from ossagent.negotiation.domain.pure.concession import plan_followup_answer, plan_pure_answer
 from data_model.models import NegotiationProposeView
@@ -15,15 +16,14 @@ CASE_28_REQUEST = (
 )
 
 
-def _question(content: str = "Not feasible, please confirm", *, kind: str = "feasibility") -> NegotiationProposeView:
+def _question(content: str = "Not feasible, please confirm") -> NegotiationProposeView:
     return NegotiationProposeView(
         negotiation_id="pure-question",
-        kind=kind,
+        kind=KIND_UNTAGGED,
         round=1,
         max_rounds=3,
         content=content,
         context_id="pure-question",
-        parameters={"pureConfirmation": True},
     )
 
 
@@ -112,7 +112,6 @@ def test_a_target_question_does_not_use_the_rate_plan() -> None:
     question = _question(
         "Overlapping time periods in the rate guarantee target prevent determining a unique "
         "target for the overlap.",
-        kind="target",
     )
 
     assert plan_pure_answer(request, question, ClientPolicy()) is None
@@ -122,9 +121,22 @@ def test_an_information_question_does_not_use_the_rate_plan() -> None:
     request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
 
     assert (
-        plan_pure_answer(request, _question("Which region?", kind="information"), ClientPolicy())
+        plan_pure_answer(request, _question("Which region?"), ClientPolicy())
         is None
     )
+
+
+def test_the_case_30_confirmation_uses_the_rate_plan() -> None:
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 15Mbps."
+    question = _question(
+        "The scenario conflicts with the feasibility constraints. Please confirm the rate you "
+        "want to use."
+    )
+
+    plan = plan_pure_answer(request, question, ClientPolicy())
+
+    assert plan is not None
+    assert "10Mbps" in plan.text
 
 
 def test_a_followup_step_moves_down_from_the_previous_answer() -> None:
@@ -158,7 +170,7 @@ def test_a_followup_without_a_previous_rate_falls_back_to_the_request_plan() -> 
 
 
 def test_a_followup_ignores_a_target_question() -> None:
-    question = _question("Overlapping time periods ...", kind="target")
+    question = _question("Overlapping time periods ...")
 
     assert plan_followup_answer(CASE_28_REQUEST, question, ClientPolicy(), None) is None
 

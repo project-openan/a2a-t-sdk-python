@@ -627,8 +627,8 @@ def test_a_decision_records_who_made_it(tmp_path: Path) -> None:
     assert human_span["actor"] == "human"
 
 
-def test_a_pure_question_span_carries_its_round_and_kind(tmp_path: Path) -> None:
-    """The A2A-T propose span and the pure question span must export the same facts."""
+def test_a_pure_question_span_carries_its_round_and_no_protocol_kind(tmp_path: Path) -> None:
+    """The A2A-T propose span exports its metadata kind; a pure span has no protocol kind."""
     run = _run(tmp_path)
     run.record_event(
         {
@@ -657,5 +657,5 @@ def test_a_pure_question_span_carries_its_round_and_kind(tmp_path: Path) -> None
     assert span["round"] == 2
     detail = span["detail"]
     assert isinstance(detail, dict)
-    assert detail["negotiationType"] == "target"
+    assert detail["negotiationType"] == "untagged"
     assert detail["hop"] == "oss"

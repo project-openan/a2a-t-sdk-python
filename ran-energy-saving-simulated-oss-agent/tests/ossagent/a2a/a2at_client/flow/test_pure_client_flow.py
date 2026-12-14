@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from a2a.client.client import ClientCallContext
 from a2a.types import SendMessageRequest
-from ossagent.a2a.a2at_client.protocol.pure_view import pure_proposal_view
+from ossagent.a2a.a2at_client.protocol.pure_view import KIND_UNTAGGED, pure_proposal_view
 from ossagent.a2a.a2at_client.flow.pure_client_flow import (
     is_empty_vendor_question,
     run_pure_client_flow,
@@ -513,8 +513,7 @@ async def test_an_approval_input_required_is_not_answered() -> None:
     assert result.final_state != FINAL_STATE_TASK_COMPLETED
 
 
-def test_the_proposal_view_reads_the_kind_the_oss_forwarded() -> None:
-    """The outer phase is ``question``; the negotiation kind travels as ``negotiationKind``."""
+def test_the_proposal_view_is_untagged_and_keeps_the_forwarded_kind_as_provenance() -> None:
     event = {
         "kind": "status",
         "context_id": "ctx-1",
@@ -533,7 +532,9 @@ def test_the_proposal_view_reads_the_kind_the_oss_forwarded() -> None:
 
     propose, session = pure_proposal_view(event)
 
-    assert propose.kind == "target"
+    assert propose.kind == KIND_UNTAGGED
+    assert (propose.parameters or {}).get("forwardedKind") == "target"
+    assert (propose.parameters or {}).get("pureConcession") is None
     assert session.round == 2
     assert session.max_rounds == 3
 
@@ -548,51 +549,28 @@ def test_an_unlabelled_question_uses_the_answered_count_as_its_round() -> None:
 
     propose, session = pure_proposal_view(event, fallback_round=2)
 
-    assert propose.kind == "information"
+    assert propose.kind == KIND_UNTAGGED
     assert session.round == 2
 
 
-def test_a_served_area_question_is_an_information_request() -> None:
-    """The peer asks which region it should serve; that asks for one value."""
+def test_the_case_30_question_is_untagged_and_marks_the_concession_fact() -> None:
     event = {
-        "text": "The requested area is not served. Please choose the area.",
-        "metadata": {"pure": {"kind": "negotiation", "phase": "region"}},
+        "kind": "message",
+        "context_id": "ctx-1",
+        "text": (
+            "The requested power outage scenario (08:00-10:00 and 15:00-18:00) conflicts with "
+            "the feasibility constraints. Please confirm the rate you want to use for the power "
+            "outage period."
+        ),
     }
 
     propose, _ = pure_proposal_view(event)
 
-    assert propose.kind == "information"
+    assert propose.kind == KIND_UNTAGGED
+    assert (propose.parameters or {}).get("pureConcession") is True
 
 
-def test_an_unknown_phase_is_recorded_as_unknown() -> None:
-    event = {"text": "Which region?", "metadata": {"pure": {"phase": "mystery"}}}
-
-    propose, _ = pure_proposal_view(event)
-
-    assert propose.kind == "unknown"
-
-
-def test_a_terse_vendor_confirmation_is_classified_as_feasibility() -> None:
-    """The vendor's plain message carries no metadata; the wording is the only tag."""
-    event = {"kind": "message", "context_id": "ctx-1", "text": "Not feasible, please confirm"}
-
-    propose, _ = pure_proposal_view(event)
-
-    assert propose.kind == "feasibility"
-    assert propose.parameters == {"pureConfirmation": True}
-
-
-def test_an_information_question_without_metadata_stays_information() -> None:
-    event = {"kind": "message", "context_id": "ctx-1", "text": "Which region?"}
-
-    propose, _ = pure_proposal_view(event)
-
-    assert propose.kind == "information"
-    assert propose.parameters is None
-
-
-def test_an_overlap_report_is_a_target_question_not_an_information_request() -> None:
-    """The real EMS reports a broken target as a plain sentence (yellow-zone run 0dad00a4)."""
+def test_a_target_correction_carries_no_concession_fact() -> None:
     event = {
         "kind": "message",
         "context_id": "ctx-1",
@@ -604,8 +582,28 @@ def test_an_overlap_report_is_a_target_question_not_an_information_request() -> 
 
     propose, _ = pure_proposal_view(event)
 
-    assert propose.kind == "target"
-    # A target is corrected, not conceded: the plan-less concession fact must not apply.
+    assert propose.kind == KIND_UNTAGGED
+    assert propose.parameters is None
+
+
+def test_an_entity_question_carries_no_concession_fact() -> None:
+    event = {
+        "text": "The requested area is not served. Please choose the area.",
+        "metadata": {"pure": {"kind": "negotiation", "phase": "region"}},
+    }
+
+    propose, _ = pure_proposal_view(event)
+
+    assert propose.kind == KIND_UNTAGGED
+    assert propose.parameters == {"forwardedPhase": "region"}
+
+
+def test_an_information_question_without_metadata_is_untagged() -> None:
+    event = {"kind": "message", "context_id": "ctx-1", "text": "Which region?"}
+
+    propose, _ = pure_proposal_view(event)
+
+    assert propose.kind == KIND_UNTAGGED
     assert propose.parameters is None
 
 

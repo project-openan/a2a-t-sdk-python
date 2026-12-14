@@ -26,7 +26,7 @@ from data_model.run_constants import PURE_CLIENT_MAX_ROUNDS
 
 from ossagent.negotiation.adapters.prompts import planned_step_retry_prompt
 from ossagent.negotiation.domain.grounding import server_target_rates
-from ossagent.negotiation.domain.manual_answer import missing_item_labels
+from ossagent.negotiation.domain.manual_answer import is_concession_question, missing_item_labels
 from ossagent.negotiation.domain.policy import ClientPolicy
 from ossagent.negotiation.domain.pure.concession import plan_followup_answer, plan_pure_answer
 from ossagent.negotiation.domain.pure.policy import render_pure_answer
@@ -187,7 +187,7 @@ class AutoPureAnswer:
         request_text = self._request_text or _provider_text(self._provider)
         if (
             self._apply_client_policy
-            and propose.kind in ("feasibility", "target")
+            and is_concession_question(propose.content)
             and not server_target_rates(propose)
         ):
             plan = plan_pure_answer(request_text, propose, self._policy)
@@ -247,7 +247,7 @@ class AutoPureAnswer:
         """
         if decision.action not in ("reject", "abort"):
             return decision
-        if propose.kind != "feasibility" or server_target_rates(propose):
+        if not is_concession_question(propose.content) or server_target_rates(propose):
             return decision
         request_text = self._request_text or _provider_text(self._provider)
         last_answer = self._history[-1][1] if self._history else None

@@ -117,19 +117,6 @@ _ALTERNATIVE_OR_QUESTION: Final[re.Pattern[str]] = re.compile(
     re.IGNORECASE,
 )
 
-#: The vendor reports that the value it received does not describe one plan: overlapping windows,
-#: ambiguous segments, a target that is not unique. The client has to correct the target, so this
-#: is a target negotiation, not a request for a value the caller already stated. The real EMS asks
-#: "Overlapping time periods in the rate guarantee target prevent determining a unique target for
-#: the overlap." with no negotiation metadata (yellow-zone run 0dad00a4).
-_TARGET_CONFLICT: Final[re.Pattern[str]] = re.compile(
-    r"\boverlap(?:s|ped|ping)?\b|\bambiguous\b|\bambiguity\b|"
-    r"\bconflict(?:s|ing)?\b|contradict\w*|"
-    r"\bunique\s+target\b|determin(?:e|es|ing)\s+(?:a\s+)?unique\b|"
-    r"重叠|冲突|歧义|矛盾|唯一",
-    re.IGNORECASE,
-)
-
 #: An imperative request to change the plan ("please lower the rate", "shorten the outage").
 #: It changes a target even when the vendor does not phrase it as a question.
 _PLAN_CHANGE_IMPERATIVE: Final[re.Pattern[str]] = re.compile(
@@ -139,41 +126,34 @@ _PLAN_CHANGE_IMPERATIVE: Final[re.Pattern[str]] = re.compile(
     re.IGNORECASE,
 )
 
+#: The plan fields a concession can change. A confirmation that asks about one of them is a
+#: plan-less feasibility question, not an entity question.
+_CONCESSION_FIELD: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:rate|throughput|bandwidth|outage)\b|速率|带宽|吞吐|停电", re.IGNORECASE
+)
 
-def reports_target_conflict(content: str | None) -> bool:
-    """Return whether one vendor question reports a target value that is not a single plan.
-
-    Overlapping windows and ambiguous segments are not missing values: the caller already stated
-    them. The client has to correct the target (split or reorder the segments), which is a target
-    negotiation. Classifying it as information hides the corrected target behind the
-    "a counter is not an answer to an information question" guard.
-    """
-    return isinstance(content, str) and _TARGET_CONFLICT.search(content) is not None
+#: An entity field. "The area is not available" reports a missing entity, not a concession.
+_ENTITY_FIELD: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:region|area|site|cell|rat|frequency)\b|区域|站点|小区|频点|制式", re.IGNORECASE
+)
 
 
-def requires_operator_decision(content: str | None) -> bool:
-    """Return whether one vendor question is a business decision the caller must take.
+def is_concession_question(content: str | None) -> bool:
+    """Return whether one standard-A2A message asks the client to change its plan.
 
-    The pure A2A hop has no structured negotiation channel, so an automatic answer is only
-    acceptable when the question is an information request whose value the caller already stated.
-    A feasibility objection, or a limit comparison together with a proposed alternative, changes
-    the plan itself; answering it automatically (or with the request value the vendor just
-    rejected) hides a decision that belongs to the engineer.
-
-    This is deliberately narrower than "contains a question mark": a plain information request
-    such as "Which region?" stays auto-answerable.
+    Standard A2A has no negotiation type. This predicate is the client's own reading of the
+    prose, used only to decide whether the deterministic concession plan and its reject guard
+    apply. It is never a protocol field and is never shown as a negotiation type.
     """
     if not isinstance(content, str) or not content.strip():
         return False
-    if asks_for_confirmation(content):
-        return True
     if _INFEASIBLE_STATEMENT.search(content):
-        return True
+        return bool(_CONCESSION_FIELD.search(content)) or not _ENTITY_FIELD.search(content)
     if _PLAN_CHANGE_IMPERATIVE.search(content):
         return True
-    return _LIMIT_COMPARISON.search(content) is not None and (
-        _ALTERNATIVE_OR_QUESTION.search(content) is not None
-    )
+    if _LIMIT_COMPARISON.search(content) and _ALTERNATIVE_OR_QUESTION.search(content):
+        return True
+    return asks_for_confirmation(content) and _CONCESSION_FIELD.search(content) is not None
 
 
 #: One clock token of a structured target segment.
@@ -305,8 +285,7 @@ def missing_item_labels(content: str) -> tuple[str, ...]:
 
 __all__ = [
     "asks_for_confirmation",
+    "is_concession_question",
     "missing_item_labels",
-    "reports_target_conflict",
-    "requires_operator_decision",
     "ungrounded_answer_fields",
 ]

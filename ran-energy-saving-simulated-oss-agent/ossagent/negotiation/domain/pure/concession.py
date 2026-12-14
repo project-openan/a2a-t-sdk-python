@@ -31,6 +31,7 @@ from ossagent.negotiation.domain import energy as energy_rules
 from data_model.models import NegotiationProposeView
 
 from ossagent.negotiation.domain.grounding import server_target_rates
+from ossagent.negotiation.domain.manual_answer import is_concession_question
 from ossagent.negotiation.domain.policy import ClientPolicy
 
 #: The vendor's feasibility floor: a rate at or below this is feasible for a long outage.
@@ -87,9 +88,9 @@ def plan_pure_answer(
     request carries no value this module can derive, so the caller falls back to the model or to
     the operator.
     """
-    if propose.kind != "feasibility":
-        # A target question needs a corrected target (non-overlapping segments), not a rate from
-        # the concession ladder: the plan below would answer a different question.
+    if not is_concession_question(propose.content):
+        # A target correction or an entity question needs a different answer, not a rate from the
+        # concession ladder: the plan below would answer a different question.
         return None
     if server_target_rates(propose):
         return None
@@ -153,7 +154,7 @@ def plan_followup_answer(
     answer is the authority on the current rate. A window-only answer carries no rate; the request
     plan still supplies the first step. ``None`` means no step remains.
     """
-    if propose.kind != "feasibility" or server_target_rates(propose):
+    if not is_concession_question(propose.content) or server_target_rates(propose):
         return None
     previous_rates = tuple(parse_rates(last_answer or ""))
     if not previous_rates:

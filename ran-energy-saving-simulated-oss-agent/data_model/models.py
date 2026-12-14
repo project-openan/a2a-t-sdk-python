@@ -158,7 +158,8 @@ class NegotiationProposeView(BaseModel):
 
     Attributes:
         negotiation_id: Negotiation session identifier (``negotiationContext.id``).
-        kind: Negotiation type (``information``, ``target``, or ``feasibility``).
+        kind: Negotiation type on A2A-T (``information``, ``target`` or ``feasibility``);
+            ``untagged`` on standard A2A, which has no negotiation-type extension.
         round: Current 1-based negotiation round.
         max_rounds: Round budget of the session.
         content: Rendered Negotiation-T text of the proposal.

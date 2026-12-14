@@ -48,7 +48,7 @@ from infra.tracing.trace import (
     infer_event_phase,
 )
 
-from ossagent.a2a.a2at_client.protocol.pure_view import pure_negotiation_kind
+from ossagent.a2a.a2at_client.protocol.pure_view import KIND_UNTAGGED
 from ossagent.a2a.a2at_client.flow.client_flow import ClientFlowResult, CorrectionProvider, DecisionMadeCallback
 from ossagent.store.ports import (
     NEGOTIATION_DIRECTION_INBOUND,
@@ -726,7 +726,7 @@ class RunState:
             span_detail.update(
                 {
                     "negotiationType": entry.get("negotiationType")
-                    or (pure_negotiation_kind(pure_detail) if isinstance(pure_detail, Mapping) else None),
+                    or (KIND_UNTAGGED if isinstance(pure_detail, Mapping) else None),
                     "templateUri": entry.get("templateUri"),
                     "content": entry.get("content"),
                     "hop": detail.get("hop") if isinstance(detail, Mapping) else None,
