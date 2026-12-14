@@ -109,7 +109,7 @@ expect:
 
             ## Feasibility Negotiation Result in Detail
 
-            Reduce throughput target from 10Mbps to 2Mbps for the power outage period.
+            Reduce throughput target to 2Mbps for the power outage period.
       final_state: task_completed
       final_state_derived: true
     a2a:

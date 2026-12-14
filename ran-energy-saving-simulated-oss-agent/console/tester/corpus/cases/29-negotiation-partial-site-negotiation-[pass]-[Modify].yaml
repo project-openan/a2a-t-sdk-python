@@ -115,7 +115,7 @@ expect:
 
             ## Feasibility Negotiation Result in Detail
 
-            LTE_RF_1039 reduces its throughput target from 10 Mbps to 2 Mbps during the power outage.
+            LTE_RF_1039 reduces its throughput target to 2 Mbps during the power outage.
       final_state: task_completed
       final_state_derived: true
     a2a:
