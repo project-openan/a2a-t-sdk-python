@@ -81,6 +81,8 @@ _A2A_REPLY_BLOCK: Final[str] = (
     "Reply channel: standard A2A (the answer is one plain text message inside the Task).\n"
     "- A concession or corrected plan is action=counter with counter_proposal set to the sentence\n"
     "  to send, for example `Lower the guaranteed throughput target to 5Mbps during the outage.`\n"
+    "  The example shows the shape only: use your own value, and when the request names more than\n"
+    "  one site or segment, name the site or segment whose value changes.\n"
     "- On an information question, put every supplied value in filled_params (or counter_params)\n"
     "  under the exact Task-T parameter name. A counter_proposal with no structured value cannot\n"
     "  be sent, and the client decision basis (client conditions) is a valid source for the value.\n"

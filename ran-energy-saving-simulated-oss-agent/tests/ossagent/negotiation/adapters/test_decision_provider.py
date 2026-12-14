@@ -374,6 +374,22 @@ def test_the_instruction_carries_the_protocol_reply_channel() -> None:
     assert "Reply channel: standard A2A" not in a2a_t
 
 
+def test_the_pure_reply_example_asks_for_the_changed_site() -> None:
+    """The model copied the site-less example, so case 29's body never named LTE_RF_1039."""
+    pure = build_decision_instruction("OUTPUT CONTRACT", protocol=PROTOCOL_PURE)
+
+    assert "The example shows the shape only" in pure
+    assert "name the site or segment whose value changes" in pure
+
+
+def test_the_instruction_requires_the_action_and_rationale_to_agree() -> None:
+    """The model wrote 'rather than reject' in its rationale and still returned reject."""
+    from ossagent.negotiation.adapters.model import DECISION_INSTRUCTION
+
+    assert "check that `action` and `rationale` agree" in DECISION_INSTRUCTION
+    assert "must not accompany" in DECISION_INSTRUCTION
+
+
 def test_build_decision_prompt_carries_the_client_policy() -> None:
     """The static acceptance policy belongs in the prompt, not in a tool the model can loop on."""
     from ossagent.negotiation.domain.policy import ClientPolicy
