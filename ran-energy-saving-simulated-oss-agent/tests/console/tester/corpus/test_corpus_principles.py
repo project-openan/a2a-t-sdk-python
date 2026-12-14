@@ -35,7 +35,7 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-12-11.1"
+    assert principles.version == "2026-12-14.1"
 
 
 def test_a_named_feasibility_alternative_outranks_the_concession_ladder() -> None:
@@ -89,6 +89,39 @@ def test_the_rate_moves_before_the_window() -> None:
     assert "Move the rate first" in text
     assert "or when the vendor names a" in text
     assert "chooses which dimension" not in text
+
+
+def test_a_rate_cap_applies_to_every_segment_above_it() -> None:
+    """A multi-site proposal names one cap; it is not a bundle the client can partly reject."""
+    text = load_principles().text
+
+    assert "applies to every segment or site" in text
+    assert "whose stated rate is above X" in text
+    assert "not a bundle that can be partly rejected" in text
+
+
+def test_a_choice_is_not_ambiguity() -> None:
+    """`rate <= X or outage <= Y` is a choice, not a reason to reject."""
+    text = load_principles().text
+
+    assert "that is not ambiguity" in text
+    assert "the rate before the window" in text
+
+
+def test_a_rejection_is_the_last_resort() -> None:
+    """A reject ends the negotiation; an offered value or a remaining step forbids it."""
+    text = load_principles().text
+
+    assert "A rejection ends this negotiation." in text
+    assert "no concession step remains" in text
+    assert "always" in text and "leaves one" in text
+
+
+def test_the_target_value_carries_no_site_name() -> None:
+    """`guaranteedThroughputTarget` is the segment list only; a live model prefixed a site."""
+    text = load_principles().text
+
+    assert "never a site or region name" in text
 
 
 def test_the_concession_ladder_example_starts_above_ten_mbps() -> None:
