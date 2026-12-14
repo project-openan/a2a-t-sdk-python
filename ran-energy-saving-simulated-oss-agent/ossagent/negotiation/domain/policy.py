@@ -158,24 +158,30 @@ def apply_automated_decision(
             notes.append(f"kept the model's {decision.action}: {violation}")
 
     if decision.action == "accept" and kind == "feasibility":
-        violation = throughput_floor_violation(propose, policy)
-        if violation is not None:
-            notes.append(f"refused the accept: {violation}")
-            decision = decision.model_copy(
-                update={
-                    "action": "reject",
-                    "rationale": violation,
-                    "filled_params": None,
-                    "confirmed_intent": None,
-                    "feasibility_summary": None,
-                }
-            )
-            filled = {}
-        elif not present(filled.get("guaranteedThroughputTarget")):
-            agreed = agreed_target_value(propose, baseline)
-            if agreed is not None:
-                filled["guaranteedThroughputTarget"] = agreed
-                notes.append(f"derived the agreed target {agreed!r} from the proposal")
+        if _chose_window_alternative(filled, baseline):
+            # The proposal can offer a rate or a shorter outage. Taking the window means the
+            # proposal's rate is the alternative the client did not choose: the rate floor must
+            # not veto the accept, and the agreed target must not gain that rate.
+            notes.append("the decision took the window alternative; the rate floor does not veto it")
+        else:
+            violation = throughput_floor_violation(propose, policy)
+            if violation is not None:
+                notes.append(f"refused the accept: {violation}")
+                decision = decision.model_copy(
+                    update={
+                        "action": "reject",
+                        "rationale": violation,
+                        "filled_params": None,
+                        "confirmed_intent": None,
+                        "feasibility_summary": None,
+                    }
+                )
+                filled = {}
+            elif not present(filled.get("guaranteedThroughputTarget")):
+                agreed = agreed_target_value(propose, baseline)
+                if agreed is not None:
+                    filled["guaranteedThroughputTarget"] = agreed
+                    notes.append(f"derived the agreed target {agreed!r} from the proposal")
 
     if decision.action == "counter":
         violation = counter_floor_violation(decision, policy)
@@ -199,6 +205,23 @@ def apply_automated_decision(
         dropped_fields=frozenset(dropped),
         forced_accept=forced_accept,
     )
+
+
+def _chose_window_alternative(
+    filled: Mapping[str, object],
+    baseline: Mapping[str, object],
+) -> bool:
+    """Return whether the decision changed the outage window instead of the rate.
+
+    A feasibility proposal may offer a rate or a shorter outage. When the decision takes the
+    window, the proposal's rate is the alternative the client did not choose: the rate floor must
+    not veto it, and the agreed target must not silently gain the refused rate. A restated,
+    unchanged ``backgroundEvent`` is not a choice of the window alternative.
+    """
+    chosen = filled.get("backgroundEvent")
+    if not present(chosen):
+        return False
+    return normalize(chosen) != normalize(baseline.get("backgroundEvent", ""))
 
 
 def throughput_floor_violation(
@@ -261,7 +284,8 @@ def agreed_target_value(
     rates = sorted(server_target_rates(propose))
     if not rates:
         return None
-    rate_text = f"{min(rates):g}Mbps"
+    lowest = min(rates)
+    rate_text = f"{lowest:g}Mbps"
     target = baseline.get("guaranteedThroughputTarget")
     segments = find_segments(target)
     if not segments:
@@ -270,7 +294,7 @@ def agreed_target_value(
     event_windows = _event_windows(baseline.get("backgroundEvent"))
     agreed: list[str] = []
     for segment in segments:
-        agreed.extend(_apply_alternative_rate(segment, event_windows, rate_text))
+        agreed.extend(_apply_alternative_rate(segment, event_windows, rate_text, lowest))
     return ", ".join(agreed)
 
 
@@ -278,6 +302,7 @@ def _apply_alternative_rate(
     segment: TargetSegment,
     event_windows: tuple[tuple[str, str], ...],
     rate_text: str,
+    offered_rate: float,
 ) -> list[str]:
     """Return the canonical segments of one window after applying the alternative rate.
 
@@ -287,6 +312,9 @@ def _apply_alternative_rate(
     would leave the rest of the outage at the rate the server just rejected.
     """
     unchanged = f"{{{segment.start}-{segment.end},{segment.rate_mbps:g}Mbps}}"
+    if segment.rate_mbps <= offered_rate:
+        # The cap applies only above it; a segment already at or below the offer keeps its rate.
+        return [unchanged]
     start, end = segment.start_minutes, segment.end_minutes
     windows = _minutes_windows(event_windows)
     if not windows:

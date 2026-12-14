@@ -388,6 +388,7 @@ def test_the_instruction_requires_the_action_and_rationale_to_agree() -> None:
 
     assert "check that `action` and `rationale` agree" in DECISION_INSTRUCTION
     assert "must not accompany" in DECISION_INSTRUCTION
+    assert "standard A2A renders" in DECISION_INSTRUCTION
 
 
 def test_build_decision_prompt_carries_the_client_policy() -> None:
