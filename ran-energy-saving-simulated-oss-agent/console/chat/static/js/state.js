@@ -1145,10 +1145,12 @@ function traceChip(entry) {
   return entry.performative || entry.kind || "";
 }
 
-function traceSub(entry) {
+export function traceSub(entry) {
   if (entry.entryType === "decision") return entry.rationale || "";
   if (entry.kind === "status" || entry.kind === "artifact") return "";
-  return entry.negotiationType || entry.performative || "";
+  const type =
+    entry.negotiationType === "untagged" ? "standard A2A" : entry.negotiationType;
+  return type || entry.performative || "";
 }
 
 /** Compact creation parameters of the ``SUBMITTED`` status: area and guaranteed throughput. */
