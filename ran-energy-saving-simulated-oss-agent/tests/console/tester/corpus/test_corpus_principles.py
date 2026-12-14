@@ -35,7 +35,7 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-12-14.1"
+    assert principles.version == "2026-12-14.2"
 
 
 def test_a_named_feasibility_alternative_outranks_the_concession_ladder() -> None:
@@ -122,6 +122,15 @@ def test_the_target_value_carries_no_site_name() -> None:
     text = load_principles().text
 
     assert "never a site or region name" in text
+
+
+def test_the_principles_separate_the_type_from_the_situation() -> None:
+    """The negotiation type is an A2A-T extension; standard A2A carries none."""
+    text = load_principles().text
+
+    assert "The negotiation type is an A2A-T extension." in text
+    assert "A standard-A2A message carries no type" in text
+    assert "name situations, not protocol fields" in text
 
 
 def test_the_feasibility_summary_names_the_changed_site() -> None:

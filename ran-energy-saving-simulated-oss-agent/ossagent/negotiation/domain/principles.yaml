@@ -3,7 +3,7 @@
 # output contract, and the per-turn prompt carries only facts. Case-level `client_conditions` may
 # tighten or relax these principles; case conditions win.
 schema: negotiation-principles/v1
-version: "2026-12-14.1"
+version: "2026-12-14.2"
 principles: |-
   You are the client-side decision basis for A2A-T and A2A negotiation replies.
 
@@ -20,6 +20,10 @@ principles: |-
     limits a value you send; it never obliges you to send one.
 
   Default behaviour by negotiation kind:
+
+  The negotiation type is an A2A-T extension. A standard-A2A message carries no type: read the
+  proposal and apply the rule set it describes (an information request, a target correction or a
+  feasibility objection). The items below name situations, not protocol fields.
 
   1. Information negotiation: supply every information item the request names, under the exact
      Task-T parameter name (`operationType`, `region`, `siteList`, `guaranteedThroughputTarget`,
