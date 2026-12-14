@@ -129,12 +129,22 @@ _PLAN_CHANGE_IMPERATIVE: Final[re.Pattern[str]] = re.compile(
 #: The plan fields a concession can change. A confirmation that asks about one of them is a
 #: plan-less feasibility question, not an entity question.
 _CONCESSION_FIELD: Final[re.Pattern[str]] = re.compile(
-    r"\b(?:rate|throughput|bandwidth|outage)\b|速率|带宽|吞吐|停电", re.IGNORECASE
+    r"\b(?:rate|throughput|bandwidth|outage|window|duration)\b|速率|带宽|吞吐|停电|窗口|时长",
+    re.IGNORECASE,
 )
 
 #: An entity field. "The area is not available" reports a missing entity, not a concession.
 _ENTITY_FIELD: Final[re.Pattern[str]] = re.compile(
     r"\b(?:region|area|site|cell|rat|frequency)\b|区域|站点|小区|频点|制式", re.IGNORECASE
+)
+
+#: A broken target: overlapping or ambiguous segments, not a single unique plan. It needs a
+#: corrected target, never a rate concession, even when the same sentence asks to confirm one.
+_TARGET_CORRECTION: Final[re.Pattern[str]] = re.compile(
+    r"\boverlap(?:s|ped|ping)?\b|\bambiguous\b|\bambiguity\b|contradict\w*|"
+    r"\bunique\s+target\b|determin(?:e|es|ing)\s+(?:a\s+)?unique\b|"
+    r"重叠|歧义|矛盾|唯一",
+    re.IGNORECASE,
 )
 
 
@@ -146,6 +156,8 @@ def is_concession_question(content: str | None) -> bool:
     apply. It is never a protocol field and is never shown as a negotiation type.
     """
     if not isinstance(content, str) or not content.strip():
+        return False
+    if _TARGET_CORRECTION.search(content):
         return False
     if _INFEASIBLE_STATEMENT.search(content):
         return bool(_CONCESSION_FIELD.search(content)) or not _ENTITY_FIELD.search(content)

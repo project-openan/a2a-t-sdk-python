@@ -188,6 +188,27 @@ def test_a_target_correction_is_not_a_concession_question() -> None:
     ) is False
 
 
+def test_a_target_correction_with_please_confirm_is_not_a_concession_question() -> None:
+    """The overlap sentence mentions a rate target; the overlap still makes it a correction."""
+    assert is_concession_question(
+        "Overlapping time periods in the rate guarantee target prevent determining a unique "
+        "target for the overlap. Please confirm."
+    ) is False
+
+
+def test_a_long_window_for_an_entity_is_a_concession_question() -> None:
+    """A window/duration objection is a concession even when the sentence names a cell or site."""
+    assert is_concession_question(
+        "The requested window is too long for this cell."
+    ) is True
+    assert is_concession_question(
+        "The requested 10h duration is too long for this cell."
+    ) is True
+    assert is_concession_question(
+        "The requested window cannot be supported for this site."
+    ) is True
+
+
 def test_an_entity_confirmation_is_not_a_concession_question() -> None:
     assert is_concession_question("Please confirm the served region for this request.") is False
     assert is_concession_question("Which region?") is False

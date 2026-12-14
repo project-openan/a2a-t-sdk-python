@@ -108,6 +108,7 @@ CASE_28_R1_QUESTION = (
     "Overlapping time periods in the rate guarantee target prevent determining a unique target "
     "for the overlap."
 )
+CASE_28_R1_CONFIRM_QUESTION = CASE_28_R1_QUESTION + " Please confirm."
 
 
 async def _case_28_answer(
@@ -152,7 +153,7 @@ async def test_a_target_correction_reject_is_not_turned_into_a_rate_step() -> No
     )
     answer = build_auto_pure_answer(provider, ClientPolicy(), request_text=CASE_28_REQUEST)
 
-    text = await answer(_event(CASE_28_R1_QUESTION))
+    text = await answer(_event(CASE_28_R1_CONFIRM_QUESTION))
 
     assert text == "Reject: the overlap must be corrected"
     assert provider.corrections == []

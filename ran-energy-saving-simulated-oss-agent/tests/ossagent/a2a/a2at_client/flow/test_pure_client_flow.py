@@ -586,6 +586,22 @@ def test_a_target_correction_carries_no_concession_fact() -> None:
     assert propose.parameters is None
 
 
+def test_a_target_correction_that_asks_to_confirm_carries_no_concession_fact() -> None:
+    event = {
+        "kind": "message",
+        "context_id": "ctx-1",
+        "text": (
+            "Overlapping time periods in the rate guarantee target prevent determining a unique "
+            "target for the overlap. Please confirm."
+        ),
+    }
+
+    propose, _ = pure_proposal_view(event)
+
+    assert propose.kind == KIND_UNTAGGED
+    assert propose.parameters is None
+
+
 def test_an_entity_question_carries_no_concession_fact() -> None:
     event = {
         "text": "The requested area is not served. Please choose the area.",
