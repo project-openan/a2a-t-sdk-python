@@ -323,7 +323,10 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_header_negotiation_latency": "协商时延(ms)",
         "langfuse_header_end_to_end_latency": "端到端时延(ms)",
         "langfuse_header_client_interceptions": "客户端拦截次数",
-        "langfuse_note_input_tokens": "Langfuse tokens.input（Gross：含缓存；含 a2a-t-server 侧用量）",
+        "langfuse_note_input_tokens": (
+            "Langfuse tokens.input（客户端为不含缓存的 prompt 输入；"
+            "服务端 OTel 原始 input 为 Gross 含缓存；含 a2a-t-server 侧用量）"
+        ),
         "langfuse_note_cached_input_tokens": "Langfuse tokens.cachedInput（输入 token 的子集，不重复相加）",
         "langfuse_note_output_tokens": "Langfuse tokens.output（客户端与服务端合计）",
         "langfuse_note_negotiation_triggered": (
@@ -721,7 +724,8 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_header_end_to_end_latency": "end-to-end latency(ms)",
         "langfuse_header_client_interceptions": "client interceptions",
         "langfuse_note_input_tokens": (
-            "Langfuse tokens.input (gross: includes cache; includes a2a-t-server usage)"
+            "Langfuse tokens.input (client prompt input excludes cache; "
+            "server OTel input is gross including cache; includes a2a-t-server usage)"
         ),
         "langfuse_note_cached_input_tokens": (
             "Langfuse tokens.cachedInput (a subset of input tokens, not added again)"

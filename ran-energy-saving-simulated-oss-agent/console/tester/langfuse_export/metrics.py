@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from .normalize import parse_dt
+from .normalize import parse_dt, prompt_input_tokens
 
 SCHEMA_VERSION = 1
 
@@ -312,23 +312,21 @@ def _client_interceptions(rows: list[dict[str, Any]], trace_id: str | None) -> d
 def _row_usage(row: dict[str, Any]) -> dict[str, int] | None:
     """Token counts for one row: usageDetails first, then OpenTelemetry attributes.
 
-    Gross model: ``input`` is the total prompt input and includes the cached tokens;
-    ``cachedInput`` is a subset of it (reported for analysis, never added again).
-    ``total = input + output`` for every source.
+    ``input`` is the prompt input resolved once: the OTel ``input_tokens`` attribute when
+    present, else ``usageDetails.input`` when ``inputUsage`` only aggregates it with the cache,
+    else ``inputUsage``, else ``input + input_cached``. ``cachedInput`` is reported separately
+    and never added again. ``total = input + output`` for every source.
     """
     details = row.get("usageDetails")
     if isinstance(details, dict) and details:
-        # Client model is Gross (same as server): input includes cache.
         cached = _as_int(details.get("input_cached")) or 0
-        input_tokens = _as_int(details.get("input")) or 0
-        input_usage = _as_int(row.get("inputUsage"))
-        gross_input = input_usage if input_usage is not None else input_tokens + cached
+        prompt_input = prompt_input_tokens(row, details, cached) or 0
         output_tokens = _as_int(details.get("output")) or 0
         return {
-            "input": gross_input,
+            "input": prompt_input,
             "cachedInput": cached,
             "output": output_tokens,
-            "total": gross_input + output_tokens,
+            "total": prompt_input + output_tokens,
         }
     top_input = _as_int(row.get("inputUsage")) or 0
     top_output = _as_int(row.get("outputUsage")) or 0
@@ -1184,7 +1182,7 @@ def build_metrics(
             "requestSentAt": "first message_sent.startTime",
             "taskCreatedAt": "task_created.startTime",
             "endToEndMs": "taskCreatedAt - receivedAt",
-            "tokens": "gross input (usageDetails.input + input_cached, else inputUsage, else OTel input_tokens which already includes cache) per side; cachedInput is a subset and total = input + output",
+            "tokens": "prompt input resolved once per side (OTel input_tokens, else usageDetails.input when inputUsage == input + input_cached, else inputUsage, else input + input_cached); cachedInput is reported separately and total = input + output",
             "chainId": "metadata.chainId, else trace.sessionId",
             "counts.clientObservations": "run rows (metadata.runId == traceId) with metadata.side == client; side=server rows still feed task_created/status timestamps but are counted separately",
             "negotiation.rounds": "max(distinct rounds from propose/negotiation_started/decision, run metadata rounds)",

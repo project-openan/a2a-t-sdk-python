@@ -263,6 +263,66 @@ def test_metrics_gross_input_includes_cached_tokens():
     assert metrics["tokens"]["bySide"]["client"]["total"] == 3296
 
 
+def test_metrics_client_input_uses_prompt_total_not_cache_aggregate():
+    row = make_row(
+        id="client_gen",
+        name="LLM call · task_t_modify_extraction",
+        type="GENERATION",
+        inputUsage=15158,
+        outputUsage=251,
+        totalUsage=8497,
+        usageDetails={"input": 8246, "input_cached": 6912, "output": 251, "total": 8497},
+        metadata={"kind": "llm", "side": "client", "runId": TRACE},
+    )
+    metrics = build_metrics([_opened(), row], trace_id=TRACE)
+    assert metrics["tokens"]["bySide"]["client"] == {
+        "input": 8246,
+        "cachedInput": 6912,
+        "output": 251,
+        "total": 8497,
+    }
+
+
+def test_metrics_client_input_prefers_otel_input_tokens():
+    row = make_row(
+        id="client_gen",
+        name="LLM call · task_t_modify_extraction",
+        type="GENERATION",
+        inputUsage=10672,
+        outputUsage=251,
+        usageDetails={"input": 6064, "input_cached": 4608, "output": 251},
+        metadata={
+            "kind": "llm",
+            "side": "client",
+            "runId": TRACE,
+            "attributes.gen_ai.usage.input_tokens": "6064",
+        },
+    )
+    metrics = build_metrics([_opened(), row], trace_id=TRACE)
+    assert metrics["tokens"]["bySide"]["client"]["input"] == 6064
+    assert metrics["tokens"]["bySide"]["client"]["cachedInput"] == 4608
+
+
+def test_metrics_reads_otel_usage_when_usage_details_are_zero():
+    row = make_row(
+        id="server_gen",
+        name="SendMessage",
+        type="AGENT",
+        usageDetails={"input": 0, "input_cached": 0, "output": 200, "total": 200},
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.usage.input_tokens": "1000",
+        },
+    )
+    metrics = build_metrics([_opened(), row], trace_id=TRACE)
+    assert metrics["tokens"]["bySide"]["server"] == {
+        "input": 1000,
+        "cachedInput": 0,
+        "output": 200,
+        "total": 1200,
+    }
+
+
 def test_metrics_dedupes_parent_span_that_repeats_child_generation_tokens():
     parent = make_row(
         id="send_message",

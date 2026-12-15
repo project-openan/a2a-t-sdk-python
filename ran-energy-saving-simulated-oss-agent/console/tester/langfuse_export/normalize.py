@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -40,6 +41,48 @@ def as_int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _usage_int(value: Any) -> int | None:
+    """Parse one usage number from the API or from a flattened OTel attribute."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def prompt_input_tokens(
+    row: dict[str, Any], details: Mapping[str, Any], cached: int
+) -> int | None:
+    """Resolve prompt input once, never adding the cache twice.
+
+    Langfuse's top-level ``inputUsage`` aggregates ``usageDetails.input +
+    usageDetails.input_cached``. Preferring it counts the cache twice, so the resolved order is:
+    the OTel ``input_tokens`` attribute, then a detail input that explains ``inputUsage`` minus
+    the cache, then ``inputUsage``, then ``input + input_cached``. ``None`` means the row carries
+    no input at all and the caller may fall back to the legacy fields.
+    """
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    otel_input = _usage_int(metadata.get("attributes.gen_ai.usage.input_tokens"))
+    if otel_input is not None:
+        return otel_input
+    detail_input = _usage_int(details.get("input"))
+    input_usage = _usage_int(row.get("inputUsage"))
+    if detail_input and input_usage is not None and input_usage == detail_input + cached:
+        return detail_input
+    if input_usage is not None:
+        return input_usage
+    if detail_input is not None:
+        return detail_input + cached
+    return None
+
+
 def derive_usage(row: dict[str, Any]) -> Usage:
     details = row.get("usageDetails")
     details = details if isinstance(details, dict) else {}
@@ -48,12 +91,21 @@ def derive_usage(row: dict[str, Any]) -> Usage:
 
     def pick(*values: Any) -> int | None:
         for value in values:
-            number = as_int(value)
+            number = _usage_int(value)
             if number is not None:
                 return number
         return None
 
-    input_tokens = pick(row.get("inputUsage"), details.get("input"), details.get("inputTokens"), details.get("promptTokens"), legacy.get("input"), legacy.get("promptTokens"))
+    cached = _usage_int(details.get("input_cached")) or 0
+    input_tokens = prompt_input_tokens(row, details, cached)
+    if input_tokens is None:
+        input_tokens = pick(
+            details.get("input"),
+            details.get("inputTokens"),
+            details.get("promptTokens"),
+            legacy.get("input"),
+            legacy.get("promptTokens"),
+        )
     output_tokens = pick(row.get("outputUsage"), details.get("output"), details.get("outputTokens"), details.get("completionTokens"), legacy.get("output"), legacy.get("completionTokens"))
     total_tokens = pick(row.get("totalUsage"), details.get("total"), legacy.get("total"))
     if input_tokens is not None and output_tokens is not None:
