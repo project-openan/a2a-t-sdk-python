@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import shutil
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
 from fix_support import FakeResponse  # re-exported for the net tests
 
-TMP_ROOT = Path("tmp_test_net")
 PROXY_USER = "proxyuser"
 PROXY_PASS = "Sup3rSecret"
 PROXY_SECRET = f"{PROXY_USER}:{PROXY_PASS}"
@@ -16,18 +16,19 @@ PROXY_SECRET = f"{PROXY_USER}:{PROXY_PASS}"
 
 @contextmanager
 def workdir(name: str):
-    """Create ``tmp_test_net/<name>`` and always remove it afterwards."""
-    path = TMP_ROOT / name
-    shutil.rmtree(path, ignore_errors=True)
-    path.mkdir(parents=True)
+    """Create ``<unique-root>/<name>`` and remove the root afterwards.
+
+    ``tmp_path`` is unusable here (the sandbox denies ``%TEMP%``), and pytest-xdist runs files
+    on several workers, so a fixed path would let one worker delete another's directory. The
+    requested name stays the leaf so tests may still write to ``cwd.parent`` safely.
+    """
+    root = Path(tempfile.mkdtemp(prefix="tmp_test_net_", dir="."))
+    path = root / name
+    path.mkdir()
     try:
         yield path
     finally:
-        shutil.rmtree(path, ignore_errors=True)
-        try:
-            TMP_ROOT.rmdir()
-        except OSError:
-            pass
+        shutil.rmtree(root, ignore_errors=True)
 
 
 __all__ = ["FakeResponse", "PROXY_SECRET", "workdir"]

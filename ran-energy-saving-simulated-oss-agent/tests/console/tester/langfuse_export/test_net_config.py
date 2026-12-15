@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from console.tester.langfuse_export.config import ConfigError, load_config, proxy_label
@@ -17,6 +19,14 @@ def _environ(**overrides):
     environ["LANGFUSE_HOST"] = "https://example.test"
     environ.update(overrides)
     return environ
+
+
+def test_workdirs_with_the_same_name_get_isolated_parents():
+    with workdir("same") as first:
+        with workdir("same") as second:
+            assert first != second
+            assert first.parent != second.parent
+            assert first.parent != Path.cwd()
 
 
 def test_defaults_are_off(cwd):
