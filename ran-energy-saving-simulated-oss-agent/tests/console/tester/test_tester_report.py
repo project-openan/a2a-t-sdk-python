@@ -9,6 +9,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 from console.tester.corpus.compare import compare_intent
+from console.tester.langfuse_columns import TRACE_COLUMN_COUNT
 from console.tester.messages import TesterMessages
 from console.tester.report import write_report
 from data_model.run_constants import LANGUAGE_EN
@@ -51,6 +52,15 @@ REFERENCE_HEADERS: tuple[str, ...] = (
     "协商时延(ms)",
     "端到端时延(ms)",
     "客户端拦截次数",
+    "客户端输入token",
+    "客户端输入缓存token",
+    "客户端输出token",
+    "服务端输入token",
+    "服务端输入缓存token",
+    "服务端输出token",
+    "决策agent输入token",
+    "决策agent输入缓存token",
+    "决策agent输出token",
 )
 
 
@@ -874,13 +884,16 @@ def _trace_sheet(
 
 
 def test_the_langfuse_columns_follow_the_note_column() -> None:
-    values: list[object] = [1261, 630, 2035, "是", 4200, 9000, 1]
+    values: list[object] = [
+        1261, 630, 2035, "是", 4200, 9000, 1,
+        100, 20, 50, 1161, 610, 1985, 40, 10, 20,
+    ]
     rows, sheet = _trace_sheet(_snapshot(), {"a" * 32: (values, "")})
 
     row = rows[1]
     assert len(row) == len(REFERENCE_HEADERS)
-    assert row[-7:] == tuple(values)
-    assert rows[0][-7:] == REFERENCE_HEADERS[-7:]
+    assert row[-TRACE_COLUMN_COUNT:] == tuple(values)
+    assert rows[0][-TRACE_COLUMN_COUNT:] == REFERENCE_HEADERS[-TRACE_COLUMN_COUNT:]
     # The existing columns keep their letters and the note stays before the new block.
     assert row[28] is None
     assert sheet.cell(row=1, column=30).comment is not None
@@ -888,42 +901,48 @@ def test_the_langfuse_columns_follow_the_note_column() -> None:
 
 
 def test_a_trace_failure_joins_the_note_cell() -> None:
-    values: list[object] = [""] * 7
+    values: list[object] = [""] * TRACE_COLUMN_COUNT
     rows, __ = _trace_sheet(_snapshot(), {"a" * 32: (values, "Langfuse 指标未取到：boom")})
 
     assert rows[1][28] == "Langfuse 指标未取到：boom"
-    assert rows[1][-7:] == (None,) * 7
+    assert rows[1][-TRACE_COLUMN_COUNT:] == (None,) * TRACE_COLUMN_COUNT
 
 
 def test_a_run_without_trace_columns_keeps_blank_cells() -> None:
     rows = _reference_sheet(_snapshot())
 
-    assert rows[1][-7:] == (None,) * 7
+    assert rows[1][-TRACE_COLUMN_COUNT:] == (None,) * TRACE_COLUMN_COUNT
     assert rows[1][28] is None
 
 
 def test_the_old_columns_are_unchanged_when_langfuse_is_not_requested() -> None:
     plain = _reference_sheet(_snapshot())
-    rows, __ = _trace_sheet(_snapshot(), {"a" * 32: ([""] * 7, "")})
+    rows, __ = _trace_sheet(_snapshot(), {"a" * 32: ([""] * TRACE_COLUMN_COUNT, "")})
 
     assert rows[1][:29] == plain[1][:29]
 
 
 def test_a_multi_round_report_keeps_round_second_and_langfuse_last() -> None:
-    values: list[object] = [1, 2, 30, "否", 5, 50, 0]
+    values: list[object] = [1, 2, 30, "否", 5, 50, 0] + [0] * 9
     batch = _multi_round_snapshot()
-    rows, __ = _trace_sheet(batch, {"a" * 32: (values, ""), "d" * 32: ([""] * 7, "缺失")})
+    rows, __ = _trace_sheet(
+        batch,
+        {
+            "a" * 32: (values, ""),
+            "d" * 32: ([""] * TRACE_COLUMN_COUNT, "缺失"),
+        },
+    )
 
     assert rows[0][:3] == ("traceId", "协议", "轮次")
-    assert rows[0][-7:] == REFERENCE_HEADERS[-7:]
+    assert rows[0][-TRACE_COLUMN_COUNT:] == REFERENCE_HEADERS[-TRACE_COLUMN_COUNT:]
     assert [row[2] for row in rows[1:]] == [1, 2]
-    assert rows[1][-7:] == (1, 2, 30, "否", 5, 50, 0)
-    assert rows[2][-8] == "缺失"
+    assert rows[1][-TRACE_COLUMN_COUNT:] == tuple(values)
+    assert rows[2][-(TRACE_COLUMN_COUNT + 1)] == "缺失"
 
 
 def test_every_langfuse_header_carries_its_definition() -> None:
     __, sheet = _trace_sheet(_snapshot(), {})
 
-    commented = [cell.comment is not None for cell in sheet[1][-7:]]
-    assert commented == [True] * 7
+    commented = [cell.comment is not None for cell in sheet[1][-TRACE_COLUMN_COUNT:]]
+    assert commented == [True] * TRACE_COLUMN_COUNT
     assert "S3 + S4" in str(sheet.cell(row=1, column=34).comment.text)

@@ -42,7 +42,10 @@ RATE_LIMIT_COOLDOWN_SECONDS: Final[float] = 60.0
 _cooldown_until: float = 0.0
 _cooldown_lock: Final = threading.Lock()
 
-TRACE_COLUMN_WIDTHS: Final[tuple[int, ...]] = (12, 14, 12, 12, 14, 14, 14)
+TRACE_COLUMN_WIDTHS: Final[tuple[int, ...]] = (
+    12, 14, 12, 12, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14,
+)
 
 #: Message-catalog keys of the headers, in column order.
 _TRACE_HEADER_KEYS: Final[tuple[str, ...]] = (
@@ -53,6 +56,15 @@ _TRACE_HEADER_KEYS: Final[tuple[str, ...]] = (
     "langfuse_header_negotiation_latency",
     "langfuse_header_end_to_end_latency",
     "langfuse_header_client_interceptions",
+    "langfuse_header_client_input_tokens",
+    "langfuse_header_client_cached_input_tokens",
+    "langfuse_header_client_output_tokens",
+    "langfuse_header_server_input_tokens",
+    "langfuse_header_server_cached_input_tokens",
+    "langfuse_header_server_output_tokens",
+    "langfuse_header_decision_agent_input_tokens",
+    "langfuse_header_decision_agent_cached_input_tokens",
+    "langfuse_header_decision_agent_output_tokens",
 )
 
 #: Number of Langfuse columns appended to the arbitration worksheet.
@@ -67,6 +79,15 @@ _TRACE_NOTE_KEYS: Final[tuple[str | None, ...]] = (
     "langfuse_note_negotiation_latency",
     "langfuse_note_end_to_end_latency",
     "langfuse_note_client_interceptions",
+    "langfuse_note_client_input_tokens",
+    "langfuse_note_client_cached_input_tokens",
+    "langfuse_note_client_output_tokens",
+    "langfuse_note_server_input_tokens",
+    "langfuse_note_server_cached_input_tokens",
+    "langfuse_note_server_output_tokens",
+    "langfuse_note_decision_agent_input_tokens",
+    "langfuse_note_decision_agent_cached_input_tokens",
+    "langfuse_note_decision_agent_output_tokens",
 )
 
 _TRACE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{32}$")
@@ -228,6 +249,10 @@ def _note_rate_limit(note: str) -> None:
 def _values(metrics: Mapping[str, Any], messages: TesterMessages | None = None) -> list[object]:
     """Map one metrics document onto the cells; a missing number is blank, not zero."""
     tokens = _map(metrics.get("tokens"))
+    by_side = _map(tokens.get("bySide"))
+    client = _map(by_side.get("client"))
+    server = _map(by_side.get("server"))
+    decision_agent = _map(tokens.get("excludedClient"))
     negotiation = _map(metrics.get("negotiation"))
     latency = _map(metrics.get("latency"))
     interception = _map(metrics.get("clientInterception"))
@@ -245,6 +270,15 @@ def _values(metrics: Mapping[str, Any], messages: TesterMessages | None = None) 
         _or_blank(_int(negotiation.get("latencyMs"))),
         _or_blank(_int(latency.get("endToEndMs"))),
         _int(interception.get("count"), 0),
+        _int(client.get("input"), 0),
+        _int(client.get("cachedInput"), 0),
+        _int(client.get("output"), 0),
+        _int(server.get("input"), 0),
+        _int(server.get("cachedInput"), 0),
+        _int(server.get("output"), 0),
+        _int(decision_agent.get("input"), 0),
+        _int(decision_agent.get("cachedInput"), 0),
+        _int(decision_agent.get("output"), 0),
     ]
 
 
