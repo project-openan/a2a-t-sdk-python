@@ -1,6 +1,6 @@
 from fix_support import FakeBackend, export_config, make_row, set_env, wire_export_backend, workdir
 from console.tester.langfuse_export.export import export_metrics
-from console.tester.langfuse_export.metrics import build_metrics
+from console.tester.langfuse_export.metrics import build_metrics, select_run_id
 
 TRACE = "0123456789abcdef0123456789abcdef"
 
@@ -949,6 +949,28 @@ def test_metrics_client_negotiation_started_still_wins_over_propose():
     assert detail["clock"] == "client"
     # Negotiation latency now comes from the S timings; this trace has no server spans.
     assert metrics["negotiation"]["latencyMs"] is None
+
+def test_select_run_id_prefers_a_sent_attempt_then_the_newest_then_more_rows():
+    def row(run_id, start, kind=None):
+        result = _row("attempt", start, kind=kind, runId=run_id)
+        result["runId"] = run_id
+        return result
+
+    rows = [
+        row("a", "2026-11-08T07:00:00.000Z", "message_sent"),
+        row("b", "2026-11-08T07:00:10.000Z", "message_sent"),
+        row("c", "2026-11-08T07:01:00.000Z"),
+    ]
+    assert select_run_id(rows) == "b"
+
+    same_start = "2026-11-08T07:00:00.000Z"
+    rows = [
+        row("a", same_start, "message_sent"),
+        row("a", same_start),
+        row("b", same_start, "message_sent"),
+    ]
+    assert select_run_id(rows) == "a"
+
 
 def test_a_shared_correction_trace_selects_the_sent_retry():
     """The blocked attempt owns the trace id; the export must not report it as the run."""
