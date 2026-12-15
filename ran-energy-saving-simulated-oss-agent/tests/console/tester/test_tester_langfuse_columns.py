@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ def _config() -> Config:
 
 def _metrics() -> dict[str, Any]:
     return {
+        "terminal": True,
         "tokens": {
             "input": 1261,
             "cachedInput": 630,
@@ -231,6 +233,55 @@ def test_a_settled_cache_serves_the_cells_without_a_request(
     )
 
     assert first == second == ([1261, 630, 2035, "是", 4200, 9000, 1], "")
+    assert len(calls) == 1
+
+
+def test_a_non_terminal_fetch_is_cached_unsettled_and_refetched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        metrics = _metrics()
+        metrics["terminal"] = False
+        return {"metrics": metrics}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert len(calls) == 2
+
+
+def test_a_cache_without_the_current_version_is_refetched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+    out_root.mkdir(parents=True)
+    (out_root / "metrics.json").write_text(
+        json.dumps(
+            {
+                "traceId": TRACE_ID,
+                "runId": RUN_ID,
+                "settled": True,
+                "metrics": _metrics(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
     assert len(calls) == 1
 
 

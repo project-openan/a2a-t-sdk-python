@@ -1136,9 +1136,21 @@ def build_metrics(
     }
     interceptions = _client_interceptions(rows, trace_id)
     counts["clientInterceptions"] = interceptions["count"]
+    terminal = any(
+        _as_text(_meta(row, "kind")) == "finished"
+        or (
+            _as_text(_meta(row, "kind")) == "status"
+            and (
+                "task modification succeeded" in str(row.get("name") or "").lower()
+                or "task creation succeeded" in str(row.get("name") or "").lower()
+            )
+        )
+        for row in audit_rows
+    )
 
     return {
         "schemaVersion": SCHEMA_VERSION,
+        "terminal": terminal,
         "traceId": trace_id or next((row.get("traceId") for row in rows if row.get("traceId")), None),
         "runId": selected_run_id or run_meta.get("runId"),
         "attemptCount": len(attempt_run_ids),
@@ -1182,6 +1194,7 @@ def build_metrics(
             "requestSentAt": "first message_sent.startTime",
             "taskCreatedAt": "task_created.startTime",
             "endToEndMs": "taskCreatedAt - receivedAt",
+            "terminal": "a Run finished span or a task modification/creation succeeded status row is present; the tester cache only settles on it",
             "tokens": "prompt input resolved once per side (OTel input_tokens, else usageDetails.input when inputUsage == input + input_cached, else inputUsage, else input + input_cached); cachedInput is reported separately and total = input + output",
             "chainId": "metadata.chainId, else trace.sessionId",
             "counts.clientObservations": "run rows (metadata.runId == traceId) with metadata.side == client; side=server rows still feed task_created/status timestamps but are counted separately",

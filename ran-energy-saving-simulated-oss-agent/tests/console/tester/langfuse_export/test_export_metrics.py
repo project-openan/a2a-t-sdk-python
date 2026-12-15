@@ -323,6 +323,19 @@ def test_metrics_reads_otel_usage_when_usage_details_are_zero():
     }
 
 
+def test_metrics_marks_terminal_only_after_a_finished_or_success_status():
+    rows = [
+        _opened(),
+        _row("Task-T sent", "2026-11-08T07:00:02.000Z", kind="message_sent", phase="task_prompt"),
+    ]
+    assert build_metrics(rows, trace_id=TRACE)["terminal"] is False
+
+    finished = rows + [
+        _row("Run finished", "2026-11-08T07:00:10.000Z", kind="finished", phase="done")
+    ]
+    assert build_metrics(finished, trace_id=TRACE)["terminal"] is True
+
+
 def test_metrics_dedupes_parent_span_that_repeats_child_generation_tokens():
     parent = make_row(
         id="send_message",
