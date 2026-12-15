@@ -74,7 +74,7 @@
 **Step 1 —— 创建仓库 `.venv` 并安装 SDK。** 在仓库根目录执行。
 
 ```bash
-uv sync --dev
+uv sync --dev --extra a2a
 ```
 
 **Step 2 —— 配置样例。** `a2a-t-sample/` 存放样例读取的 `.env`。
