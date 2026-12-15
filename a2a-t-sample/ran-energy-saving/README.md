@@ -77,7 +77,7 @@ Prerequisites: Python 3.12 or newer and [`uv`](https://docs.astral.sh/uv/).
 **Step 1 — create the repository `.venv` and install the SDK.** Run this from the repository root.
 
 ```bash
-uv sync --dev
+uv sync --dev --extra a2a
 ```
 
 **Step 2 — configure the sample.** `a2a-t-sample/` holds the `.env` the sample reads.

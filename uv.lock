@@ -37,6 +37,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+a2a = [
+    { name = "a2a-sdk" },
+]
 observability = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
@@ -72,6 +75,7 @@ integration = [
 
 [package.metadata]
 requires-dist = [
+    { name = "a2a-sdk", marker = "extra == 'a2a'", specifier = ">=1.1.0,<2" },
     { name = "jsonschema", specifier = ">=4.23.0" },
     { name = "openai" },
     { name = "opentelemetry-api", marker = "extra == 'observability'", specifier = ">=1.33.0" },
@@ -81,7 +85,7 @@ requires-dist = [
     { name = "protobuf", marker = "extra == 'observability'", specifier = ">=6.30.2,<7" },
     { name = "python-dotenv", specifier = ">=1.1.0" },
 ]
-provides-extras = ["observability"]
+provides-extras = ["a2a", "observability"]
 
 [package.metadata.requires-dev]
 dev = [

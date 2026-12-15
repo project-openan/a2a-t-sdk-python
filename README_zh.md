@@ -99,13 +99,31 @@ flowchart LR
 | 依赖管理 | `uv`（推荐） |
 | LLM | 可选。未配置 API Key 时示例自动降级为脚本化 Mock LLM，零外部依赖即可跑通 |
 
+### 按需安装依赖
+
+仅使用提示词生成、校验等 A2A-T 能力时，普通安装不会引入官方 `a2a-sdk`：
+
+```bash
+pip install a2a-t-sdk
+```
+
+需要完整 A2A 协议交互时，使用 `a2a` extra，一条命令同时安装 A2A-T SDK 与官方 `a2a-sdk`（`>=1.1.0,<2`）：
+
+```bash
+pip install "a2a-t-sdk[a2a]"
+# 同时需要可观测性依赖时：
+pip install "a2a-t-sdk[a2a,observability]"
+```
+
+使用 uv 时对应命令为 `uv add "a2a-t-sdk[a2a]"`。工程文件中也可以直接声明 `a2a-t-sdk[a2a]`（`requirements.txt` 或项目的 `pyproject.toml`）。版本冲突排查见[开发指南](docs/zh/开发指南.md)。
+
 ### 三步跑通首个 Demo
 
 以 `subscribe_incident`（事件订阅）场景为例：客户端基于自然语言输入生成 Notification-T 任务提示词，经真实 HTTP A2A 链路发送给服务端；服务端校验报文、建立事件订阅并流式推送 Incident 通知。以下命令均在 **`a2a-t-sample` 目录**执行（`.env` 位于该目录）：
 
 ```bash
 # 1. 安装依赖并准备环境配置（A2AT_LLM_API_KEY 留空时自动使用 mock LLM）
-#    首次使用：先在仓库根目录执行 uv sync --dev（创建 .venv 并安装 SDK 依赖），
+#    首次使用：先在仓库根目录执行 uv sync --dev --extra a2a（创建 .venv 并安装 SDK 依赖），
 #    再回到 a2a-t-sample 目录执行以下命令
 cp env.example .env      # 复制后确认 .env 中 A2AT_LLM_API_KEY 为空
 uv pip install -r requirements.txt
@@ -173,7 +191,7 @@ gcloud run deploy SERVICE \
 
 ```bash
 cd {项目路径}/a2a-t-sdk-python
-uv sync --dev
+uv sync --dev --extra a2a
 uv run pytest        # 运行全部测试
 uv run ruff check .  # 静态检查
 uv run mypy src      # 类型检查

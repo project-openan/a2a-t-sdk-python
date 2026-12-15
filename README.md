@@ -99,6 +99,24 @@ The `tests/` directory mirrors the package structure, covering prompt generation
 | Dependency manager | `uv` (recommended) |
 | LLM | Optional. Without an API key the samples automatically degrade to scripted mock LLM responses, running with zero external dependencies |
 
+### Install Dependencies On Demand
+
+For prompt generation/validation only, the regular installation does not pull in the official `a2a-sdk`:
+
+```bash
+pip install a2a-t-sdk
+```
+
+For full A2A protocol interaction, use the `a2a` extra to install A2A-T SDK and the official `a2a-sdk` (`>=1.1.0,<2`) in one command:
+
+```bash
+pip install "a2a-t-sdk[a2a]"
+# Include the observability dependencies as well:
+pip install "a2a-t-sdk[a2a,observability]"
+```
+
+With uv, use `uv add "a2a-t-sdk[a2a]"`. You can also declare `a2a-t-sdk[a2a]` directly in `requirements.txt` or your project's `pyproject.toml`. See the [Developer Guide](docs/en/developer_guide.md) for version-conflict troubleshooting.
+
 ### Run the First Demo in Three Steps
 
 Take the `subscribe_incident` (event subscription) scenario as an example: the client generates a Notification-T task prompt from natural-language input and sends it to the server over a real HTTP A2A chain; the server validates the message, establishes the event subscription, and streams Incident notifications. All commands below run in the **`a2a-t-sample` directory** (where `.env` lives):
@@ -106,7 +124,7 @@ Take the `subscribe_incident` (event subscription) scenario as an example: the c
 ```bash
 # 1. Install dependencies and prepare the environment configuration
 #    (an empty A2AT_LLM_API_KEY automatically uses the mock LLM)
-#    First run: execute uv sync --dev in the repository root (this creates .venv
+#    First run: execute uv sync --dev --extra a2a in the repository root (this creates .venv
 #    and installs the SDK dependencies), then run the following in a2a-t-sample
 cp env.example .env      # after copying, confirm A2AT_LLM_API_KEY is empty
 uv pip install -r requirements.txt
@@ -175,7 +193,7 @@ The runtime service account needs Secret Manager access. The SDK reads the resul
 
 ```bash
 cd {project path}/a2a-t-sdk-python
-uv sync --dev
+uv sync --dev --extra a2a
 uv run pytest        # run all tests
 uv run ruff check .  # static checks
 uv run mypy src      # type checks

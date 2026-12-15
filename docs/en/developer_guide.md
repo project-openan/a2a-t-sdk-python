@@ -85,7 +85,7 @@ flowchart TD
 ## 1.2 Constraints and Limitations
 
 1. Python 3.12+ is required.
-2. Complete multi-agent protocol interaction development also requires the `a2a-sdk`, version 1.1.0+.
+2. `pip install a2a-t-sdk` alone is enough for prompt generation/validation and does not install `a2a-sdk`. For full multi-agent protocol interaction, run `pip install "a2a-t-sdk[a2a]"`, which installs the official `a2a-sdk` (declared range `>=1.1.0,<2`, minimum 1.1.0) in the same command — no separate `pip install a2a-sdk` needed.
 3. The SDK is stateless: negotiation session state travels with the A2A-T metadata (`negotiationContext`) of each message and is not stored inside the SDK.
 4. The legacy state-machine negotiation demo (`start_negotiation` / `receive_negotiation` / `continue_negotiation` and the `negotiation/{types,store,runtime,handling}` packages): the state-machine negotiation APIs were deprecated since v1.1.0, emitted a `DeprecationWarning` when called, and were removed in v1.2.0.
 5. The A2A-T SDK does not provide an agent HTTP service framework, a registry-center client, or authentication and key management capabilities; these must be integrated by the business system.
@@ -296,13 +296,18 @@ flowchart TD
 #### Step1 Install Dependencies
 
 ```bash
-# A2A-T SDK
-pip install a2a-t-sdk
+# Install A2A-T SDK and the official A2A Python SDK in one command
+pip install "a2a-t-sdk[a2a]"
 
-# Official Python A2A SDK
-pip install a2a-sdk
+# Optional: enable the observability dependencies as well
+pip install "a2a-t-sdk[a2a,observability]"
 ```
 
+> - For prompt-only usage, `pip install a2a-t-sdk` is sufficient and does not install `a2a-sdk`.
+> - If `a2a-t-sdk` is already installed, rerunning `pip install "a2a-t-sdk[a2a]"` just adds `a2a-sdk` without reinstalling or upgrading A2A-T itself.
+> - The extra also works in project files: write `a2a-t-sdk[a2a]` in `requirements.txt`, or `"a2a-t-sdk[a2a]"` in your own `pyproject.toml` `dependencies`, then run `pip install -r requirements.txt` or `uv sync` once. `a2a-sdk` is only pulled in when `[a2a]` is present.
+> - With uv the equivalent command is `uv add "a2a-t-sdk[a2a]"`.
+>
 > Sending A2A requests, receiving responses, and assembling server routes use the official `a2a-sdk` (its transport layer depends on `httpx`); the registry center is outside the scope of the official SDK, so this guide interacts with it directly over `httpx` — business systems may replace it with any HTTP client such as `requests`. Starting an HTTP service on the server also requires `uvicorn`:
 >
 > ```bash
@@ -1091,6 +1096,13 @@ app = Starlette(routes=[
 # 4) Start the service
 uvicorn.run(app, host="0.0.0.0", port=8000)
 ```
+
+### 1.4.5 Dependency Versions and Conflict Troubleshooting
+
+1. Check installed versions with `python -m pip show a2a-t-sdk a2a-sdk` and environment consistency with `python -m pip check` (`uv pip check` for uv).
+2. An already-installed `a2a-sdk` satisfying `>=1.1.0,<2` is normally reused; flags such as `--upgrade` may still upgrade it — trust the install log and lockfile.
+3. An out-of-range version (e.g. 1.0.x) will be upgraded by the installer; if your project also pins an incompatible version (e.g. `a2a-sdk==1.0.0`), the resolver reports a conflict instead of overriding your pin — remove or relax the pin.
+4. Pin resolution results with a lockfile or constraints in production; private PyPI mirrors must host `a2a-t-sdk`, `a2a-sdk` and their transitive dependencies.
 
 ## 1.5 Loading Custom Templates
 
