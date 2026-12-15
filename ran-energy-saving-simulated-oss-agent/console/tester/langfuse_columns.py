@@ -33,7 +33,7 @@ METRICS_CACHE_FILENAME: Final[str] = "metrics.json"
 
 #: Cache document layout. Bumped when the token/settle semantics change so an older settled
 #: entry (for example one captured before the terminal span arrived) is refetched instead of served.
-METRICS_CACHE_VERSION: Final[int] = 2
+METRICS_CACHE_VERSION: Final[int] = 3
 
 #: Seconds a Langfuse 429 pauses every fetch (the public API admits 30 requests/minute).
 RATE_LIMIT_COOLDOWN_SECONDS: Final[float] = 60.0

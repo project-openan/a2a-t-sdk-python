@@ -285,6 +285,36 @@ def test_a_cache_without_the_current_version_is_refetched(
     assert len(calls) == 1
 
 
+def test_a_version_2_cache_is_refetched_after_the_token_semantics_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+    out_root.mkdir(parents=True)
+    (out_root / "metrics.json").write_text(
+        json.dumps(
+            {
+                "cacheVersion": 2,
+                "traceId": TRACE_ID,
+                "runId": RUN_ID,
+                "settled": True,
+                "metrics": _metrics(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert len(calls) == 1
+
+
 def test_an_unsettled_cache_is_refetched_and_upgraded(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
