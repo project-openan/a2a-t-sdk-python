@@ -309,6 +309,21 @@ def _client_interceptions(rows: list[dict[str, Any]], trace_id: str | None) -> d
     }
 
 
+def _cached_tokens(row: dict[str, Any], details: dict[str, Any]) -> int:
+    """Resolve the cached-input subset from the client or server field spelling."""
+    cached = _as_int(details.get("input_cached"))
+    if cached is None:
+        cached = _as_int(details.get("input_cached_tokens"))
+    if cached is None:
+        meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        cached = _as_int(meta.get("attributes.gen_ai.usage.cache_read.input_tokens"))
+        if cached is None:
+            cached = _as_int(meta.get("attributes.gen_ai.usage.input_cached_tokens"))
+        if cached is None:
+            cached = _as_int(meta.get("tokens.cached"))
+    return cached or 0
+
+
 def _row_usage(row: dict[str, Any]) -> dict[str, int] | None:
     """Token counts for one row: usageDetails first, then OpenTelemetry attributes.
 
@@ -318,8 +333,9 @@ def _row_usage(row: dict[str, Any]) -> dict[str, int] | None:
     and never added again. ``total = input + output`` for every source.
     """
     details = row.get("usageDetails")
-    if isinstance(details, dict) and details:
-        cached = _as_int(details.get("input_cached")) or 0
+    details = details if isinstance(details, dict) else {}
+    if details:
+        cached = _cached_tokens(row, details)
         prompt_input = prompt_input_tokens(row, details, cached) or 0
         output_tokens = _as_int(details.get("output")) or 0
         return {
@@ -343,9 +359,7 @@ def _row_usage(row: dict[str, Any]) -> dict[str, int] | None:
     if isinstance(meta, dict):
         input_tokens = _as_int(meta.get("attributes.gen_ai.usage.input_tokens"))
         output_tokens = _as_int(meta.get("attributes.gen_ai.usage.output_tokens"))
-        cached = _as_int(meta.get("attributes.gen_ai.usage.cache_read.input_tokens"))
-        if cached is None:
-            cached = _as_int(meta.get("attributes.gen_ai.usage.input_cached_tokens")) or _as_int(meta.get("tokens.cached")) or 0
+        cached = _cached_tokens(row, details)
         if input_tokens is not None or output_tokens is not None:
             input_tokens = input_tokens or 0
             output_tokens = output_tokens or 0
@@ -389,18 +403,20 @@ def _token_sums(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], bool]:
             by_id[row_id] = row
             usages[row_id] = values
 
-    # Issue #15: a server ``SendMessage`` aggregates the usage of its nested
-    # ``SendMessage-pushNotification`` / ``SendMessage-negotiation`` generation.
-    # Count the parent only, so the same LLM call is never summed twice (the two
-    # numbers may even differ slightly).
+    # A server ``SendMessage`` may repeat its nested generation's usage as an aggregate. The
+    # generation is the real LLM call, so prefer it: when a known nested generation carries
+    # usage under a ``SendMessage`` parent, skip the parent. The two numbers may differ (the
+    # parent is an estimate); the generation's OTel usage is authoritative.
     for row in rows:
         if _as_text(row.get("name")) not in _NESTED_SERVER_GENERATIONS:
             continue
-        parent_id = _as_text(row.get("parentObservationId"))
         row_id = _as_text(row.get("id"))
-        parent = by_id.get(parent_id) if parent_id else None
-        if row_id and parent is not None and _as_text(parent.get("name")) == _SERVER_AGENT:
-            skipped.add(row_id)
+        parent_id = _as_text(row.get("parentObservationId"))
+        if not row_id or row_id not in usages or not parent_id:
+            continue
+        parent = by_id.get(parent_id)
+        if parent is not None and _as_text(parent.get("name")) == _SERVER_AGENT:
+            skipped.add(parent_id)
 
     for row_id, row in by_id.items():
         if row_id in skipped:

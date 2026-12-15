@@ -837,8 +837,7 @@ def test_metrics_client_interception_zero_when_never_blocked():
     }
 
 
-def test_metrics_counts_send_message_not_its_push_notification_child():
-    """Issue #15: the parent SendMessage already aggregates the nested generation."""
+def test_metrics_prefers_the_nested_generation_over_its_send_message():
     parent = make_row(
         id="send_message",
         name="SendMessage",
@@ -854,18 +853,65 @@ def test_metrics_counts_send_message_not_its_push_notification_child():
         id="push_notification",
         name="SendMessage-pushNotification",
         type="GENERATION",
-        metadata={"scope.name": "a2a-t-server"},
-        usageDetails={"input": 248405, "output": 957, "total": 249362},
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.usage.input_tokens": "248405",
+            "attributes.gen_ai.usage.cache_read.input_tokens": "227584",
+        },
+        usageDetails={
+            "input": 0,
+            "output": 957,
+            "input_cached_tokens": 227584,
+            "input_cache_creation": 20821,
+        },
     )
     child["parentObservationId"] = "send_message"
     metrics = build_metrics([_opened(), parent, child], trace_id=TRACE)
     assert metrics["tokens"]["bySide"]["server"] == {
-        "input": 241706,
+        "input": 248405,
         "cachedInput": 227584,
-        "output": 909,
-        "total": 242615,
+        "output": 957,
+        "total": 249362,
     }
-    assert metrics["tokens"]["input"] == 241706
+    assert metrics["tokens"]["input"] == 248405
+
+
+def test_metrics_prefers_the_nested_generation_when_parent_usage_differs():
+    parent = make_row(
+        id="send_message",
+        name="SendMessage",
+        type="AGENT",
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.usage.input_tokens": "137065",
+            "attributes.gen_ai.usage.output_tokens": "501",
+            "attributes.gen_ai.usage.cache_read.input_tokens": "135680",
+        },
+    )
+    child = make_row(
+        id="push_notification",
+        name="SendMessage-pushNotification",
+        type="GENERATION",
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.usage.input_tokens": "143887",
+            "attributes.gen_ai.usage.cache_read.input_tokens": "136320",
+        },
+        usageDetails={
+            "input": 0,
+            "output": 585,
+            "input_cached_tokens": 136320,
+            "input_cache_creation": 7567,
+        },
+    )
+    child["parentObservationId"] = "send_message"
+    metrics = build_metrics([_opened(), parent, child], trace_id=TRACE)
+    assert metrics["tokens"]["bySide"]["server"] == {
+        "input": 143887,
+        "cachedInput": 136320,
+        "output": 585,
+        "total": 144472,
+    }
 
 
 def test_metrics_keeps_push_notification_when_parent_reports_no_usage():
@@ -889,7 +935,6 @@ def test_metrics_keeps_push_notification_when_parent_reports_no_usage():
 
 
 def test_metrics_counts_send_message_not_its_negotiation_child():
-    """Issue #15 follow-up: the negotiation generation repeats the parent's usage."""
     parent = make_row(
         id="send_message",
         name="SendMessage",
@@ -905,8 +950,17 @@ def test_metrics_counts_send_message_not_its_negotiation_child():
         id="send_message_negotiation",
         name="SendMessage-negotiation",
         type="GENERATION",
-        metadata={"scope.name": "a2a-t-server"},
-        usageDetails={"input": 104752, "output": 498, "total": 105250},
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.usage.input_tokens": "104752",
+            "attributes.gen_ai.usage.cache_read.input_tokens": "84992",
+        },
+        usageDetails={
+            "input": 0,
+            "output": 498,
+            "input_cached_tokens": 84992,
+            "input_cache_creation": 19760,
+        },
     )
     child["parentObservationId"] = "send_message"
     metrics = build_metrics([_opened(), parent, child], trace_id=TRACE)
