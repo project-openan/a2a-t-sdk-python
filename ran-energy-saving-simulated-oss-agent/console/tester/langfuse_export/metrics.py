@@ -668,6 +668,26 @@ def _ms_between_dt(start: datetime | None, end: datetime | None) -> int | None:
     return int(round((end - start).total_seconds() * 1000))
 
 
+_CONTAINER_ROW_PREFIXES = ("run ·", "workflow ·", "creation ·", "phase ·")
+
+
+def _is_container_row(row: dict[str, Any]) -> bool:
+    """Return whether one row is a structural container rather than leaf work.
+
+    The Langfuse app root (``creation · ...``) and the reduced-level phase/round
+    grouping spans cover the whole run or phase; counting their duration as client
+    activity would fill every S4/S7 window and hide the excluded decision-agent LLM.
+    """
+    name = str(row.get("name") or "")
+    if name in {"trace opened", "run opened"}:
+        return True
+    if name.startswith(_CONTAINER_ROW_PREFIXES):
+        return True
+    if name.startswith("round ") and name[6:].isdigit():
+        return True
+    return _as_bool(_meta(row, "attributes.langfuse.internal.is_app_root")) is True
+
+
 def _activity_ms(
     rows: list[dict[str, Any]],
     start: datetime | None,
@@ -679,8 +699,7 @@ def _activity_ms(
         return None
     intervals: list[tuple[datetime, datetime]] = []
     for row in rows:
-        name = str(row.get("name") or "")
-        if name.startswith("run ·") or name.startswith("workflow ·") or name == "trace opened":
+        if _is_container_row(row):
             continue
         if _as_text(row.get("type")) == "EVENT":
             continue
@@ -963,6 +982,92 @@ def _server_send_durations(rows: list[dict[str, Any]]) -> list[int]:
     return [duration for _, duration in durations]
 
 
+def _is_decision_agent_llm(row: dict[str, Any]) -> bool:
+    """Return whether one client LLM row belongs to the decision-agent stage."""
+    if _row_side(row) == "server":
+        return False
+    if _as_text(_meta(row, "kind")) != "llm":
+        return False
+    stage = _as_text(_meta(row, "stage")) or ""
+    return stage == "client_decision_agent" or stage.startswith("client_decision")
+
+
+def _decision_agent_timings(
+    rows: list[dict[str, Any]],
+) -> tuple[int | None, int, list[dict[str, Any]]]:
+    """Collect the client decision-agent LLM spans and assign each to a negotiation round."""
+    ordered = sorted(rows, key=_row_sort_key)
+    decisions: list[tuple[datetime, int]] = []
+    requested: list[tuple[datetime, int]] = []
+    decision_count = 0
+    request_count = 0
+    for row in ordered:
+        kind = _as_text(_meta(row, "kind"))
+        at = _start(row)
+        if at is None:
+            continue
+        if kind in DECISION_KINDS:
+            decision_count += 1
+            round_no = _as_int(_meta(row, "round"))
+            decisions.append((at, round_no if round_no is not None else decision_count))
+        elif kind == "decision_requested":
+            request_count += 1
+            round_no = _as_int(_meta(row, "round"))
+            requested.append((at, round_no if round_no is not None else request_count))
+
+    spans: list[dict[str, Any]] = []
+    for row in ordered:
+        if not _is_decision_agent_llm(row):
+            continue
+        start = _start(row)
+        end = parse_dt(row.get("endTime"))
+        if start is None or end is None or end < start:
+            continue
+        round_no = _as_int(_meta(row, "round"))
+        if round_no is None:
+            round_no = next((candidate for at, candidate in decisions if at >= start), None)
+        if round_no is None:
+            round_no = next(
+                (candidate for at, candidate in reversed(requested) if at <= start), None
+            )
+        spans.append(
+            {
+                "round": round_no,
+                "startedAt": _iso(start),
+                "endedAt": _iso(end),
+                "durationMs": _ms_between_dt(start, end),
+            }
+        )
+    if not spans:
+        return None, 0, []
+    total = sum(int(span["durationMs"]) for span in spans)
+    return total, len(spans), spans
+
+
+def _attach_decision_agent_timings(
+    negotiation: dict[str, Any], rows: list[dict[str, Any]]
+) -> None:
+    """Expose the decision-agent duration separately from the negotiation latency."""
+    total, calls, spans = _decision_agent_timings(rows)
+    negotiation["decisionAgentMs"] = total
+    negotiation["decisionAgentCalls"] = calls
+    negotiation["decisionAgentSpans"] = spans
+    per_round: dict[int, dict[str, int]] = {}
+    for span in spans:
+        round_no = span.get("round")
+        if isinstance(round_no, int):
+            bucket = per_round.setdefault(round_no, {"ms": 0, "calls": 0})
+            bucket["ms"] += int(span["durationMs"])
+            bucket["calls"] += 1
+    for entry in negotiation.get("roundsDetail") or []:
+        if not isinstance(entry, dict):
+            continue
+        round_no = entry.get("round")
+        bucket = per_round.get(round_no) if isinstance(round_no, int) else None
+        entry["decisionAgentMs"] = bucket["ms"] if bucket is not None else None
+        entry["decisionAgentCalls"] = bucket["calls"] if bucket is not None else 0
+
+
 def build_metrics(
     rows: list[dict[str, Any]],
     trace_id: str | None = None,
@@ -1133,6 +1238,7 @@ def build_metrics(
         )
     if negotiation["rounds"] and negotiation["latencyMs"] is None:
         warnings.append("negotiation rounds found but latency could not be computed")
+    _attach_decision_agent_timings(negotiation, run_rows)
 
     counts = {
         "observations": len(rows),
@@ -1219,7 +1325,8 @@ def build_metrics(
             "negotiation.notifiedAt": "decision_requested startTime when present (full level), else the client propose startTime (same instant the operator is notified)",
             "negotiation.negotiationStartedAt": "client negotiation_started span, else the a2a-t-server SendMessage/SendMessage-negotiation start (server clock, not used for latency)",
             "negotiation.serverDurationMs": "metadata attributes.gen_ai.agent.a2at.negotiation.total_duration_ms from a2a-t-server spans",
-            "negotiation.latencyMs": "sum(decisionAt - negotiationStartedAt) over rounds; only for client-clock rounds",
+            "negotiation.latencyMs": "sum(S3 + S4 + S8 + S7) over complete rounds; S4/S7 count leaf client activity (container spans excluded, decision-agent LLM excluded); pure A2A sums server SendMessage durations",
+            "negotiation.decisionAgentMs": "sum of client LLM call · client_decision_agent span durations; separate from negotiation.latencyMs; decisionAgentSpans keeps every span and roundsDetail keeps per-round sums",
             "clientInterception": "every task_validation row whose name/verdict marks it blocked (Issue #14); blockedRuns counts distinct runIds, corrected = a correction_applied span exists",
         },
         "warnings": warnings,

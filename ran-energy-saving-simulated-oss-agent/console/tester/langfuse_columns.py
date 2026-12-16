@@ -33,7 +33,7 @@ METRICS_CACHE_FILENAME: Final[str] = "metrics.json"
 
 #: Cache document layout. Bumped when the token/settle semantics change so an older settled
 #: entry (for example one captured before the terminal span arrived) is refetched instead of served.
-METRICS_CACHE_VERSION: Final[int] = 3
+METRICS_CACHE_VERSION: Final[int] = 4
 
 #: Seconds a Langfuse 429 pauses every fetch (the public API admits 30 requests/minute).
 RATE_LIMIT_COOLDOWN_SECONDS: Final[float] = 60.0
@@ -45,6 +45,7 @@ _cooldown_lock: Final = threading.Lock()
 TRACE_COLUMN_WIDTHS: Final[tuple[int, ...]] = (
     12, 14, 12, 12, 14, 14, 14,
     14, 14, 14, 14, 14, 14, 14, 14, 14,
+    14,
 )
 
 #: Message-catalog keys of the headers, in column order.
@@ -65,6 +66,7 @@ _TRACE_HEADER_KEYS: Final[tuple[str, ...]] = (
     "langfuse_header_decision_agent_input_tokens",
     "langfuse_header_decision_agent_cached_input_tokens",
     "langfuse_header_decision_agent_output_tokens",
+    "langfuse_header_decision_agent_latency",
 )
 
 #: Number of Langfuse columns appended to the arbitration worksheet.
@@ -88,6 +90,7 @@ _TRACE_NOTE_KEYS: Final[tuple[str | None, ...]] = (
     "langfuse_note_decision_agent_input_tokens",
     "langfuse_note_decision_agent_cached_input_tokens",
     "langfuse_note_decision_agent_output_tokens",
+    "langfuse_note_decision_agent_latency",
 )
 
 _TRACE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{32}$")
@@ -279,6 +282,7 @@ def _values(metrics: Mapping[str, Any], messages: TesterMessages | None = None) 
         _int(decision_agent.get("input"), 0),
         _int(decision_agent.get("cachedInput"), 0),
         _int(decision_agent.get("output"), 0),
+        _or_blank(_int(negotiation.get("decisionAgentMs"))),
     ]
 
 

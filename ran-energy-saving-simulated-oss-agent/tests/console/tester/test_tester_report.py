@@ -61,6 +61,7 @@ REFERENCE_HEADERS: tuple[str, ...] = (
     "决策agent输入token",
     "决策agent输入缓存token",
     "决策agent输出token",
+    "决策agent耗时(ms)",
 )
 
 
@@ -886,7 +887,7 @@ def _trace_sheet(
 def test_the_langfuse_columns_follow_the_note_column() -> None:
     values: list[object] = [
         1261, 630, 2035, "是", 4200, 9000, 1,
-        100, 20, 50, 1161, 610, 1985, 40, 10, 20,
+        100, 20, 50, 1161, 610, 1985, 40, 10, 20, 3500,
     ]
     rows, sheet = _trace_sheet(_snapshot(), {"a" * 32: (values, "")})
 
@@ -923,7 +924,7 @@ def test_the_old_columns_are_unchanged_when_langfuse_is_not_requested() -> None:
 
 
 def test_a_multi_round_report_keeps_round_second_and_langfuse_last() -> None:
-    values: list[object] = [1, 2, 30, "否", 5, 50, 0] + [0] * 9
+    values: list[object] = [1, 2, 30, "否", 5, 50, 0] + [0] * 9 + [3500]
     batch = _multi_round_snapshot()
     rows, __ = _trace_sheet(
         batch,

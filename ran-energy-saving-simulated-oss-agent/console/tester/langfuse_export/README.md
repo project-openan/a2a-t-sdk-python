@@ -53,6 +53,23 @@ The deployment is Langfuse 5.x, i.e. the observations-first public API, so only
   counted normally.
 - Rows are deduplicated by observation id, so a re-sent observation does not double-count.
 
+## Negotiation timing
+
+- a2a-t negotiation latency is `S3 + S4 + S8 + S7` over complete rounds. S4/S7
+  count the union of leaf client activity inside the window: structural
+  container spans (`run ·`, `workflow ·`, `creation ·`, `phase ·`, `round N`,
+  Langfuse app root) are excluded, and the client decision-agent LLM
+  (`kind=llm`, `stage=client_decision_agent`) is excluded from S4 (and any
+  `client_decision*` stage from S7). `s4ExcludedMs` / `s7ExcludedMs` keep the
+  removed amount.
+- pure A2A negotiation latency stays the sum of server `SendMessage` durations.
+- The client decision agent is reported separately: `negotiation.decisionAgentMs`
+  is the sum of `LLM call · client_decision_agent` span durations,
+  `decisionAgentCalls` their count, `decisionAgentSpans` each span (round +
+  timestamps + duration) and `roundsDetail[].decisionAgentMs` /
+  `decisionAgentCalls` the per-round sums. It is not part of negotiation
+  latency, so report authors can combine the two columns as they need.
+
 ## Changing it
 
 - Keep it metrics-only: the tester reads `result["metrics"]` and `result["warnings"]` and nothing

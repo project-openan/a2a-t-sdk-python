@@ -714,6 +714,204 @@ def test_metrics_s7_includes_negotiation_accept_extraction():
     assert metrics["negotiation"]["roundsDetail"][0]["s7Ms"] == 400
 
 
+def test_metrics_s4_excludes_decision_agent_llm_inside_the_creation_root():
+    """The app-root container must not cover S4: the decision-agent LLM is the excluded caller."""
+    opened = _opened(protocol="a2a-t")
+    run = make_row(
+        id="run_root",
+        name="run · night · a2a-t",
+        type="SPAN",
+        metadata={"runId": TRACE, "rounds": "1", "negotiated": "True"},
+    )
+    run["startTime"] = "2026-12-16T06:28:43.422Z"
+    run["endTime"] = "2026-12-16T06:30:00.000Z"
+    creation = make_row(
+        id="creation_root",
+        name="creation · night · a2a-t",
+        type="SPAN",
+        metadata={
+            "attributes.langfuse.internal.is_app_root": True,
+            "attributes.stage": "creation",
+            "scope.name": "ran_energy_saving.trace",
+            "resourceAttributes.service.name": "ran-energy-saving-sample",
+        },
+    )
+    creation["startTime"] = "2026-12-16T06:28:43.422Z"
+    creation["endTime"] = "2026-12-16T06:30:00.000Z"
+    send_one = make_row(
+        id="send_one",
+        name="SendMessage",
+        type="AGENT",
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.agent.a2a.response": {"status": {"state": "TASK_STATE_INPUT_REQUIRED"}},
+        },
+    )
+    send_one["startTime"] = "2026-12-16T06:29:00.000Z"
+    send_one["endTime"] = "2026-12-16T06:29:05.000Z"
+    negotiation = make_row(
+        id="negotiation_span",
+        name="SendMessage-negotiation",
+        type="GENERATION",
+        metadata={"scope.name": "a2a-t-server"},
+    )
+    negotiation["startTime"] = "2026-12-16T06:29:00.000Z"
+    negotiation["endTime"] = "2026-12-16T06:29:05.000Z"
+    negotiation["parentObservationId"] = "send_one"
+    requested = make_row(
+        id="decision_requested",
+        name="Decision requested · feasibility R1",
+        type="SPAN",
+        metadata={"runId": TRACE, "kind": "decision_requested", "side": "client", "round": "1"},
+    )
+    requested["startTime"] = "2026-12-16T06:29:16.062Z"
+    requested["endTime"] = "2026-12-16T06:29:16.062Z"
+    decision_llm = make_row(
+        id="decision_llm",
+        name="LLM call · client_decision_agent",
+        type="GENERATION",
+        metadata={
+            "runId": TRACE,
+            "kind": "llm",
+            "side": "client",
+            "stage": "client_decision_agent",
+        },
+    )
+    decision_llm["startTime"] = "2026-12-16T06:29:16.098Z"
+    decision_llm["endTime"] = "2026-12-16T06:29:19.734Z"
+    accept = make_row(
+        id="decision_accept",
+        name="Decision · accept · R1",
+        type="SPAN",
+        metadata={"runId": TRACE, "kind": "accept", "side": "client", "round": "1"},
+    )
+    accept["startTime"] = "2026-12-16T06:29:19.756Z"
+    accept["endTime"] = "2026-12-16T06:29:19.756Z"
+    accept_sent = make_row(
+        id="accept_sent",
+        name="Accept sent",
+        type="SPAN",
+        metadata={
+            "runId": TRACE,
+            "kind": "message_sent",
+            "side": "client",
+            "phase": "resolution",
+            "round": "1",
+        },
+    )
+    accept_sent["startTime"] = "2026-12-16T06:29:19.757Z"
+    accept_sent["endTime"] = "2026-12-16T06:29:19.757Z"
+    send_two = make_row(
+        id="send_two",
+        name="SendMessage",
+        type="AGENT",
+        metadata={"scope.name": "a2a-t-server"},
+    )
+    send_two["startTime"] = "2026-12-16T06:29:19.758Z"
+    send_two["endTime"] = "2026-12-16T06:29:27.000Z"
+    rows = [
+        opened,
+        run,
+        creation,
+        send_one,
+        negotiation,
+        requested,
+        decision_llm,
+        accept,
+        accept_sent,
+        send_two,
+    ]
+    metrics = build_metrics(rows, trace_id=TRACE)
+    negotiation_metrics = metrics["negotiation"]
+    detail = negotiation_metrics["roundsDetail"][0]
+    assert detail["s4RawMs"] == 3694
+    assert detail["s4Ms"] == 0
+    assert detail["s4ExcludedMs"] == 3694
+    assert detail["s7RawMs"] == 1
+    assert detail["s7Ms"] == 0
+    assert detail["s7ExcludedMs"] == 1
+    assert detail["negotiationLatencyMs"] == 12242
+    assert negotiation_metrics["latencyMs"] == 12242
+    assert negotiation_metrics["decisionAgentMs"] == 3636
+    assert negotiation_metrics["decisionAgentCalls"] == 1
+    assert negotiation_metrics["decisionAgentSpans"] == [
+        {
+            "round": 1,
+            "startedAt": "2026-12-16T06:29:16.098Z",
+            "endedAt": "2026-12-16T06:29:19.734Z",
+            "durationMs": 3636,
+        }
+    ]
+    assert detail["decisionAgentMs"] == 3636
+    assert detail["decisionAgentCalls"] == 1
+
+
+def test_metrics_decision_agent_duration_is_tracked_per_round():
+    rows = [_opened(protocol="pure")]
+    for idx, (start, end) in enumerate(
+        [
+            ("2026-11-12T00:00:10.000Z", "2026-11-12T00:00:11.000Z"),
+            ("2026-11-12T00:00:12.000Z", "2026-11-12T00:00:14.000Z"),
+        ]
+    ):
+        send = make_row(
+            id=f"send_{idx}",
+            name="SendMessage",
+            type="AGENT",
+            metadata={
+                "runId": TRACE,
+                "scope.name": "a2a-t-server",
+                **(
+                    {"attributes.gen_ai.agent.a2a.response": {"status": {"state": "TASK_STATE_INPUT_REQUIRED"}}}
+                    if idx == 0
+                    else {}
+                ),
+            },
+        )
+        send["startTime"] = start
+        send["endTime"] = end
+        rows.append(send)
+    for idx, (start, end) in enumerate(
+        [
+            ("2026-11-12T00:00:01.000Z", "2026-11-12T00:00:02.500Z"),
+            ("2026-11-12T00:00:03.000Z", "2026-11-12T00:00:04.000Z"),
+            ("2026-11-12T00:00:04.100Z", "2026-11-12T00:00:04.400Z"),
+        ]
+    ):
+        llm = make_row(
+            id=f"decision_llm_{idx}",
+            name="LLM call · client_decision_agent",
+            type="GENERATION",
+            metadata={
+                "runId": TRACE,
+                "kind": "llm",
+                "side": "client",
+                "stage": "client_decision_agent",
+            },
+        )
+        llm["startTime"] = start
+        llm["endTime"] = end
+        rows.append(llm)
+    rows.append(
+        _row("Decision · counter · R1", "2026-11-12T00:00:02.520Z", kind="counter", round="1")
+    )
+    rows.append(
+        _row("Decision · counter · R2", "2026-11-12T00:00:04.500Z", kind="counter", round="2")
+    )
+    metrics = build_metrics(rows, trace_id=TRACE)
+    negotiation = metrics["negotiation"]
+    assert negotiation["latencyMs"] == 3000
+    assert negotiation["latencySource"] == "pure:sum(SendMessage durations)"
+    assert negotiation["decisionAgentMs"] == 2800
+    assert negotiation["decisionAgentCalls"] == 3
+    assert [span["round"] for span in negotiation["decisionAgentSpans"]] == [1, 2, 2]
+    first, second = negotiation["roundsDetail"]
+    assert first["decisionAgentMs"] == 1500
+    assert first["decisionAgentCalls"] == 1
+    assert second["decisionAgentMs"] == 1300
+    assert second["decisionAgentCalls"] == 2
+
+
 def test_metrics_negotiation_requires_input_required_response():
     rows = [_opened(protocol="pure")]
     send = make_row(
