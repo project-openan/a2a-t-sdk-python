@@ -23,12 +23,16 @@ from typing import Any, Final
 
 from data_model.models import DecisionBasis, NegotiationDecision
 from data_model.run_constants import PURE_CLIENT_MAX_ROUNDS
+from data_model.target_grammar import parse_rates
 
 from ossagent.negotiation.adapters.prompts import planned_step_retry_prompt
 from ossagent.negotiation.domain.grounding import server_target_rates
 from ossagent.negotiation.domain.manual_answer import is_concession_question, missing_item_labels
 from ossagent.negotiation.domain.policy import ClientPolicy
-from ossagent.negotiation.domain.pure.concession import plan_followup_answer, plan_pure_answer
+from ossagent.negotiation.domain.pure.concession import (
+    conditions_define_custom_ladder,
+    plan_followup_answer,
+)
 from ossagent.negotiation.domain.pure.policy import render_pure_answer
 from ossagent.negotiation.domain.pure_guard import normalize_pure_decision
 from ossagent.a2a.a2at_client.protocol.pure_view import pure_proposal_view
@@ -122,6 +126,7 @@ class AutoPureAnswer:
         self._max_rounds = max(1, max_rounds)
         self._enforce_planned_step = enforce_planned_step
         self._basis_text = ""
+        self._conditions_text = ""
         self._server_asks = 0
         #: Questions this answer has seen. The real EMS does not number its rounds, so this is
         #: the only source of the round number and it must match the flow's budget.
@@ -147,6 +152,9 @@ class AutoPureAnswer:
     def set_decision_basis(self, basis: DecisionBasis | None) -> None:
         """Keep the shared principles and case conditions this reply may ground on."""
         self._basis_text = basis.grounding_text() if basis is not None else ""
+        self._conditions_text = (
+            basis.client_conditions.strip() if basis is not None else ""
+        )
         setter = getattr(self._provider, "set_decision_basis", None)
         if callable(setter):
             setter(basis)
@@ -190,7 +198,13 @@ class AutoPureAnswer:
             and is_concession_question(propose.content)
             and not server_target_rates(propose)
         ):
-            plan = plan_pure_answer(request_text, propose, self._policy)
+            plan = plan_followup_answer(
+                request_text,
+                propose,
+                self._policy,
+                self._last_offered_answer(),
+                client_conditions=self._conditions_text,
+            )
             if plan is not None:
                 self._server_asks = 0
                 self._announce(
@@ -249,9 +263,19 @@ class AutoPureAnswer:
             return decision
         if not is_concession_question(propose.content) or server_target_rates(propose):
             return decision
+        if conditions_define_custom_ladder(self._conditions_text):
+            self.last_guard_notes.append(
+                "planned-step guard skipped: case conditions define a custom concession ladder"
+            )
+            return decision
         request_text = self._request_text or _provider_text(self._provider)
-        last_answer = self._history[-1][1] if self._history else None
-        step = plan_followup_answer(request_text, propose, self._policy, last_answer)
+        step = plan_followup_answer(
+            request_text,
+            propose,
+            self._policy,
+            self._last_offered_answer(),
+            client_conditions=self._conditions_text,
+        )
         if step is None:
             return decision
         if not self._enforce_planned_step:
@@ -289,6 +313,22 @@ class AutoPureAnswer:
     def _remember(self, propose: Any, answer: str) -> None:
         """Record what the vendor asked and what this client actually sent."""
         self._history.append((str(propose.content), answer))
+
+    def _last_offered_answer(self) -> str | None:
+        """Return the last answer that stated a rate, skipping refusals and questions.
+
+        A refusal rationale or an ask can mention a rate without being an offered target; using it
+        as the ladder's starting point would repeat or skip a rung.
+        """
+        for _question, answer in reversed(self._history):
+            stripped = answer.strip()
+            if not stripped:
+                continue
+            if stripped.startswith((_REFUSAL_PREFIX, _ABORT_PREFIX, "Please provide")):
+                continue
+            if parse_rates(stripped):
+                return stripped
+        return None
 
     def _set_provider_context(self) -> None:
         """Give the agent this negotiation's earlier rounds before it decides the next one."""

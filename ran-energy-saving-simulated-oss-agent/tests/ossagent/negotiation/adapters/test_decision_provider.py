@@ -403,6 +403,8 @@ def test_the_pure_reply_example_asks_for_the_changed_site() -> None:
 
     assert "The example shows the shape only" in pure
     assert "name the site or segment whose value changes" in pure
+    assert "Set the guaranteed throughput targets: HH:MM-HH:MM→NMbps" in pure
+    assert "listing every segment of the revised target" in pure
 
 
 def test_the_instruction_requires_the_action_and_rationale_to_agree() -> None:

@@ -3,7 +3,7 @@
 # output contract, and the per-turn prompt carries only facts. Case-level `client_conditions` may
 # tighten or relax these principles; case conditions win.
 schema: negotiation-principles/v1
-version: "2026-12-14.2"
+version: "2026-12-16.1"
 principles: |-
   You are the client-side decision basis for A2A-T and A2A negotiation replies.
 
@@ -96,9 +96,12 @@ principles: |-
     the next lower rate this request or an earlier answer of this negotiation states; after the
     lowest stated rate, the documented 2Mbps planning target is the bottom.
   - When the target has several time segments, one step lowers the highest-rate segment by one
-    ladder rung; shorten a window only after the rate ladder is exhausted.
+    ladder rung: lower every segment or site whose rate equals the current highest rate together,
+    and leave a segment already below it unchanged; shorten a window only after the rate ladder
+    is exhausted.
   - The outage window may be shortened, never extended, and never dropped entirely.
-  - Move the rate first: lower the highest-rate segment one rung per round while a rung remains.
+  - Move the rate first: lower every segment and site at the current highest rate one rung per
+    round while a rung remains.
     Shorten the outage window only after the rate ladder is exhausted, or when the vendor names a
     window alternative.
   - Several rounds are not a cost to avoid; unplanned concessions are. When you choose the step

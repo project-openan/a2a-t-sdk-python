@@ -179,3 +179,101 @@ def test_a_followup_ignores_a_question_that_states_an_alternative() -> None:
     question = _question("Reduce the rate to 2Mbps; confirm it.")
 
     assert plan_followup_answer(CASE_28_REQUEST, question, ClientPolicy(), None) is None
+
+
+CASE_29_REQUEST = (
+    "Due to a power outage at LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion area "
+    "from 08:00 to 18:00 on the second day, the guaranteed bandwidth of LTE_RF_1039 needs to be "
+    "changed to 15 Mbit/s from 08:00 to 18:00, and the guaranteed bandwidth of "
+    "NRDT_Peru_102_63_21_15 needs to be changed to 2 Mbit/s from 08:00 to 18:00."
+)
+CASE_30_REQUEST = (
+    "Due to power outages at LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion area "
+    "from 08:00 to 10:00 and from 15:00 to 18:00 on the second day, the guaranteed bandwidth for "
+    "LTE_RF_1039 and NRDT_Peru_102_63_21_15 during the power outage period needs to be modified "
+    "to 15 Mbps."
+)
+
+
+def test_a_multi_site_step_names_only_the_site_above_the_next_rung() -> None:
+    """Case 29: LTE is 15Mbps and NRDT is 2Mbps; a flat cap would raise NRDT to 10Mbps."""
+    first = plan_pure_answer(CASE_29_REQUEST, _question(), ClientPolicy())
+
+    assert first is not None
+    assert first.text == (
+        "Lower the guaranteed throughput target for LTE_RF_1039 to 10Mbps during the outage."
+    )
+    second = plan_followup_answer(CASE_29_REQUEST, _question(), ClientPolicy(), first.text)
+    assert second is not None
+    assert second.text == (
+        "Lower the guaranteed throughput target for LTE_RF_1039 to 5Mbps during the outage."
+    )
+    third = plan_followup_answer(CASE_29_REQUEST, _question(), ClientPolicy(), second.text)
+    assert third is not None
+    assert third.text == (
+        "Lower the guaranteed throughput target for LTE_RF_1039 to 2Mbps during the outage."
+    )
+    assert (
+        plan_followup_answer(CASE_29_REQUEST, _question(), ClientPolicy(), third.text)
+        is None
+    )
+
+
+def test_a_segmented_outage_names_both_windows_in_the_step() -> None:
+    """Case 30: the deterministic step must not hide the two outage windows."""
+    plan = plan_pure_answer(CASE_30_REQUEST, _question(), ClientPolicy())
+
+    assert plan is not None
+    assert "10Mbps" in plan.text
+    assert "08:00-10:00" in plan.text
+    assert "15:00-18:00" in plan.text
+
+
+def test_a_client_condition_floor_limits_the_deterministic_step() -> None:
+    """Case conditions take precedence: a floor above the next rung stops the plan."""
+    conditions = "The client's minimum guaranteed throughput for this outage is 8Mbps."
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
+
+    assert (
+        plan_pure_answer(
+            request, _question(), ClientPolicy(), client_conditions=conditions
+        )
+        is None
+    )
+    assert (
+        plan_followup_answer(
+            request,
+            _question(),
+            ClientPolicy(),
+            "Lower the guaranteed throughput target to 10Mbps during the outage.",
+            client_conditions=conditions,
+        )
+        is None
+    )
+
+
+def test_a_lower_condition_floor_allows_the_step_above_it() -> None:
+    conditions = "Do not go below 4 Mbps for the guaranteed throughput."
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
+
+    first = plan_pure_answer(
+        request, _question(), ClientPolicy(), client_conditions=conditions
+    )
+    assert first is not None
+    assert first.text == "Lower the guaranteed throughput target to 5Mbps during the outage."
+    assert (
+        plan_followup_answer(request, _question(), ClientPolicy(), first.text, client_conditions=conditions)
+        is None
+    )
+
+
+def test_case_conditions_with_a_custom_ladder_leave_the_step_to_the_model() -> None:
+    conditions = "The concession ladder for this case is 8Mbps then 4Mbps."
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
+
+    assert (
+        plan_pure_answer(
+            request, _question(), ClientPolicy(), client_conditions=conditions
+        )
+        is None
+    )

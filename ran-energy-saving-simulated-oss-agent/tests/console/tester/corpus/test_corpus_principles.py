@@ -35,7 +35,7 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-12-14.2"
+    assert principles.version == "2026-12-16.1"
 
 
 def test_a_named_feasibility_alternative_outranks_the_concession_ladder() -> None:
@@ -64,6 +64,14 @@ def test_an_absent_floor_is_not_a_reason_to_refuse() -> None:
 
     assert "its absence is never a reason to refuse" in text
     assert "one step lowers the highest-rate segment" in text
+
+
+def test_tied_highest_segments_step_down_together() -> None:
+    """A 5/5 target lowers both segments to 2Mbps; lowering one leaves the rejected 5Mbps alive."""
+    text = load_principles().text
+
+    assert "every segment or site whose rate equals the current highest rate together" in text
+    assert "leave a segment already below it unchanged" in text
 
 
 def test_the_example_is_a_format_not_a_value_source() -> None:
