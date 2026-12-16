@@ -756,3 +756,26 @@ async def test_an_unanswered_question_is_also_logged(
 
     assert "answer_unavailable" in caplog.text
     assert "round=1" in caplog.text
+
+
+def test_the_case_28_echo_question_keeps_the_concession_fact() -> None:
+    """The EMS restates the current targets; that must not hide the plan-less concession."""
+    event = {
+        "kind": "message",
+        "context_id": "ctx-1",
+        "text": (
+            "Not feasible, please confirm.\n"
+            "The task is to modify the guaranteed bandwidth for LTE_RF_1039 and "
+            "NRDT_Peru_102_63_21_15 in A2ATestRegion during a power outage scenario (08:00–18:00).\n"
+            "Current targets:\n"
+            "- 10 Mbps from 08:00 to 11:00\n"
+            "- 5 Mbps from 11:00 to 18:00\n"
+            "Please confirm whether you still want to proceed with these targets, or provide "
+            "adjusted rates/time ranges that are feasible."
+        ),
+    }
+
+    propose, _ = pure_proposal_view(event)
+
+    assert propose.kind == KIND_UNTAGGED
+    assert (propose.parameters or {}).get("pureConcession") is True

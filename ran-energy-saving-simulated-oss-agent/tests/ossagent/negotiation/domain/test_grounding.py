@@ -269,3 +269,43 @@ def test_a_proposal_written_in_mbit_per_second_grounds_a_mbps_target() -> None:
     )
 
     assert ungrounded == []
+
+
+#: The real EMS reply of blue-zone case 28 R2: it restates the client's corrected target.
+_CASE_28_R2 = (
+    "Not feasible, please confirm.\n"
+    "The task is to modify the guaranteed bandwidth for LTE_RF_1039 and "
+    "NRDT_Peru_102_63_21_15 in A2ATestRegion during a power outage scenario (08:00–18:00).\n"
+    "Current targets:\n"
+    "- 10 Mbps from 08:00 to 11:00\n"
+    "- 5 Mbps from 11:00 to 18:00\n"
+    "Please confirm whether you still want to proceed with these targets, or provide adjusted "
+    "rates/time ranges that are feasible."
+)
+
+#: The real EMS reply of blue-zone case 30 R1: it restates the requested rate.
+_CASE_30_R1 = (
+    "Not feasible, please confirm. The task is to modify the guaranteed bandwidth for "
+    "LTE_RF_1039 and NRDT_Peru_102_63_21_15 in A2ATestRegion during a power outage scenario. "
+    "The current rate target is 15 Mbps during 08:00-10:00 and 15 Mbps during 15:00-18:00. "
+    "Please provide the rate and time range in HH:MM-HH:MM format that you would like to use."
+)
+
+
+def test_a_reply_that_restates_the_current_targets_offers_no_rate() -> None:
+    """Blue-zone case 28 R2: ``Current targets`` bullets are the client's own value, not an offer."""
+    assert server_target_rates(_propose(_CASE_28_R2)) == set()
+
+
+def test_a_reply_that_restates_the_current_rate_offers_no_rate() -> None:
+    """Blue-zone case 30 R1: ``current rate target is 15 Mbps`` is an echo, not an alternative."""
+    assert server_target_rates(_propose(_CASE_30_R1)) == set()
+
+
+def test_an_echo_followed_by_a_real_offer_keeps_the_offered_rate() -> None:
+    """A sentence that states the echo and then offers an alternative must keep the offer."""
+    propose = _propose(
+        "Your current target is 10Mbps; we can support 2Mbps for the outage period."
+    )
+
+    assert server_target_rates(propose) == {2.0}

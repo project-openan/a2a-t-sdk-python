@@ -84,6 +84,35 @@ _INFEASIBLE_SENTENCE: Final[re.Pattern[str]] = re.compile(
     re.IGNORECASE,
 )
 
+
+#: A block header that introduces the client's current/requested targets. The bullet list that
+#: follows it restates what the client already sent; those rates are not server alternatives.
+_ECHO_TARGET_HEADER: Final[re.Pattern[str]] = re.compile(
+    r"^(?:the\s+)?(?:current|requested|original|existing|your)\s+"
+    r"(?:[A-Za-z]+\s+){0,3}(?:targets?|rate|bandwidth)\s*[:：]?\s*$",
+    re.IGNORECASE,
+)
+
+#: One bullet/numbered line of such a list.
+_LIST_BULLET: Final[re.Pattern[str]] = re.compile(r"^(?:[-*•]|\d+[.)、])\s+")
+
+#: A sentence that restates the client's own current/requested target instead of offering one.
+_ECHO_TARGET_SENTENCE: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:current\s+(?:rate\s+|throughput\s+|bandwidth\s+)?targets?"
+    r"|current\s+(?:rate|throughput|bandwidth)"
+    r"|requested\s+(?:rate|throughput|bandwidth|targets?)"
+    r"|original\s+(?:request|rate|throughput|bandwidth|targets?)"
+    r"|existing\s+(?:rate|throughput|bandwidth|targets?)"
+    r"|your\s+(?:current\s+)?(?:rate|throughput|bandwidth|targets?|request)"
+    r"|targets?\s+(?:is|are)\s+currently)\b",
+    re.IGNORECASE,
+)
+
+#: A contrast that can separate an echo clause from a real offer in the same sentence.
+_OFFER_CONTRAST: Final[re.Pattern[str]] = re.compile(
+    r"[,;；]|\b(?:but|however|instead|alternatively)\b", re.IGNORECASE
+)
+
 #: One served-area value following a label in affirmative prose.
 _AREA_VALUE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r"(?:Served areas|Available areas|Served region|Available region)\s*[:：]\s*([^\n.]+)", re.IGNORECASE),
@@ -193,18 +222,40 @@ def server_target_rates(propose: NegotiationProposeView) -> set[float]:
     ("reduce the throughput target from 10Mbps to 2Mbps for the outage period") without the
     ``{HH:MM-HH:MM,NMbps}`` notation. The accepted value is still grounded by that sentence.
 
+    A reply that restates the client's current/requested targets ("Current targets: - 10 Mbps
+    ...", "The current rate target is 15 Mbps ...") is an echo, not an offer: counting it would
+    make the client believe the server proposed its own rejected value and disable the
+    concession plan (blue-zone case 28/30).
+
     Rates are numeric, so a proposal written in ``Mbit/s`` and a target written in ``Mbps``
     compare equal.
     """
     rates: set[float] = set()
+    in_echo_list = False
     for sentence in _sentences(propose.content):
+        if _ECHO_TARGET_HEADER.match(sentence):
+            in_echo_list = True
+            continue
+        if in_echo_list:
+            if _LIST_BULLET.match(sentence):
+                continue
+            in_echo_list = False
         if _negated(sentence) and not _affirmative(sentence):
             continue
         if _INFEASIBLE_SENTENCE.search(sentence):
             # A rate the proposal itself declares infeasible is the rejected baseline, never the
             # server's alternative; counting it would let the client "agree" to it.
             continue
-        rates.update(parse_rates(sentence))
+        offered = sentence
+        if _ECHO_TARGET_SENTENCE.search(sentence):
+            # Keep the clauses that do not restate the client's own target: "Your current target
+            # is 10Mbps; we can support 2Mbps" still offers 2Mbps.
+            offered = " ".join(
+                clause
+                for clause in _OFFER_CONTRAST.split(sentence)
+                if not _ECHO_TARGET_SENTENCE.search(clause)
+            )
+        rates.update(parse_rates(offered))
     return rates
 
 
