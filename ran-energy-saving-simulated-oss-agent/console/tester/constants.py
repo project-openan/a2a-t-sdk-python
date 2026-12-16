@@ -11,8 +11,9 @@ from data_model.run_constants import (
     TASK_STATE_SUBMITTED,
 )
 
-#: Delay after a run finishes before its Langfuse columns are prefetched (OTel ingestion lag).
-#: Longer than ``TRACE_SETTLE_SECONDS``, so the first prefetch is normally already settled.
+#: Delay after a run finishes before its Langfuse columns are fetched (OTel ingestion lag). The
+#: background prefetch and an export taken right after the batch both wait this window; it is
+#: longer than ``TRACE_SETTLE_SECONDS``, so the first fetch is normally already settled.
 TRACE_PREFETCH_DELAY_SECONDS: Final[float] = 20.0
 #: A fetch taken earlier than this after the run finished may miss late spans: it is cached but
 #: marked unsettled, so the next export refetches it.
