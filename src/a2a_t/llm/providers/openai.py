@@ -78,6 +78,7 @@ class OpenAIClient(LLMClient):
         json_schema: dict[str, Any],
         temperature: float | None = None,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         """Generate a structured response constrained by a JSON schema."""
         effective_temperature = temperature if temperature is not None else self._config.temperature
@@ -86,6 +87,7 @@ class OpenAIClient(LLMClient):
             json_schema=json_schema,
             temperature=effective_temperature,
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
         )
         started = time.perf_counter()
         debug_enabled = self._call_logger.isEnabledFor(logging.DEBUG)
@@ -134,6 +136,7 @@ class OpenAIClient(LLMClient):
         json_schema: dict[str, Any],
         temperature: float | None,
         max_tokens: int | None,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": self._config.model,
@@ -146,9 +149,13 @@ class OpenAIClient(LLMClient):
         if resolved_max_tokens is not None:
             payload["max_tokens"] = resolved_max_tokens
         # Java parity: the reasoning effort is only forwarded when configured with a non-blank
-        # value, so non-reasoning models never receive the parameter.
-        if self._config.reasoning_effort:
-            payload["reasoning_effort"] = self._config.reasoning_effort
+        # value, so non-reasoning models never receive the parameter. A per-call override wins
+        # over the client default.
+        effective_reasoning_effort = (
+            reasoning_effort if reasoning_effort is not None else self._config.reasoning_effort
+        )
+        if effective_reasoning_effort:
+            payload["reasoning_effort"] = effective_reasoning_effort
         if self._config.extra_body:
             payload["extra_body"] = dict(self._config.extra_body)
         return payload

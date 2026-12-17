@@ -242,6 +242,23 @@ def test_reasoning_effort_is_forwarded_to_the_payload(openai_cls: Mock) -> None:
 
 
 @patch("a2a_t.llm.providers.openai.OpenAI")
+def test_per_call_reasoning_effort_overrides_the_configured_default(openai_cls: Mock) -> None:
+    sdk_client = Mock()
+    sdk_client.chat.completions.create.return_value = scripted_response('{"device_type":"router"}')
+    openai_cls.return_value = sdk_client
+    client = OpenAIClient(build_client_config(reasoning_effort="low"))
+
+    client.structured(
+        messages=[{"role": "user", "content": "extract"}],
+        json_schema={"type": "object"},
+        reasoning_effort="none",
+    )
+
+    payload = sdk_client.chat.completions.create.call_args.kwargs
+    assert payload["reasoning_effort"] == "none"
+
+
+@patch("a2a_t.llm.providers.openai.OpenAI")
 def test_reasoning_effort_is_omitted_when_unset(openai_cls: Mock) -> None:
     sdk_client = Mock()
     sdk_client.chat.completions.create.return_value = scripted_response('{"device_type":"router"}')

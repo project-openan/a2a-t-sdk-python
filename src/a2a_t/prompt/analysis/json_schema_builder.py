@@ -37,38 +37,30 @@ class AnalysisJsonSchemaBuilder:
         }
 
     def build_slot_extraction_schema(self, *, slot_schema: SlotSchema) -> dict[str, object]:
-        """Return the schema expected from slot extraction for a given slot schema."""
+        """Return the compact schema expected from slot extraction for a given slot schema.
+
+        ``slots`` is a fixed-length array of values in schema order; the caller maps each index
+        back to its slot name. ``slot_errors`` is optional and omitted when there are no errors.
+        """
         slot_names = [slot.name for slot in slot_schema.slots]
-        slot_properties = {slot.name: {"type": ["string", "null"]} for slot in slot_schema.slots}
         return {
             "type": "object",
             "additionalProperties": False,
-            "required": ["slots", "slot_errors"],
+            "required": ["s"],
             "properties": {
-                "slots": {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "required": slot_names,
-                    "properties": slot_properties,
+                "s": {
+                    "type": "array",
+                    "items": {"type": ["string", "null"]},
+                    "minItems": len(slot_names),
+                    "maxItems": len(slot_names),
                 },
-                "slot_errors": {
+                "e": {
                     "type": "array",
                     "items": {
-                        "type": "object",
-                        "additionalProperties": False,
-                        "required": ["slot_name", "code"],
-                        "properties": {
-                            "slot_name": {"type": "string", "enum": slot_names},
-                            "code": {"type": "string", "enum": [
-                                "slot.not_provided",
-                                "slot.constraint_violated",
-                                "slot.intent_unclear",
-                                "missing_input",
-                                "invalid_value",
-                            ]},
-                            "facts": {"type": "object", "additionalProperties": {"type": "string"}},
-                            "message": {"type": "string"},
-                        },
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 3,
+                        "maxItems": 4,
                     },
                 },
             },

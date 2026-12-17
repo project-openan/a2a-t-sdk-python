@@ -83,13 +83,14 @@ class AnalysisMessageBuilder:
         """
         slot_lines = [
             (
-                f"- name: {slot.name}\n"
+                f"- index: {index}\n"
+                f"  name: {slot.name}\n"
                 f"  required: {slot.required}\n"
                 f"  description: {slot.description}\n"
                 f"  example: {slot.example}\n"
                 f"  value_constraint: {slot.value_constraint}"
             )
-            for slot in slot_schema.slots
+            for index, slot in enumerate(slot_schema.slots)
         ]
         sections = [
             f"[user_prompt]\n{user_prompt}",

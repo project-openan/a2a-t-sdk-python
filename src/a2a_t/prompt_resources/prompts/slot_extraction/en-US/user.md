@@ -15,39 +15,16 @@ If explicit information for the same slot is scattered across multiple places, m
 - Format-anomalous content (invalid dates, meaningless characters, and the like) is extracted as-is with no error entry; the validation stage decides
 
 ## Example Output
+The `s` array follows the index order of the `[slots]` list in the user message. Omit `e` when there are no errors; return compact JSON.
+
 ### Example 1: no errors
 ```json
-{
-  "slots": {
-    "incident_name": "[\"eth-los\"]",
-    "incident_level": "[\"critical\", \"major\"]",
-    "extra_incident_subscription_condition": null,
-    "extra_incident_basic_info": null,
-    "extra_incident_analysis_result": null,
-    "extra_incident_business_impact": null
-  },
-  "slot_errors": []
-}
+{"s":["[\"eth-los\"]","[\"critical\",\"major\"]",null,null,null,null]}
 ```
 
 ### Example 2: required slot not extracted
 ```json
-{
-  "slots": {
-    "incident_name": "[\"eth-los\"]",
-    "incident_level": "[\"critical\", \"major\"]",
-    "extra_incident_subscription_condition": null
-  },
-  "slot_errors": [
-    {
-      "slot_name": "extra_incident_subscription_condition",
-      "code": "slot.not_provided",
-      "facts": {
-        "slot_label": "Subscribe Condition"
-      }
-    }
-  ]
-}
+{"s":["[\"eth-los\"]","[\"critical\",\"major\"]",null],"e":[["extra_incident_subscription_condition","np","Subscribe Condition"]]}
 ```
 
 Process the input now and return your extraction result.

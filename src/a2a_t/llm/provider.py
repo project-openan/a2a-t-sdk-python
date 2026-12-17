@@ -35,6 +35,11 @@ class LLMClient(Protocol):
         json_schema: dict[str, Any],
         temperature: float | None = None,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
-        """Generate a structured response constrained by the provided JSON schema."""
+        """Generate a structured response constrained by the provided JSON schema.
+
+        ``reasoning_effort`` optionally overrides the client's configured reasoning effort for
+        this call only; ``None`` keeps the configured default.
+        """
         ...

@@ -28,7 +28,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
-from a2a_t.common.prompt_resources.models import SlotDefinition, SlotSchema
+from a2a_t.common.prompt_resources.models import DerivedSlot, SlotDefinition, SlotSchema
 from a2a_t.llm.models import LLMResponse
 from a2a_t.prompt.common.models import PromptReference
 from a2a_t.prompt.validation.models import SlotValidationError
@@ -121,22 +121,26 @@ class SlotExtractorTest(unittest.TestCase):
         self.assertIn("Analyze Site A and focus on power system.", llm_client.calls[0]["messages"][1]["content"])
         self.assertNotIn("[template]", llm_client.calls[0]["messages"][1]["content"])
         self.assertEqual(
-            llm_client.calls[0]["json_schema"]["properties"]["slots"]["required"],
-            ["site", "additional_notes"],
+            llm_client.calls[0]["json_schema"]["properties"]["s"],
+            {
+                "type": "array",
+                "items": {"type": ["string", "null"]},
+                "minItems": 2,
+                "maxItems": 2,
+            },
         )
+        self.assertEqual(llm_client.calls[0]["kwargs"]["reasoning_effort"], "none")
         self.assertEqual(
-            llm_client.calls[0]["json_schema"]["properties"]["slot_errors"]["items"]["properties"]["code"]["enum"],
-            [
-                "slot.not_provided",
-                "slot.constraint_violated",
-                "slot.intent_unclear",
-                "missing_input",
-                "invalid_value",
-            ],
-        )
-        self.assertEqual(
-            llm_client.calls[0]["json_schema"]["properties"]["slot_errors"]["items"]["properties"]["slot_name"]["enum"],
-            ["site", "additional_notes"],
+            llm_client.calls[0]["json_schema"]["properties"]["e"],
+            {
+                "type": "array",
+                "items": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 3,
+                    "maxItems": 4,
+                },
+            },
         )
 
     def test_extract_rejects_invalid_slot_error_code(self) -> None:
@@ -310,3 +314,188 @@ class SlotExtractorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompactSlotContractTest(unittest.TestCase):
+    def test_extract_accepts_compact_array_and_omitted_slot_errors(self) -> None:
+        llm_client = FakeLLMClient('{"slots":["Site A",null]}')
+
+        from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
+
+        extractor = SlotExtractor(llm_client=llm_client)
+        result = extractor.extract(
+            normalized_input="Analyze Site A.",
+            reference=PromptReference(scenario_code="ran-energy-saving", language="en-US"),
+            template_text="Site: {site}\nNotes: {additional_notes}",
+            slot_schema=SlotSchema(
+                scenario_code="ran-energy-saving",
+                slots=[
+                    SlotDefinition(
+                        name="site",
+                        required=True,
+                        description="Site name",
+                        example="Site A",
+                        value_constraint="",
+                        type="string",
+                        allowed_values=None,
+                        range=None,
+                        pattern=None,
+                    ),
+                    SlotDefinition(
+                        name="additional_notes",
+                        required=False,
+                        description="Notes",
+                        example="",
+                        value_constraint="",
+                        type="string",
+                        allowed_values=None,
+                        range=None,
+                        pattern=None,
+                    ),
+                ],
+            ),
+            system_prompt="Extract slots.",
+            user_prompt="Return slots.",
+        )
+
+        self.assertEqual(result.slots, {"site": "Site A", "additional_notes": None})
+        self.assertEqual(result.slot_errors, [])
+
+    def test_extract_omits_derived_slots_from_the_llm_call_and_resolves_them(self) -> None:
+        llm_client = FakeLLMClient('{"slots":["Create","Site A"]}')
+
+        from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
+
+        extractor = SlotExtractor(llm_client=llm_client)
+        result = extractor.extract(
+            normalized_input="Create a task for Site A.",
+            reference=PromptReference(scenario_code="ran-energy-saving", language="en-US"),
+            template_text="Op: {operation_type}\nDesc: {description}\nReport: {report}",
+            slot_schema=SlotSchema(
+                scenario_code="ran-energy-saving",
+                slots=[
+                    SlotDefinition(
+                        name="operation_type",
+                        required=True,
+                        description="Operation type",
+                        example="Create",
+                        value_constraint="",
+                        type="string",
+                        allowed_values=["Create", "Modify"],
+                        range=None,
+                        pattern=None,
+                    ),
+                    SlotDefinition(
+                        name="site",
+                        required=True,
+                        description="Site name",
+                        example="Site A",
+                        value_constraint="",
+                        type="string",
+                        allowed_values=None,
+                        range=None,
+                        pattern=None,
+                    ),
+                    SlotDefinition(
+                        name="description",
+                        required=True,
+                        description="Derived description",
+                        example="",
+                        value_constraint="",
+                        type="string",
+                        allowed_values=None,
+                        range=None,
+                        pattern=None,
+                        derived=DerivedSlot(
+                            by="operation_type",
+                            values={"Create": "Create description", "Modify": "Modify description"},
+                        ),
+                    ),
+                    SlotDefinition(
+                        name="report",
+                        required=False,
+                        description="Derived report",
+                        example="",
+                        value_constraint="",
+                        type="string",
+                        allowed_values=None,
+                        range=None,
+                        pattern=None,
+                        derived=DerivedSlot(value="Fixed report"),
+                    ),
+                ],
+            ),
+            system_prompt="Extract slots.",
+            user_prompt="Return slots.",
+        )
+
+        self.assertEqual(
+            result.slots,
+            {
+                "operation_type": "Create",
+                "site": "Site A",
+                "description": "Create description",
+                "report": "Fixed report",
+            },
+        )
+        slots_schema = llm_client.calls[0]["json_schema"]["properties"]["s"]
+        self.assertEqual((slots_schema["minItems"], slots_schema["maxItems"]), (2, 2))
+
+
+    def test_extract_accepts_compact_slot_error_arrays(self) -> None:
+        llm_client = FakeLLMClient(
+            (
+                '{"slots":["Site A",null],'
+                '"slot_errors":[["additional_notes","slot.constraint_violated","Notes","bad note"]]}'
+            )
+        )
+
+        from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
+
+        extractor = SlotExtractor(llm_client=llm_client)
+        result = extractor.extract(
+            normalized_input="Analyze Site A.",
+            reference=PromptReference(scenario_code="ran-energy-saving", language="en-US"),
+            template_text="Site: {site}",
+            slot_schema=SlotSchema(
+                scenario_code="ran-energy-saving",
+                slots=[
+                    SlotDefinition(
+                        name="site",
+                        required=True,
+                        description="Site name",
+                        example="Site A",
+                        value_constraint="",
+                        type="string",
+                        allowed_values=None,
+                        range=None,
+                        pattern=None,
+                    ),
+                    SlotDefinition(
+                        name="additional_notes",
+                        required=False,
+                        description="Notes",
+                        example="",
+                        value_constraint="",
+                        type="string",
+                        allowed_values=None,
+                        range=None,
+                        pattern=None,
+                    ),
+                ],
+            ),
+            system_prompt="Extract slots.",
+            user_prompt="Return slots.",
+        )
+
+        self.assertEqual(
+            result.slot_errors,
+            [
+                SlotValidationError(
+                    slot_name="additional_notes",
+                    code="slot.constraint_violated",
+                    message="",
+                    facts={"slot_label": "Notes", "actual": "bad note"},
+                )
+            ],
+        )

@@ -156,6 +156,7 @@ def _request_detail(
     json_schema: dict[str, Any],
     temperature: float | None,
     max_tokens: int | None,
+    reasoning_effort: str | None = None,
 ) -> dict[str, object]:
     """Render the request side of one structured call."""
     return {
@@ -163,6 +164,7 @@ def _request_detail(
         "jsonSchema": json_schema,
         "temperature": temperature,
         "maxTokens": max_tokens,
+        "reasoningEffort": reasoning_effort,
         "messageCount": len(messages),
     }
 
@@ -183,6 +185,7 @@ class TracedStructuredMixin:
         json_schema: dict[str, Any],
         temperature: float | None,
         max_tokens: int | None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         """Call the wrapped provider implementation (implemented by the subclasses)."""
         raise NotImplementedError
@@ -194,6 +197,7 @@ class TracedStructuredMixin:
         json_schema: dict[str, Any],
         temperature: float | None = None,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         """Call the wrapped provider and emit one ``llm`` span; behavior is never changed."""
         started = time.perf_counter()
@@ -211,6 +215,7 @@ class TracedStructuredMixin:
                 json_schema=json_schema,
                 temperature=temperature,
                 max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
             )
         except Exception as exc:
             _RAW_RESPONSE.reset(token)
@@ -227,7 +232,9 @@ class TracedStructuredMixin:
                 error=f"{type(exc).__name__}: {exc}",
                 detail={
                     "provider": self._provider_label,
-                    "request": _request_detail(messages, json_schema, temperature, max_tokens),
+                    "request": _request_detail(
+                        messages, json_schema, temperature, max_tokens, reasoning_effort
+                    ),
                     "response": dict(capture) or None,
                 },
                 started_at=started_at,
@@ -267,7 +274,9 @@ class TracedStructuredMixin:
             tokens=_token_map(response),
             detail={
                 "provider": self._provider_label,
-                "request": _request_detail(messages, json_schema, temperature, max_tokens),
+                "request": _request_detail(
+                    messages, json_schema, temperature, max_tokens, reasoning_effort
+                ),
                 "response": response_detail,
             },
             started_at=started_at,
@@ -359,6 +368,7 @@ class TracedOpenAIClient(TracedStructuredMixin, OpenAIClient):
         json_schema: dict[str, Any],
         temperature: float | None,
         max_tokens: int | None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         """Delegate to the SDK OpenAI implementation."""
         return OpenAIClient.structured(
@@ -367,6 +377,7 @@ class TracedOpenAIClient(TracedStructuredMixin, OpenAIClient):
             json_schema=json_schema,
             temperature=temperature,
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
         )
 
     def _parse_response(self, response: Any) -> LLMResponse:

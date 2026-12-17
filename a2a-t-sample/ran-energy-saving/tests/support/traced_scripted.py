@@ -26,6 +26,7 @@ class TracedScriptedClient(TracedStructuredMixin, ScriptedLLMClient):
         json_schema: dict[str, Any],
         temperature: float | None,
         max_tokens: int | None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         """Delegate to the deterministic scripted implementation."""
         return ScriptedLLMClient.structured(
@@ -34,6 +35,7 @@ class TracedScriptedClient(TracedStructuredMixin, ScriptedLLMClient):
             json_schema=json_schema,
             temperature=temperature,
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
         )
 
 

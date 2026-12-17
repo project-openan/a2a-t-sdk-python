@@ -513,7 +513,7 @@ def route_structured_call(
 
     if "semantic_verdict" in property_names and "negotiation_type" in property_names:
         return STAGE_NEGOTIATION_SEMANTIC_VALIDATION
-    if "slots" in property_names and "slot_errors" in property_names:
+    if ("slots" in property_names and "slot_errors" in property_names) or {"s", "e"} <= property_names:
         # A structured (data + schema) initial request carries the outage markers but not the raw
         # scenario request; route it to the outage variant as well.
         if any(marker in user_content for marker in _OUTAGE_VALIDATION_MARKERS):
@@ -774,9 +774,10 @@ class ScriptedLLMClient:
         json_schema: dict[str, Any],
         temperature: float | None = None,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         """Return the canned response routed by the output schema and scenario marker."""
-        del temperature, max_tokens
+        del temperature, max_tokens, reasoning_effort
         user_content = _first_user_content(messages)
         stage = route_structured_call(messages, json_schema, language=self.language)
         self.calls.append(stage)

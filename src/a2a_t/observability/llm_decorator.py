@@ -97,13 +97,17 @@ class A2ATLLMClientDecorator:
         json_schema: dict[str, Any],
         temperature: float | None = None,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> Any:
-        response = self._inner.structured(
-            messages=messages,
-            json_schema=json_schema,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+        kwargs: dict[str, Any] = {
+            "messages": messages,
+            "json_schema": json_schema,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if reasoning_effort is not None:
+            kwargs["reasoning_effort"] = reasoning_effort
+        response = self._inner.structured(**kwargs)
         self._report_usage(response)
         return response
 
