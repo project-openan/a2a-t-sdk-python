@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,6 +37,7 @@ from console.tester.constants import (
     MAX_CONCURRENCY,
     MAX_ROUNDS,
 )
+from console.tester import routes as tester_routes
 from console.app import create_app
 
 
@@ -723,6 +725,19 @@ async def test_the_batch_exports_json_and_xlsx(client: httpx.AsyncClient) -> Non
     workbook = await client.get(f"/api/tester/batches/{batch_id}/export.xlsx")
     assert workbook.status_code == 200
     assert workbook.content.startswith(b"PK")
+
+
+def test_the_langfuse_export_waits_for_the_reporting_lag() -> None:
+    now = datetime(2026, 12, 16, 12, 0, 0, tzinfo=timezone.utc)
+
+    assert tester_routes._trace_settle_delay(
+        {"finishedAt": "2026-12-16T11:59:50Z"}, now=now
+    ) == pytest.approx(10.0)
+    assert tester_routes._trace_settle_delay(
+        {"finishedAt": "2026-12-16T11:59:30Z"}, now=now
+    ) == 0.0
+    assert tester_routes._trace_settle_delay({"finishedAt": None}, now=now) == 0.0
+    assert tester_routes._trace_settle_delay({"finishedAt": "bad"}, now=now) == 0.0
 
 
 async def test_the_export_rejects_an_unknown_langfuse_switch(client: httpx.AsyncClient) -> None:

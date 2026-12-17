@@ -23,14 +23,16 @@ module never invents one; the automatic answer asks the server for it instead.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from data_model.target_grammar import parse_rates
+from data_model.target_grammar import find_windows, parse_rates
 from ossagent.negotiation.domain import energy as energy_rules
 from data_model.models import NegotiationProposeView
 
-from ossagent.negotiation.domain.grounding import server_target_rates
+from ossagent.negotiation.domain.grounding import server_alternative_rates
+from ossagent.negotiation.domain.manual_answer import is_concession_question
 from ossagent.negotiation.domain.policy import ClientPolicy
 
 #: The vendor's feasibility floor: a rate at or below this is feasible for a long outage.
@@ -62,6 +64,40 @@ _WINDOW: Final[re.Pattern[str]] = re.compile(
 )
 
 
+#: One per-site target clause ("the guaranteed bandwidth of LTE_RF_1039 needs to be changed to
+#: 15 Mbit/s"). Only a request that states at least two sites with different rates needs the
+#: site-scoped step; every other request keeps the flat ladder wording.
+_SITE_RATE_PAIR: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:of|for)\s+(?:the\s+)?([A-Za-z][A-Za-z0-9_]*(?:[_-][A-Za-z0-9_]+)*)\s+"
+    r"(?:needs?\s+to\s+be|is\s+to\s+be|shall\s+be|be)\s+"
+    r"(?:changed|modified|set|lowered|reduced|raised|increased|adjusted)?\s*"
+    r"(?:to\s+)?(\d+(?:\.\d+)?)\s*(?:Mbps|Mbit/s|Mbit)\b",
+    re.IGNORECASE,
+)
+
+#: Our own site-scoped step sentence, parsed back on the next round.
+_SITE_STEP: Final[re.Pattern[str]] = re.compile(
+    r"\bfor\s+(.+?)\s+to\s+(\d+(?:\.\d+)?)\s*Mbps\b", re.IGNORECASE
+)
+
+#: A hard throughput floor stated by case-level client conditions. The conditions take precedence
+#: over the built-in ladder, so the deterministic step must never go below it.
+_CONDITIONS_FLOOR: Final[re.Pattern[str]] = re.compile(
+    r"(?:minimum|min\.?|floor|no\s+less\s+than|not\s+(?:go\s+)?below|"
+    r"never\s+(?:go\s+)?below|do\s+not\s+go\s+below|must\s+not\s+go\s+below|"
+    r"at\s+least|不低于|最低(?:为|是)?|下限(?:为|是)?)"
+    r"[^0-9\n]{0,60}(\d+(?:\.\d+)?)\s*(?:Mbps|Mbit/s|Mbit)\b",
+    re.IGNORECASE,
+)
+
+#: Case conditions that define a ladder of their own. The built-in 10/5/2 steps would contradict
+#: them, so the deterministic plan steps aside and the decision model applies the case ladder.
+_CUSTOM_LADDER: Final[re.Pattern[str]] = re.compile(
+    r"\b(?:ladder|rungs?|concession\s+(?:steps?|rates?|ladder))\b|让步阶梯|阶梯",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class PureConcession:
     """One concrete free-text answer to a plan-less confirmation question.
@@ -75,28 +111,51 @@ class PureConcession:
     rationale: str
 
 
+def client_known_rates(request_text: str, last_answer: str | None = None) -> set[float]:
+    """Return the client's own current/requested rates, used to tell an echo from an offer.
+
+    The previous answer is authoritative when it states a rate; otherwise the original request
+    supplies the explicit or derived rate. An empty set means the client names no rate yet.
+    """
+    if last_answer:
+        previous = set(parse_rates(last_answer))
+        if previous:
+            return previous
+    explicit = set(parse_rates(request_text))
+    if explicit:
+        return explicit
+    derived = _derived_rate(request_text)
+    return {derived} if derived is not None else set()
+
+
 def plan_pure_answer(
     request_text: str,
     propose: NegotiationProposeView,
     policy: ClientPolicy,
+    *,
+    client_conditions: str = "",
 ) -> PureConcession | None:
     """Return a concrete free-text plan for one terse confirmation question.
 
     Only a question that names no alternative is handled here: when the vendor states its revised
     plan, a plain affirmation is the complete answer and the model path owns it. ``None`` means the
     request carries no value this module can derive, so the caller falls back to the model or to
-    the operator.
+    the operator. Case-level ``client_conditions`` may state a hard floor or a ladder of their
+    own; the deterministic plan respects the floor and steps aside for a custom ladder.
     """
-    if propose.kind != "feasibility":
-        # A target question needs a corrected target (non-overlapping segments), not a rate from
-        # the concession ladder: the plan below would answer a different question.
+    if not is_concession_question(propose.content):
+        # A target correction or an entity question needs a different answer, not a rate from the
+        # concession ladder: the plan below would answer a different question.
         return None
-    if server_target_rates(propose):
+    if server_alternative_rates(propose, client_rates=client_known_rates(request_text)):
+        return None
+    if conditions_define_custom_ladder(client_conditions):
         return None
     explicit = tuple(parse_rates(request_text))
-    floor = _policy_floor(policy)
+    floor = _planning_floor(policy, client_conditions)
     outage_hours = energy_rules.outage_duration_hours(request_text)
     long_outage = outage_hours is not None and outage_hours > energy_rules.FEASIBILITY_OUTAGE_HOURS
+    phrase = _outage_phrase(request_text)
     if explicit:
         rate = max(explicit)
         if not (long_outage and rate > FEASIBILITY_FLOOR_MBPS):
@@ -107,8 +166,22 @@ def plan_pure_answer(
         next_rate = _concede(rate, floor)
         if next_rate is None:
             return None
+        sites = _multi_site_rates(request_text)
+        if sites:
+            highest = [site for site, site_rate in sites.items() if site_rate == rate]
+            scope = " and ".join(highest)
+            return PureConcession(
+                text=(
+                    f"Lower the guaranteed throughput target for {scope} to "
+                    f"{next_rate:g}Mbps{phrase}."
+                ),
+                rationale=(
+                    f"the {outage_hours:g}-hour outage with {rate:g}Mbps at {scope} exceeds the "
+                    f"feasibility limit; the client concedes to {next_rate:g}Mbps"
+                ),
+            )
         return PureConcession(
-            text=f"Lower the guaranteed throughput target to {next_rate:g}Mbps during the outage.",
+            text=f"Lower the guaranteed throughput target to {next_rate:g}Mbps{phrase}.",
             rationale=(
                 f"the {outage_hours:g}-hour outage with {rate:g}Mbps exceeds the feasibility limit; "
                 f"the client concedes to {next_rate:g}Mbps"
@@ -122,16 +195,17 @@ def plan_pure_answer(
         if next_rate is None:
             return None
         return PureConcession(
-            text=f"Lower the guaranteed throughput target to {next_rate:g}Mbps during the outage.",
+            text=f"Lower the guaranteed throughput target to {next_rate:g}Mbps{phrase}.",
             rationale=(
                 f"the {outage_hours:g}-hour outage with {derived:g}Mbps exceeds the feasibility "
                 f"limit; the client concedes to {next_rate:g}Mbps"
             ),
         )
-    window = _window_text(request_text)
-    if window is not None:
+    windows = _window_texts(request_text)
+    if windows:
+        targets = ",".join(f"{window}→{derived:g}Mbps" for window in windows)
         return PureConcession(
-            text=f"Set the guaranteed throughput targets: {window}→{derived:g}Mbps.",
+            text=f"Set the guaranteed throughput targets: {targets}.",
             rationale=f"the request names no concrete rate; use the documented {derived:g}Mbps value",
         )
     return PureConcession(
@@ -145,6 +219,8 @@ def plan_followup_answer(
     propose: NegotiationProposeView,
     policy: ClientPolicy,
     last_answer: str | None,
+    *,
+    client_conditions: str = "",
 ) -> PureConcession | None:
     """Return the next ladder step after one answer this client already sent.
 
@@ -153,22 +229,129 @@ def plan_followup_answer(
     answer is the authority on the current rate. A window-only answer carries no rate; the request
     plan still supplies the first step. ``None`` means no step remains.
     """
-    if propose.kind != "feasibility" or server_target_rates(propose):
+    if not is_concession_question(propose.content):
         return None
+    if server_alternative_rates(
+        propose, client_rates=client_known_rates(request_text, last_answer)
+    ):
+        return None
+    if conditions_define_custom_ladder(client_conditions):
+        return None
+    floor = _planning_floor(policy, client_conditions)
+    phrase = _outage_phrase(request_text)
+    sites = _multi_site_rates(request_text)
+    if sites:
+        scope, current = _previous_scoped_sites(last_answer, sites)
+        if scope is None or current is None:
+            # A flat step over sites with different rates could raise the lower site; leave the
+            # decision to the model instead of emitting an unsafe step.
+            return None
+        next_rate = _concede(current, floor)
+        if next_rate is None:
+            return None
+        joined = " and ".join(scope)
+        return PureConcession(
+            text=(
+                f"Lower the guaranteed throughput target for {joined} to "
+                f"{next_rate:g}Mbps{phrase}."
+            ),
+            rationale=(
+                f"the previous answer sets {joined} at {current:g}Mbps; "
+                f"the client concedes one ladder step to {next_rate:g}Mbps"
+            ),
+        )
     previous_rates = tuple(parse_rates(last_answer or ""))
     if not previous_rates:
-        return plan_pure_answer(request_text, propose, policy)
+        return plan_pure_answer(
+            request_text, propose, policy, client_conditions=client_conditions
+        )
     current = max(previous_rates)
-    next_rate = _concede(current, _policy_floor(policy))
+    next_rate = _concede(current, floor)
     if next_rate is None:
         return None
     return PureConcession(
-        text=f"Lower the guaranteed throughput target to {next_rate:g}Mbps during the outage.",
+        text=f"Lower the guaranteed throughput target to {next_rate:g}Mbps{phrase}.",
         rationale=(
             f"the previous answer's highest rate is {current:g}Mbps; "
             f"the client concedes one ladder step to {next_rate:g}Mbps"
         ),
     )
+
+
+def conditions_floor_mbps(client_conditions: str | None) -> float | None:
+    """Return the hard throughput floor named by case client conditions, or ``None``."""
+    if not isinstance(client_conditions, str) or not client_conditions.strip():
+        return None
+    found = [float(match.group(1)) for match in _CONDITIONS_FLOOR.finditer(client_conditions)]
+    return max(found) if found else None
+
+
+def conditions_define_custom_ladder(client_conditions: str | None) -> bool:
+    """Return whether the client conditions define a ladder of their own."""
+    if not isinstance(client_conditions, str) or not client_conditions.strip():
+        return False
+    return bool(_CUSTOM_LADDER.search(client_conditions) and parse_rates(client_conditions))
+
+
+def _planning_floor(policy: ClientPolicy, client_conditions: str = "") -> float | None:
+    """Return the effective client floor: the stricter of the policy, conditions and vendor floor."""
+    floors: list[float] = []
+    if policy.min_throughput_mbps is not None:
+        floors.append(float(policy.min_throughput_mbps))
+    condition_floor = conditions_floor_mbps(client_conditions)
+    if condition_floor is not None:
+        floors.append(condition_floor)
+    if not floors:
+        return None
+    return max(max(floors), FEASIBILITY_FLOOR_MBPS)
+
+
+def _site_rates(request_text: str) -> tuple[tuple[str, float], ...]:
+    """Return the distinct per-site rates the request states, in written order."""
+    pairs: list[tuple[str, float]] = []
+    for match in _SITE_RATE_PAIR.finditer(request_text):
+        site = match.group(1)
+        rate = float(match.group(2))
+        if all(existing != site for existing, _ in pairs):
+            pairs.append((site, rate))
+    return tuple(pairs)
+
+
+def _multi_site_rates(request_text: str) -> dict[str, float]:
+    """Return site rates only for a request naming several sites with different rates."""
+    pairs = _site_rates(request_text)
+    rates = {rate for _, rate in pairs}
+    if len(pairs) < 2 or len(rates) < 2:
+        return {}
+    return dict(pairs)
+
+
+def _previous_scoped_sites(
+    last_answer: str | None,
+    sites: Mapping[str, float],
+) -> tuple[list[str] | None, float | None]:
+    """Return which sites and rate the previous answer set, for a multi-site request."""
+    if not last_answer:
+        return None, None
+    match = _SITE_STEP.search(last_answer)
+    if match is not None:
+        names = [
+            name.strip()
+            for name in re.split(r"\s*,\s*|\s+and\s+", match.group(1).strip())
+            if name.strip()
+        ]
+        if names and all(name in sites for name in names):
+            return names, float(match.group(2))
+    mentioned = [site for site in sites if site in last_answer]
+    if not mentioned:
+        return None, None
+    rates = parse_rates(last_answer)
+    if len(mentioned) == 1:
+        current = max(rates) if rates else sites[mentioned[0]]
+        return mentioned, current
+    if rates and len(set(rates)) == 1:
+        return mentioned, rates[0]
+    return None, None
 
 
 def _derived_rate(request_text: str) -> float | None:
@@ -180,14 +363,6 @@ def _derived_rate(request_text: str) -> float | None:
         if pattern.search(request_text):
             return rate
     return None
-
-
-def _policy_floor(policy: ClientPolicy) -> float | None:
-    """Return the client's own floor, never below the vendor's feasibility floor."""
-    floor = policy.min_throughput_mbps
-    if floor is None:
-        return None
-    return max(float(floor), FEASIBILITY_FLOOR_MBPS)
 
 
 def _concede(rate: float, floor: float | None) -> float | None:
@@ -203,12 +378,44 @@ def _concede(rate: float, floor: float | None) -> float | None:
     return next_rate
 
 
-def _window_text(request_text: str) -> str | None:
-    """Return the request's first time window as ``HH:MM-HH:MM``, or ``None``."""
-    match = _WINDOW.search(request_text)
-    if match is None:
-        return None
-    return f"{_clock(match.group(1))}-{_clock(match.group(2))}"
+def _window_texts(request_text: str) -> list[str]:
+    """Return every distinct request time window as ``HH:MM-HH:MM``, in written order."""
+    windows: list[str] = []
+    for match in _WINDOW.finditer(request_text):
+        window = f"{_clock(match.group(1))}-{_clock(match.group(2))}"
+        if window not in windows:
+            windows.append(window)
+    return windows
+
+
+def _outage_phrase(request_text: str) -> str:
+    """Return the outage wording of a step: both windows only when they are disjoint."""
+    windows: list[tuple[str, str]] = []
+    for start, end in find_windows(request_text):
+        normalized = (_clock(start), _clock(end))
+        if normalized not in windows:
+            windows.append(normalized)
+    if len(windows) < 2 or _windows_overlap(windows):
+        return " during the outage"
+    rendered = [f"{start}-{end}" for start, end in windows]
+    if len(rendered) == 2:
+        return f" during the outage windows {rendered[0]} and {rendered[1]}"
+    return " during the outage windows " + ", ".join(rendered[:-1]) + f" and {rendered[-1]}"
+
+
+def _windows_overlap(windows: list[tuple[str, str]]) -> bool:
+    """Return whether any two windows overlap."""
+    intervals = sorted((_minutes(start), _minutes(end)) for start, end in windows)
+    return any(
+        right_start < left_end
+        for (_, left_end), (right_start, _) in zip(intervals, intervals[1:])
+    )
+
+
+def _minutes(clock: str) -> int:
+    """Return one ``HH:MM`` (or ``24:00``) clock in minutes."""
+    hour, minute = clock.split(":", 1)
+    return int(hour) * 60 + int(minute)
 
 
 def _clock(value: str) -> str:
@@ -220,6 +427,9 @@ def _clock(value: str) -> str:
 __all__ = [
     "FEASIBILITY_FLOOR_MBPS",
     "PureConcession",
+    "client_known_rates",
+    "conditions_define_custom_ladder",
+    "conditions_floor_mbps",
     "plan_followup_answer",
     "plan_pure_answer",
 ]

@@ -33,3 +33,9 @@ Never pass the string `"None"` for an object or list field — omit it instead.
 
 Always include a short, factual `rationale`; it is shown in the CLI, the Web UI, and the
 transcript.
+
+Before returning, check that `action` and `rationale` agree. A rationale that describes taking a
+concession step, or says you are not rejecting, must not accompany `action="reject"`. A
+feasibility answer on A2A-T puts the agreed text in `feasibility_summary`; standard A2A renders
+the values from `filled_params` (a counter carries its own sentence). A target answer uses
+`confirmed_intent`.

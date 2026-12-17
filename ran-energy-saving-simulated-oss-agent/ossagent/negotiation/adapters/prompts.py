@@ -79,8 +79,15 @@ _A2A_T_REPLY_BLOCK: Final[str] = (
 #: Reply grammar of one standard-A2A hop: the answer is free text, not a performative.
 _A2A_REPLY_BLOCK: Final[str] = (
     "Reply channel: standard A2A (the answer is one plain text message inside the Task).\n"
+    "Standard A2A carries no negotiation type; read the proposal and apply the rule set it "
+    "describes.\n"
     "- A concession or corrected plan is action=counter with counter_proposal set to the sentence\n"
     "  to send, for example `Lower the guaranteed throughput target to 5Mbps during the outage.`\n"
+    "  The example shows the shape only: use your own value, and when the request names more than\n"
+    "  one site or segment, name the site or segment whose value changes. For a time-segmented\n"
+    "  target prefer the explicit target form, for example\n"
+    "  `Set the guaranteed throughput targets: HH:MM-HH:MM→NMbps,HH:MM-HH:MM→NMbps.`,\n"
+    "  listing every segment of the revised target (an unchanged segment keeps its rate).\n"
     "- On an information question, put every supplied value in filled_params (or counter_params)\n"
     "  under the exact Task-T parameter name. A counter_proposal with no structured value cannot\n"
     "  be sent, and the client decision basis (client conditions) is a valid source for the value.\n"
@@ -96,6 +103,17 @@ _A2A_REPLY_BLOCK: Final[str] = (
 def _protocol_block(protocol: str) -> str:
     """Render the reply grammar of the protocol this decision is sent on."""
     return _A2A_REPLY_BLOCK if protocol == PROTOCOL_PURE else _A2A_T_REPLY_BLOCK
+
+
+def _type_line(propose: NegotiationProposeView, protocol: str) -> str:
+    """Return the proposal-type line; standard A2A has no negotiation-type extension."""
+    if protocol == PROTOCOL_PURE:
+        return (
+            "Negotiation type: none (standard A2A has no negotiation-type extension)\n"
+            "Read the proposal and apply the rule set it describes: an information request, a "
+            "target correction, or a feasibility objection.\n"
+        )
+    return f"Negotiation type: {propose.kind}\n"
 
 
 def _proposal_title(protocol: str) -> str:
@@ -208,17 +226,17 @@ def build_decision_prompt(
     if propose.options is not None and propose.options.options:
         values = "; ".join(option.value for option in propose.options.options if option.value)
         options = f"Server options for {propose.options.field}: {values}\n\n"
-    pure_confirmation = _pure_confirmation(propose)
+    pure_concession = _pure_concession(propose)
     pure_fact = (
         "This is a standard-A2A prose question. The server names no concrete alternative plan; "
-        "that is normal for this kind of question and is not a reason to reject. The client names "
+        "that is normal for this question and is not a reason to reject. The client names "
         "its own next concession step, and rejects only when no step remains.\n"
-        if pure_confirmation
+        if pure_concession
         else ""
     )
     return (
         f"{_proposal_title(protocol)}"
-        f"Negotiation type: {propose.kind}\n"
+        f"{_type_line(propose, protocol)}"
         f"Round: {session.round} of {session.max_rounds}\n"
         f"Proposal template: {propose.template_uri or 'unknown'}\n"
         f"{static}"
@@ -279,10 +297,10 @@ def _policy_block(policy: ClientPolicy | None) -> str:
     )
 
 
-def _pure_confirmation(propose: NegotiationProposeView) -> bool:
-    """Return whether the proposal is a plan-less pure-A2A confirmation question."""
+def _pure_concession(propose: NegotiationProposeView) -> bool:
+    """Return whether the proposal is a plan-less standard-A2A concession question."""
     parameters = propose.parameters
-    return isinstance(parameters, Mapping) and parameters.get("pureConfirmation") is True
+    return isinstance(parameters, Mapping) and parameters.get("pureConcession") is True
 
 
 def build_manual_answer_prompt(
@@ -349,7 +367,7 @@ def build_manual_answer_prompt(
     return (
         f"Structure the engineer's manual answer to a "
         f"{'standard-A2A negotiation question' if protocol == PROTOCOL_PURE else 'A2A-T negotiation proposal'}.\n"
-        f"Negotiation type: {propose.kind}\n"
+        f"{_type_line(propose, protocol)}"
         f"Round: {session.round} of {session.max_rounds}\n"
         f"Proposal template: {propose.template_uri or 'unknown'}\n"
         f"{original}"

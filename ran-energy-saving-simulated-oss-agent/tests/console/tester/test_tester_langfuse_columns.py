@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -30,13 +31,24 @@ def _config() -> Config:
 
 def _metrics() -> dict[str, Any]:
     return {
+        "terminal": True,
         "tokens": {
             "input": 1261,
             "cachedInput": 630,
             "output": 2035,
             "total": 3296,
+            "bySide": {
+                "client": {"input": 100, "cachedInput": 20, "output": 50, "total": 150},
+                "server": {"input": 1161, "cachedInput": 610, "output": 1985, "total": 3146},
+            },
+            "excludedClient": {"input": 40, "cachedInput": 10, "output": 20, "total": 60},
         },
-        "negotiation": {"triggered": True, "rounds": 2, "latencyMs": 4200},
+        "negotiation": {
+            "triggered": True,
+            "rounds": 2,
+            "latencyMs": 4200,
+            "decisionAgentMs": 3500,
+        },
         "latency": {"endToEndMs": 9000},
         "clientInterception": {"count": 1},
     }
@@ -56,7 +68,10 @@ def test_the_columns_map_the_metrics_document(monkeypatch: pytest.MonkeyPatch, t
     )
 
     assert note == ""
-    assert values == [1261, 630, 2035, "是", 4200, 9000, 1]
+    assert values == [
+        1261, 630, 2035, "是", 4200, 9000, 1,
+        100, 20, 50, 1161, 610, 1985, 40, 10, 20, 3500,
+    ]
     assert calls == [
         {
             "config": _config(),
@@ -85,7 +100,10 @@ def test_missing_numbers_are_blank_not_zero(monkeypatch: pytest.MonkeyPatch, tmp
     )
 
     assert note == ""
-    assert values == [0, 0, 0, "", "", "", 0]
+    assert values == [
+        0, 0, 0, "", "", "", 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, "",
+    ]
 
 
 def test_an_english_catalog_renders_yes_no_and_failure_notes(
@@ -230,7 +248,119 @@ def test_a_settled_cache_serves_the_cells_without_a_request(
         _config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root
     )
 
-    assert first == second == ([1261, 630, 2035, "是", 4200, 9000, 1], "")
+    assert first == second == (
+        [1261, 630, 2035, "是", 4200, 9000, 1, 100, 20, 50, 1161, 610, 1985, 40, 10, 20, 3500],
+        "",
+    )
+    assert len(calls) == 1
+
+
+def test_a_non_terminal_fetch_is_cached_unsettled_and_refetched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        metrics = _metrics()
+        metrics["terminal"] = False
+        return {"metrics": metrics}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert len(calls) == 2
+
+
+def test_a_cache_without_the_current_version_is_refetched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+    out_root.mkdir(parents=True)
+    (out_root / "metrics.json").write_text(
+        json.dumps(
+            {
+                "traceId": TRACE_ID,
+                "runId": RUN_ID,
+                "settled": True,
+                "metrics": _metrics(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert len(calls) == 1
+
+
+def test_a_version_2_cache_is_refetched_after_the_token_semantics_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+    out_root.mkdir(parents=True)
+    (out_root / "metrics.json").write_text(
+        json.dumps(
+            {
+                "cacheVersion": 2,
+                "traceId": TRACE_ID,
+                "runId": RUN_ID,
+                "settled": True,
+                "metrics": _metrics(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert len(calls) == 1
+
+
+def test_a_version_3_cache_is_refetched_after_the_latency_semantics_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+    out_root.mkdir(parents=True)
+    (out_root / "metrics.json").write_text(
+        json.dumps(
+            {
+                "cacheVersion": 3,
+                "traceId": TRACE_ID,
+                "runId": RUN_ID,
+                "settled": True,
+                "metrics": _metrics(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
     assert len(calls) == 1
 
 

@@ -57,13 +57,64 @@ def _observation(
     proposal: str = "Reduce the throughput target to 2Mbps during the power outage.",
     decision: str = "accept",
     structure_ok: bool | None = True,
+    answer: str = "",
 ) -> ClientQualityObservation:
     return ClientQualityObservation(
         round=round_number,
         proposal=proposal,
         decision=decision,
         structure_ok=structure_ok,
+        answer=answer,
     )
+
+
+def test_a_pure_counter_with_the_expected_value_is_a_pass() -> None:
+    """A pure-A2A answer is a counter; the panel must not fail every round (report G)."""
+    result = judge_client_quality(
+        case=_case([], pure_rounds=["The region is A2ATestRegion."]),
+        observations=[
+            _observation(
+                decision="counter",
+                answer="The region is A2ATestRegion.",
+            )
+        ],
+        protocol="a2a",
+    )
+
+    row = result.rounds[0]
+    assert row.action == "pass"
+    assert row.value == "pass"
+    # Coverage still needs a semantic judge; the row asks for review instead of failing.
+    assert row.quality == "unjudged"
+    assert result.needs_human_review is True
+
+
+def test_a_pure_counter_with_another_value_fails_the_value_check() -> None:
+    result = judge_client_quality(
+        case=_case([], pure_rounds=["The region is A2ATestRegion."]),
+        observations=[
+            _observation(
+                decision="counter",
+                answer="The region is RegionB.",
+            )
+        ],
+        protocol="a2a",
+    )
+
+    row = result.rounds[0]
+    assert row.action == "pass"
+    assert row.value == "fail"
+    assert row.quality == "fail"
+
+
+def test_an_a2at_counter_still_mismatches_an_accept_expectation() -> None:
+    """A2A-T has real performatives; only the pure hop has no accept/reject performative."""
+    result = judge_client_quality(
+        case=_case([_ACCEPT_REPLY]),
+        observations=[_observation(decision="counter")],
+    )
+
+    assert result.rounds[0].action == "fail"
 
 
 def test_a_pure_item_is_judged_against_its_own_protocol_block() -> None:

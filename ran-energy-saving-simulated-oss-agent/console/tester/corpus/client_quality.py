@@ -18,7 +18,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
-from data_model.run_constants import FINAL_STATE_DECISION_UNGROUNDED, FINAL_STATE_INPUT_INVALID
+from data_model.run_constants import (
+    FINAL_STATE_DECISION_UNGROUNDED,
+    FINAL_STATE_INPUT_INVALID,
+    PROTOCOL_A2A_NAME,
+    PROTOCOL_PURE,
+)
+from console.tester.corpus.expectations import compare_negotiation_message
 from console.tester.messages import TesterMessages
 
 #: Per-check / per-row / per-result verdict labels.
@@ -37,6 +43,14 @@ _PRE_SEND_GATE_STATES: Final[frozenset[str]] = frozenset(
 #: The recorded reply wording that marks a refusal. Anything else is read as an acceptance.
 _REJECT_MARKERS: Final[tuple[str, ...]] = ("reject", "not accept", "decline", "refuse")
 
+#: Protocols whose hop has no accept/reject performative: every decision is plain text.
+_PURE_PROTOCOLS: Final[frozenset[str]] = frozenset({PROTOCOL_A2A_NAME, PROTOCOL_PURE})
+
+
+def is_pure_protocol(protocol: str) -> bool:
+    """Return whether the hop sends free text instead of an accept/reject performative."""
+    return protocol in _PURE_PROTOCOLS
+
 
 @dataclass(frozen=True)
 class ClientQualityObservation:
@@ -48,12 +62,14 @@ class ClientQualityObservation:
         decision: decision action (``accept`` / ``reject`` / ``abort`` / ``counter``).
         structure_ok: whether the run dispatched the matching performative; ``None`` when the
             evidence does not say.
+        answer: the outbound text this decision sent, empty when the evidence does not carry it.
     """
 
     round: int = 1
     proposal: str = ""
     decision: str = ""
     structure_ok: bool | None = None
+    answer: str = ""
 
 
 @dataclass
@@ -186,6 +202,7 @@ def _row_for_round(
     *,
     gate_failed: bool,
     gate_reason: str,
+    protocol: str,
     messages: TesterMessages,
 ) -> QualityRound:
     """Build one row from an expected reply and, when present, the observed decision."""
@@ -205,11 +222,17 @@ def _row_for_round(
     if observation is not None and observation.structure_ok is not None:
         row.structure = CHECK_PASS if observation.structure_ok else CHECK_FAIL
     if expected and observation is not None:
-        row.action = (
-            CHECK_PASS
-            if observation.decision.strip().lower() == _expected_action(expected)
-            else CHECK_FAIL
-        )
+        observed = observation.decision.strip().lower()
+        if is_pure_protocol(protocol) and observed == "counter":
+            # The pure hop has no accept/reject performative: a counter is how the client answers
+            # a prose question, not a mismatch with the recorded reply (yellow-zone report G).
+            observed = "accept"
+        row.action = CHECK_PASS if observed == _expected_action(expected) else CHECK_FAIL
+        if observation.answer:
+            matched, _reason = compare_negotiation_message(
+                expected, observation.answer, messages=messages
+            )
+            row.value = CHECK_PASS if matched else CHECK_FAIL
     return row
 
 
@@ -262,6 +285,7 @@ def judge_client_quality(
             observation,
             gate_failed=gate_failed,
             gate_reason=gate_reason,
+            protocol=protocol,
             messages=resolved,
         )
         row.quality = _aggregate(row.checks())

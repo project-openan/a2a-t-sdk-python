@@ -136,6 +136,34 @@ def test_an_accept_below_the_floor_is_refused() -> None:
     assert "below the client's configured minimum" in decision.rationale
 
 
+def test_an_accept_that_takes_the_window_alternative_is_not_refused_by_the_rate_floor() -> None:
+    """A floor below the rate alternative must not veto the allowed window alternative."""
+    decision, outcome = _apply(
+        NegotiationDecision(
+            action="accept",
+            rationale="take the shorter outage instead of the rate",
+            filled_params={"backgroundEvent": "power outage from 08:00 to 12:00"},
+        ),
+        policy=ClientPolicy(min_throughput_mbps=5),
+    )
+
+    assert decision.action == "accept"
+    assert decision.filled_params == {"backgroundEvent": "power outage from 08:00 to 12:00"}
+    assert not any("below the client's configured minimum" in note for note in outcome.notes)
+
+
+def test_agreed_target_keeps_a_segment_already_below_the_offered_rate() -> None:
+    """The cap applies only above it; a 1Mbps segment must not be raised to the offered 2Mbps."""
+    baseline = {
+        **_BASELINE,
+        "guaranteedThroughputTarget": "{08:00~13:00,15Mbps}, {13:00~18:00,1Mbps}",
+    }
+
+    assert agreed_target_value(_propose(), baseline) == (
+        "{08:00-13:00,2Mbps}, {13:00-18:00,1Mbps}"
+    )
+
+
 def test_agreed_target_applies_the_alternative_rate_to_the_outage_window() -> None:
     assert agreed_target_value(_propose(), _BASELINE) == "{08:00-18:00,2Mbps}"
 

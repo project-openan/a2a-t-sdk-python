@@ -8,6 +8,7 @@ that ``conftest.py`` puts on ``sys.path``.
 from __future__ import annotations
 
 import shutil
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -17,24 +18,22 @@ from console.tester.langfuse_export.client import LangfuseClient
 
 TRACE = "9f2c1a7de4b34c0e8a5f2d1c6b9e3a70"
 
-# Workspace-relative temp root: pytest.tmp_path is unusable (the sandbox denies %TEMP%).
-TMP_ROOT = Path("tmp_test_fix")
-
 
 @contextmanager
 def workdir(name: str):
-    """Create ``tmp_test_fix/<name>`` and always remove it afterwards."""
-    path = TMP_ROOT / name
-    shutil.rmtree(path, ignore_errors=True)
-    path.mkdir(parents=True)
+    """Create ``<unique-root>/<name>`` and remove the root afterwards.
+
+    ``tmp_path`` is unusable here (the sandbox denies ``%TEMP%``), and pytest-xdist runs files
+    on several workers, so a fixed path would let one worker delete another's directory. The
+    requested name stays the leaf so callers may still use ``cwd.parent`` safely.
+    """
+    root = Path(tempfile.mkdtemp(prefix="tmp_test_fix_", dir="."))
+    path = root / name
+    path.mkdir()
     try:
         yield path
     finally:
-        shutil.rmtree(path, ignore_errors=True)
-        try:
-            TMP_ROOT.rmdir()
-        except OSError:
-            pass
+        shutil.rmtree(root, ignore_errors=True)
 
 
 # -- raw rows ---------------------------------------------------------------

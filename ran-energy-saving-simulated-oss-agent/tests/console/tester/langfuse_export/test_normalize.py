@@ -41,6 +41,29 @@ def test_usage_falls_back_to_details():
     assert (usage.input, usage.output, usage.total) == (5, 2, 7)
 
 
+def test_usage_does_not_add_cache_to_prompt_total():
+    usage = derive_usage(
+        {
+            "inputUsage": 15158,
+            "outputUsage": 251,
+            "usageDetails": {"input": 8246, "input_cached": 6912, "output": 251, "total": 8497},
+        }
+    )
+    assert (usage.input, usage.output, usage.total) == (8246, 251, 8497)
+
+
+def test_usage_prefers_otel_input_tokens():
+    usage = derive_usage(
+        {
+            "inputUsage": 10672,
+            "outputUsage": 251,
+            "usageDetails": {"input": 6064, "input_cached": 4608, "output": 251},
+            "metadata": {"attributes.gen_ai.usage.input_tokens": "6064"},
+        }
+    )
+    assert usage.input == 6064
+
+
 def test_usage_total_prefers_input_plus_output():
     # real API rows occasionally report total != input + output
     usage = derive_usage({"inputUsage": 8810, "outputUsage": 233, "totalUsage": 5843})

@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from ossagent.negotiation.domain.manual_answer import (
+    is_concession_question,
     missing_item_labels,
-    reports_target_conflict,
-    requires_operator_decision,
     ungrounded_answer_fields,
 )
 
@@ -140,67 +139,105 @@ _YELLOW_ASK_USER = (
 )
 
 
-def test_the_hybrid_feasibility_question_requires_the_operator() -> None:
+def test_the_hybrid_feasibility_question_is_a_concession_question() -> None:
     """A rejection plus a recommended alternative is a business decision, not missing data."""
-    assert requires_operator_decision(_YELLOW_ASK_USER) is True
+    assert is_concession_question(_YELLOW_ASK_USER) is True
 
 
-def test_a_confirmation_question_requires_the_operator() -> None:
-    assert requires_operator_decision("Not feasible, please confirm.") is True
+def test_a_confirmation_question_is_a_concession_question() -> None:
+    assert is_concession_question("Not feasible, please confirm.") is True
 
 
-def test_a_plain_information_request_stays_automatic() -> None:
-    assert requires_operator_decision("Which region?") is False
-    assert requires_operator_decision(
+def test_a_plain_information_request_is_not_a_concession_question() -> None:
+    assert is_concession_question("Which region?") is False
+    assert is_concession_question(
         "Energy saving region is missing. Please provide the region name."
     ) is False
 
 
-def test_a_limit_mention_without_an_alternative_is_not_a_decision() -> None:
-    assert requires_operator_decision(
+def test_a_limit_mention_without_an_alternative_is_not_a_concession_question() -> None:
+    assert is_concession_question(
         "Rate 10Mbps exceeds the configured limit. Please provide the correct rate."
     ) is False
 
 
-def test_common_vendor_rejection_phrasings_require_the_operator() -> None:
-    """The gate is a denylist of shapes; every known rejection phrasing must be covered."""
+def test_the_case_30_confirmation_is_a_concession_question() -> None:
+    """The field sentence asks for a rate; it is a feasibility objection, not a target type."""
+    assert is_concession_question(
+        "The requested power outage scenario (08:00-10:00 and 15:00-18:00) conflicts with the "
+        "feasibility constraints. Please confirm the rate you want to use for the power outage "
+        "period."
+    )
+
+
+def test_a_plan_less_objection_is_a_concession_question() -> None:
+    assert is_concession_question("Not feasible, please confirm")
+    assert is_concession_question(
+        "The guaranteed throughput of 15 Mbps is not feasible. Please confirm the rate and time "
+        "range."
+    )
+
+
+def test_a_target_correction_is_not_a_concession_question() -> None:
+    assert is_concession_question(
+        "Overlapping time periods in the rate guarantee target prevent determining a unique "
+        "target for the overlap."
+    ) is False
+    assert is_concession_question(
+        "Please confirm the corrected non-overlapping time windows for the target."
+    ) is False
+
+
+def test_a_target_correction_with_please_confirm_is_not_a_concession_question() -> None:
+    """The overlap sentence mentions a rate target; the overlap still makes it a correction."""
+    assert is_concession_question(
+        "Overlapping time periods in the rate guarantee target prevent determining a unique "
+        "target for the overlap. Please confirm."
+    ) is False
+
+
+def test_a_long_window_for_an_entity_is_a_concession_question() -> None:
+    """A window/duration objection is a concession even when the sentence names a cell or site."""
+    assert is_concession_question(
+        "The requested window is too long for this cell."
+    ) is True
+    assert is_concession_question(
+        "The requested 10h duration is too long for this cell."
+    ) is True
+    assert is_concession_question(
+        "The requested window cannot be supported for this site."
+    ) is True
+
+
+def test_an_entity_confirmation_is_not_a_concession_question() -> None:
+    assert is_concession_question("Please confirm the served region for this request.") is False
+    assert is_concession_question("Which region?") is False
+    assert is_concession_question(
+        "The requested area is not available. Please confirm the area."
+    ) is False
+    assert is_concession_question(
+        "The requested region is not served. Which region should the plan use?"
+    ) is False
+    assert is_concession_question(None) is False
+
+
+def test_common_vendor_rejection_phrasings_are_concession_questions() -> None:
+    """The old operator gate's coverage is preserved by the semantic predicate."""
     for content in (
         "The requested outage window cannot be supported. What would you prefer?",
         "The requested 10h outage is too long for this cell.",
         "Please lower the rate for the 08:00-18:00 window.",
         "Please reduce the outage duration to four hours.",
         "该停电窗口无法支持，请调整速率。",
+        "The activation time 00:00~06:00 is not available. Available test window: 00:00~24:00.",
     ):
-        assert requires_operator_decision(content) is True, content
+        assert is_concession_question(content) is True, content
 
 
-def test_an_information_request_without_a_plan_change_stays_automatic() -> None:
+def test_an_information_request_without_a_plan_change_is_not_a_concession_question() -> None:
     for content in (
         "Please provide the region name.",
         "Which cell should the plan apply to?",
         "Energy saving region is missing.",
     ):
-        assert requires_operator_decision(content) is False, content
-
-
-def test_a_target_conflict_is_reported_as_a_target_question() -> None:
-    """The real EMS reports a broken target; the client corrects it instead of supplying a value."""
-    assert reports_target_conflict(
-        "Overlapping time periods in the rate guarantee target prevent determining a unique "
-        "target for the overlap."
-    )
-    assert reports_target_conflict("The time windows overlap between 11:00 and 12:00.")
-    assert reports_target_conflict("速率保证目标的时间段存在重叠，无法确定唯一目标。")
-
-
-def test_an_information_request_is_not_a_target_conflict() -> None:
-    assert reports_target_conflict("Which region?") is False
-    assert reports_target_conflict("Please provide the site name.") is False
-    assert reports_target_conflict(None) is False
-
-
-def test_a_vendor_unavailable_window_requires_the_operator() -> None:
-    """The simulator's vendor-shaped wording must not slip through the prose gate."""
-    assert requires_operator_decision(
-        "The activation time 00:00~06:00 is not available. Available test window: 00:00~24:00."
-    ) is True
+        assert is_concession_question(content) is False, content

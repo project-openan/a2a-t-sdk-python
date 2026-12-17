@@ -323,14 +323,49 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_header_negotiation_latency": "协商时延(ms)",
         "langfuse_header_end_to_end_latency": "端到端时延(ms)",
         "langfuse_header_client_interceptions": "客户端拦截次数",
-        "langfuse_note_input_tokens": "Langfuse tokens.input（Gross：含缓存；含 a2a-t-server 侧用量）",
+        "langfuse_header_client_input_tokens": "客户端输入token",
+        "langfuse_header_client_cached_input_tokens": "客户端输入缓存token",
+        "langfuse_header_client_output_tokens": "客户端输出token",
+        "langfuse_header_server_input_tokens": "服务端输入token",
+        "langfuse_header_server_cached_input_tokens": "服务端输入缓存token",
+        "langfuse_header_server_output_tokens": "服务端输出token",
+        "langfuse_header_decision_agent_input_tokens": "决策agent输入token",
+        "langfuse_header_decision_agent_cached_input_tokens": "决策agent输入缓存token",
+        "langfuse_header_decision_agent_output_tokens": "决策agent输出token",
+        "langfuse_header_decision_agent_latency": "决策agent耗时(ms)",
+        "langfuse_note_input_tokens": (
+            "Langfuse tokens.input（总列 = 客户端 SDK + 服务端，不含决策 agent；"
+            "客户端不含缓存，服务端 OTel 原始 input 为 Gross 含缓存）"
+        ),
         "langfuse_note_cached_input_tokens": "Langfuse tokens.cachedInput（输入 token 的子集，不重复相加）",
         "langfuse_note_output_tokens": "Langfuse tokens.output（客户端与服务端合计）",
+        "langfuse_note_client_input_tokens": (
+            "Langfuse tokens.bySide.client.input（客户端 SDK 侧，不含决策 agent）"
+        ),
+        "langfuse_note_client_cached_input_tokens": (
+            "Langfuse tokens.bySide.client.cachedInput（输入 token 的子集）"
+        ),
+        "langfuse_note_client_output_tokens": "Langfuse tokens.bySide.client.output",
+        "langfuse_note_server_input_tokens": (
+            "Langfuse tokens.bySide.server.input（a2a-t-server 原始 OTel，含缓存）"
+        ),
+        "langfuse_note_server_cached_input_tokens": "Langfuse tokens.bySide.server.cachedInput",
+        "langfuse_note_server_output_tokens": "Langfuse tokens.bySide.server.output",
+        "langfuse_note_decision_agent_input_tokens": (
+            "Langfuse tokens.excludedClient.input（客户端决策 agent，单列，不计入总列）"
+        ),
+        "langfuse_note_decision_agent_cached_input_tokens": "Langfuse tokens.excludedClient.cachedInput",
+        "langfuse_note_decision_agent_output_tokens": "Langfuse tokens.excludedClient.output",
+        "langfuse_note_decision_agent_latency": (
+            "Σ(LLM call · client_decision_agent 时长)，单列，不计入协商时延；"
+            "逐轮与原始 span 见 negotiation.roundsDetail / decisionAgentSpans"
+        ),
         "langfuse_note_negotiation_triggered": (
             "服务端 INPUT_REQUIRED、客户端协商事件或 run 元数据任一存在即为「是」"
         ),
         "langfuse_note_negotiation_latency": (
-            "Σ(S3 + S4 + S8 + S7)，只统计完整轮次；纯 A2A 用服务端 SendMessage 时长和"
+            "Σ(S3 + S4 + S8 + S7)，只统计完整轮次；S4 不含决策 agent LLM（见决策agent耗时列）；"
+            "纯 A2A 用服务端 SendMessage 时长和"
         ),
         "langfuse_note_end_to_end_latency": (
             "taskCreatedAt − receivedAt；只到建任务，不是整条用例耗时"
@@ -720,8 +755,19 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_header_negotiation_latency": "negotiation latency(ms)",
         "langfuse_header_end_to_end_latency": "end-to-end latency(ms)",
         "langfuse_header_client_interceptions": "client interceptions",
+        "langfuse_header_client_input_tokens": "client input tokens",
+        "langfuse_header_client_cached_input_tokens": "client cached input tokens",
+        "langfuse_header_client_output_tokens": "client output tokens",
+        "langfuse_header_server_input_tokens": "server input tokens",
+        "langfuse_header_server_cached_input_tokens": "server cached input tokens",
+        "langfuse_header_server_output_tokens": "server output tokens",
+        "langfuse_header_decision_agent_input_tokens": "decision agent input tokens",
+        "langfuse_header_decision_agent_cached_input_tokens": "decision agent cached input tokens",
+        "langfuse_header_decision_agent_output_tokens": "decision agent output tokens",
+        "langfuse_header_decision_agent_latency": "decision agent latency(ms)",
         "langfuse_note_input_tokens": (
-            "Langfuse tokens.input (gross: includes cache; includes a2a-t-server usage)"
+            "Langfuse tokens.input (total = client SDK + server, excluding the decision agent; "
+            "client prompt input excludes cache; server OTel input is gross including cache)"
         ),
         "langfuse_note_cached_input_tokens": (
             "Langfuse tokens.cachedInput (a subset of input tokens, not added again)"
@@ -729,13 +775,35 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_note_output_tokens": (
             "Langfuse tokens.output (client and server combined)"
         ),
+        "langfuse_note_client_input_tokens": (
+            "Langfuse tokens.bySide.client.input (client SDK side, excluding the decision agent)"
+        ),
+        "langfuse_note_client_cached_input_tokens": (
+            "Langfuse tokens.bySide.client.cachedInput (a subset of input tokens)"
+        ),
+        "langfuse_note_client_output_tokens": "Langfuse tokens.bySide.client.output",
+        "langfuse_note_server_input_tokens": (
+            "Langfuse tokens.bySide.server.input (a2a-t-server raw OTel, including cache)"
+        ),
+        "langfuse_note_server_cached_input_tokens": "Langfuse tokens.bySide.server.cachedInput",
+        "langfuse_note_server_output_tokens": "Langfuse tokens.bySide.server.output",
+        "langfuse_note_decision_agent_input_tokens": (
+            "Langfuse tokens.excludedClient.input (client decision agent, separate, not in total)"
+        ),
+        "langfuse_note_decision_agent_cached_input_tokens": "Langfuse tokens.excludedClient.cachedInput",
+        "langfuse_note_decision_agent_output_tokens": "Langfuse tokens.excludedClient.output",
+        "langfuse_note_decision_agent_latency": (
+            "sum of LLM call · client_decision_agent durations, separate, not included in "
+            "negotiation latency; per-round and raw spans in negotiation.roundsDetail / "
+            "decisionAgentSpans"
+        ),
         "langfuse_note_negotiation_triggered": (
             "yes when any of server INPUT_REQUIRED, a client negotiation event or run "
             "metadata exists"
         ),
         "langfuse_note_negotiation_latency": (
-            "Σ(S3 + S4 + S8 + S7), complete rounds only; pure A2A uses the server "
-            "SendMessage duration sum"
+            "Σ(S3 + S4 + S8 + S7), complete rounds only; S4 excludes the decision-agent LLM "
+            "(see decision agent latency); pure A2A uses the server SendMessage duration sum"
         ),
         "langfuse_note_end_to_end_latency": (
             "taskCreatedAt − receivedAt; ends at task creation, not the whole case"

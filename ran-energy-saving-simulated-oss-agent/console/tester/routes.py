@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
+from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 from typing import Any, Final
@@ -27,6 +28,7 @@ from console.shared.request_source import request_source
 
 from console.tester.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog, CatalogReloadError
 from console.tester.langfuse_columns import TRACE_COLUMN_COUNT, build_trace_columns
+from console.tester.langfuse_export.normalize import parse_dt
 from console.tester.messages import TesterMessages
 from console.tester.report import write_report
 from console.tester.constants import (
@@ -36,6 +38,7 @@ from console.tester.constants import (
     DEFAULT_WORKING_TIMEOUT_SECONDS,
     MAX_CONCURRENCY,
     MAX_ROUNDS,
+    TRACE_PREFETCH_DELAY_SECONDS,
 )
 from console.tester.coercion import validate_concurrency, validate_rounds
 from console.tester.service import EvalBatchManager
@@ -421,6 +424,13 @@ def build_tester_routes(
         batch_messages = TesterMessages(str(snapshot.get("language") or LANGUAGE_ZH))
         trace_columns = None
         if langfuse_columns == "1" or (langfuse_columns == "auto" and trace_config is not None):
+            if trace_config is not None:
+                # Langfuse/the server can report spans seconds after the run ends. Wait the same
+                # window as the background prefetch, so an immediate export does not cache a trace
+                # without its late server spans.
+                delay = _trace_settle_delay(snapshot)
+                if delay > 0:
+                    await asyncio.sleep(delay)
             trace_columns = await asyncio.to_thread(
                 _trace_columns, snapshot, trace_config, runs_dir, batch_messages
             )
@@ -598,6 +608,27 @@ def _str_list(value: object, name: str, messages: TesterMessages) -> list[str]:
     if not result:
         raise ValueError(messages.get("list_must_not_be_empty", name=name))
     return result
+
+
+def _trace_settle_delay(
+    snapshot: Mapping[str, Any], *, now: datetime | None = None
+) -> float:
+    """Return how long an export must still wait for the server's late Langfuse spans.
+
+    The background prefetch already waits ``TRACE_PREFETCH_DELAY_SECONDS`` after each run. An
+    export taken immediately after the batch finishes bypasses that wait and can cache a trace
+    without the server spans that arrive late, so it waits the remaining part of the same window.
+    A batch that is still running, or one without a readable ``finishedAt``, is not delayed.
+    """
+    finished_at = snapshot.get("finishedAt")
+    parsed = parse_dt(finished_at) if isinstance(finished_at, str) else None
+    if parsed is None:
+        return 0.0
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    reference = now or datetime.now(timezone.utc)
+    elapsed = (reference - parsed).total_seconds()
+    return max(0.0, min(TRACE_PREFETCH_DELAY_SECONDS, TRACE_PREFETCH_DELAY_SECONDS - elapsed))
 
 
 def _trace_columns(

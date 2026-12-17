@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from ossagent.negotiation.domain.grounding import find_ungrounded, grounding_reask_text, server_target_rates
+from ossagent.negotiation.domain.grounding import (
+    find_ungrounded,
+    grounding_reask_text,
+    server_alternative_rates,
+    server_target_rates,
+)
 from data_model.models import NegotiationAreaOption, NegotiationOptions, NegotiationProposeView
 
 _TARGET = "{00:00~07:00,2Mbps}, {07:00~23:00,20Mbps}, {23:00~24:00,2Mbps}"
@@ -269,3 +274,84 @@ def test_a_proposal_written_in_mbit_per_second_grounds_a_mbps_target() -> None:
     )
 
     assert ungrounded == []
+
+
+#: The real EMS reply of blue-zone case 28 R2: it restates the client's corrected target.
+_CASE_28_R2 = (
+    "Not feasible, please confirm.\n"
+    "The task is to modify the guaranteed bandwidth for LTE_RF_1039 and "
+    "NRDT_Peru_102_63_21_15 in A2ATestRegion during a power outage scenario (08:00–18:00).\n"
+    "Current targets:\n"
+    "- 10 Mbps from 08:00 to 11:00\n"
+    "- 5 Mbps from 11:00 to 18:00\n"
+    "Please confirm whether you still want to proceed with these targets, or provide adjusted "
+    "rates/time ranges that are feasible."
+)
+
+#: The real EMS reply of blue-zone case 30 R1: it restates the requested rate.
+_CASE_30_R1 = (
+    "Not feasible, please confirm. The task is to modify the guaranteed bandwidth for "
+    "LTE_RF_1039 and NRDT_Peru_102_63_21_15 in A2ATestRegion during a power outage scenario. "
+    "The current rate target is 15 Mbps during 08:00-10:00 and 15 Mbps during 15:00-18:00. "
+    "Please provide the rate and time range in HH:MM-HH:MM format that you would like to use."
+)
+
+
+def test_a_reply_that_restates_the_current_targets_offers_no_rate() -> None:
+    """Blue-zone case 28 R2: ``Current targets`` bullets are the client's own value, not an offer."""
+    assert server_target_rates(_propose(_CASE_28_R2)) == set()
+
+
+def test_a_reply_that_restates_the_current_rate_offers_no_rate() -> None:
+    """Blue-zone case 30 R1: ``current rate target is 15 Mbps`` is an echo, not an alternative."""
+    assert server_target_rates(_propose(_CASE_30_R1)) == set()
+
+
+def test_an_echo_followed_by_a_real_offer_keeps_the_offered_rate() -> None:
+    """A sentence that states the echo and then offers an alternative must keep the offer."""
+    propose = _propose(
+        "Your current target is 10Mbps; we can support 2Mbps for the outage period."
+    )
+
+    assert server_target_rates(propose) == {2.0}
+
+
+#: The real EMS reply of yellow-zone case 28 R2 (2026-12-17): it rejects the corrected target
+#: and lists the client's own proposed rates under a ``Current setup`` block.
+_CASE_28_R2_PROPOSED_RATES = (
+    "Not feasible, please confirm. The requested values need a small adjustment before this task "
+    "can continue.\n\n"
+    "Task: Modify energy-saving settings for LTE_RF_1039 and NRDT_Peru_102_63_21_15 in "
+    "A2ATestRegion during a power outage from 08:00 to 18:00.\n\n"
+    "Current setup:\n"
+    "- Sites: LTE_RF_1039, NRDT_Peru_102_63_21_15\n"
+    "- Scenario: Power outage (08:00–18:00)\n"
+    "- Proposed rates:\n"
+    "  - 10 Mbps from 08:00–12:00\n"
+    "  - 5 Mbps from 12:00–18:00\n\n"
+    "Please provide the corrected rate and time range in the format:\n"
+    "- Rate: <rate in Mbps>\n"
+    "- Time range: <HH:MM–HH:MM>\n\n"
+    "I will merge your values, re-validate, and submit the task once it passes."
+)
+
+
+def test_a_current_setup_proposed_rates_block_is_an_echo_not_an_offer() -> None:
+    """Yellow-zone case 28 R2: ``Current setup / Proposed rates`` restates the client target."""
+    assert server_target_rates(_propose(_CASE_28_R2_PROPOSED_RATES)) == set()
+
+
+def test_alternative_rates_ignore_an_echo_equal_to_the_clients_current_rates() -> None:
+    propose = _propose(
+        "Not feasible, please confirm. Proposed rates: - 10 Mbps from 08:00–12:00\n"
+        "- 5 Mbps from 12:00–18:00"
+    )
+
+    assert server_target_rates(propose) == {10.0, 5.0}
+    assert server_alternative_rates(propose, client_rates={10.0, 5.0}) == set()
+
+
+def test_alternative_rates_keep_a_rate_the_client_did_not_propose() -> None:
+    propose = _propose("Not feasible, please confirm. Proposed rates: - 2 Mbps from 08:00–18:00")
+
+    assert server_alternative_rates(propose, client_rates={10.0, 5.0}) == {2.0}

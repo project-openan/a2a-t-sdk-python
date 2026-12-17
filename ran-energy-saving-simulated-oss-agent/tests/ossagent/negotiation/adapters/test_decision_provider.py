@@ -37,7 +37,7 @@ from ossagent.negotiation.adapters import (
     decision_session_prefix,
     sweep_stale_sessions,
 )
-from ossagent.a2a.a2at_client.protocol.pure_view import pure_proposal_view
+from ossagent.a2a.a2at_client.protocol.pure_view import KIND_UNTAGGED, pure_proposal_view
 from data_model.models import DecisionBasis, NegotiationDecision, NegotiationProposeView
 from data_model.run_constants import PROTOCOL_PURE
 
@@ -291,8 +291,8 @@ def test_build_decision_prompt_names_the_protocol_of_the_hop() -> None:
 
 def test_a_plan_less_pure_question_requires_a_concession_step() -> None:
     """The terse confirmation must not be answered with a refusal."""
-    propose = _view("feasibility", content="Not feasible, please confirm").model_copy(
-        update={"parameters": {"pureConfirmation": True}}
+    propose = _view(KIND_UNTAGGED, content="Not feasible, please confirm").model_copy(
+        update={"parameters": {"pureConcession": True}}
     )
 
     prompt = build_decision_prompt(propose, _session(1), protocol=PROTOCOL_PURE)
@@ -372,6 +372,48 @@ def test_the_instruction_carries_the_protocol_reply_channel() -> None:
     assert "Reply channel: A2A-T" not in pure
     assert "Reply channel: A2A-T" in a2a_t
     assert "Reply channel: standard A2A" not in a2a_t
+
+
+def test_a_pure_prompt_names_no_negotiation_type() -> None:
+    pure = build_decision_prompt(_view(kind=KIND_UNTAGGED), _session(1), protocol=PROTOCOL_PURE)
+
+    assert "Negotiation type: none (standard A2A has no negotiation-type extension)" in pure
+    assert "Negotiation type: untagged" not in pure
+    assert "apply the rule set it describes" in pure
+
+
+def test_the_a2at_prompt_still_names_its_metadata_kind() -> None:
+    a2a_t = build_decision_prompt(_view(kind="feasibility"), _session(1))
+
+    assert "Negotiation type: feasibility" in a2a_t
+
+
+def test_the_pure_concession_fact_uses_the_semantic_name() -> None:
+    view = _view(kind=KIND_UNTAGGED).model_copy(
+        update={"parameters": {"pureConcession": True}}
+    )
+    pure = build_decision_prompt(view, _session(1), protocol=PROTOCOL_PURE)
+
+    assert "The client names its own next concession step" in pure
+
+
+def test_the_pure_reply_example_asks_for_the_changed_site() -> None:
+    """The model copied the site-less example, so case 29's body never named LTE_RF_1039."""
+    pure = build_decision_instruction("OUTPUT CONTRACT", protocol=PROTOCOL_PURE)
+
+    assert "The example shows the shape only" in pure
+    assert "name the site or segment whose value changes" in pure
+    assert "Set the guaranteed throughput targets: HH:MM-HH:MM→NMbps" in pure
+    assert "listing every segment of the revised target" in pure
+
+
+def test_the_instruction_requires_the_action_and_rationale_to_agree() -> None:
+    """The model wrote 'rather than reject' in its rationale and still returned reject."""
+    from ossagent.negotiation.adapters.model import DECISION_INSTRUCTION
+
+    assert "check that `action` and `rationale` agree" in DECISION_INSTRUCTION
+    assert "must not accompany" in DECISION_INSTRUCTION
+    assert "standard A2A renders" in DECISION_INSTRUCTION
 
 
 def test_build_decision_prompt_carries_the_client_policy() -> None:

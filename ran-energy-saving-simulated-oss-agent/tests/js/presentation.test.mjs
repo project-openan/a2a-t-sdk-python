@@ -28,6 +28,7 @@ import {
   stageOf,
   traceDirection,
   traceStageKey,
+  traceSub,
 } from "../../console/chat/static/js/state.js";
 import {
   clear as clearChain,
@@ -2471,3 +2472,7 @@ applyFrame(rejectRun, {
 const rejectCard = decisionCard(rejectRun, copy);
 assert.equal(rejectCard.recommendationView.rows.length, 0);
 assert.equal(rejectCard.recommendationView.emptyLabel, copy.decision.reject);
+
+// An untagged standard-A2A proposal has no negotiation type; its trace row shows the human label.
+assert.equal(traceSub({ kind: "message", negotiationType: "untagged" }), "standard A2A");
+assert.equal(traceSub({ kind: "message", negotiationType: "feasibility" }), "feasibility");

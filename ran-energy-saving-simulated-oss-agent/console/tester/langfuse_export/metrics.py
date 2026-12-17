@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from .normalize import parse_dt
+from .normalize import parse_dt, prompt_input_tokens
 
 SCHEMA_VERSION = 1
 
@@ -309,26 +309,40 @@ def _client_interceptions(rows: list[dict[str, Any]], trace_id: str | None) -> d
     }
 
 
+def _cached_tokens(row: dict[str, Any], details: dict[str, Any]) -> int:
+    """Resolve the cached-input subset from the client or server field spelling."""
+    cached = _as_int(details.get("input_cached"))
+    if cached is None:
+        cached = _as_int(details.get("input_cached_tokens"))
+    if cached is None:
+        meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        cached = _as_int(meta.get("attributes.gen_ai.usage.cache_read.input_tokens"))
+        if cached is None:
+            cached = _as_int(meta.get("attributes.gen_ai.usage.input_cached_tokens"))
+        if cached is None:
+            cached = _as_int(meta.get("tokens.cached"))
+    return cached or 0
+
+
 def _row_usage(row: dict[str, Any]) -> dict[str, int] | None:
     """Token counts for one row: usageDetails first, then OpenTelemetry attributes.
 
-    Gross model: ``input`` is the total prompt input and includes the cached tokens;
-    ``cachedInput`` is a subset of it (reported for analysis, never added again).
-    ``total = input + output`` for every source.
+    ``input`` is the prompt input resolved once: the OTel ``input_tokens`` attribute when
+    present, else ``usageDetails.input`` when ``inputUsage`` only aggregates it with the cache,
+    else ``inputUsage``, else ``input + input_cached``. ``cachedInput`` is reported separately
+    and never added again. ``total = input + output`` for every source.
     """
     details = row.get("usageDetails")
-    if isinstance(details, dict) and details:
-        # Client model is Gross (same as server): input includes cache.
-        cached = _as_int(details.get("input_cached")) or 0
-        input_tokens = _as_int(details.get("input")) or 0
-        input_usage = _as_int(row.get("inputUsage"))
-        gross_input = input_usage if input_usage is not None else input_tokens + cached
+    details = details if isinstance(details, dict) else {}
+    if details:
+        cached = _cached_tokens(row, details)
+        prompt_input = prompt_input_tokens(row, details, cached) or 0
         output_tokens = _as_int(details.get("output")) or 0
         return {
-            "input": gross_input,
+            "input": prompt_input,
             "cachedInput": cached,
             "output": output_tokens,
-            "total": gross_input + output_tokens,
+            "total": prompt_input + output_tokens,
         }
     top_input = _as_int(row.get("inputUsage")) or 0
     top_output = _as_int(row.get("outputUsage")) or 0
@@ -345,9 +359,7 @@ def _row_usage(row: dict[str, Any]) -> dict[str, int] | None:
     if isinstance(meta, dict):
         input_tokens = _as_int(meta.get("attributes.gen_ai.usage.input_tokens"))
         output_tokens = _as_int(meta.get("attributes.gen_ai.usage.output_tokens"))
-        cached = _as_int(meta.get("attributes.gen_ai.usage.cache_read.input_tokens"))
-        if cached is None:
-            cached = _as_int(meta.get("attributes.gen_ai.usage.input_cached_tokens")) or _as_int(meta.get("tokens.cached")) or 0
+        cached = _cached_tokens(row, details)
         if input_tokens is not None or output_tokens is not None:
             input_tokens = input_tokens or 0
             output_tokens = output_tokens or 0
@@ -391,18 +403,20 @@ def _token_sums(rows: list[dict[str, Any]]) -> tuple[dict[str, Any], bool]:
             by_id[row_id] = row
             usages[row_id] = values
 
-    # Issue #15: a server ``SendMessage`` aggregates the usage of its nested
-    # ``SendMessage-pushNotification`` / ``SendMessage-negotiation`` generation.
-    # Count the parent only, so the same LLM call is never summed twice (the two
-    # numbers may even differ slightly).
+    # A server ``SendMessage`` may repeat its nested generation's usage as an aggregate. The
+    # generation is the real LLM call, so prefer it: when a known nested generation carries
+    # usage under a ``SendMessage`` parent, skip the parent. The two numbers may differ (the
+    # parent is an estimate); the generation's OTel usage is authoritative.
     for row in rows:
         if _as_text(row.get("name")) not in _NESTED_SERVER_GENERATIONS:
             continue
-        parent_id = _as_text(row.get("parentObservationId"))
         row_id = _as_text(row.get("id"))
-        parent = by_id.get(parent_id) if parent_id else None
-        if row_id and parent is not None and _as_text(parent.get("name")) == _SERVER_AGENT:
-            skipped.add(row_id)
+        parent_id = _as_text(row.get("parentObservationId"))
+        if not row_id or row_id not in usages or not parent_id:
+            continue
+        parent = by_id.get(parent_id)
+        if parent is not None and _as_text(parent.get("name")) == _SERVER_AGENT:
+            skipped.add(parent_id)
 
     for row_id, row in by_id.items():
         if row_id in skipped:
@@ -654,6 +668,26 @@ def _ms_between_dt(start: datetime | None, end: datetime | None) -> int | None:
     return int(round((end - start).total_seconds() * 1000))
 
 
+_CONTAINER_ROW_PREFIXES = ("run ·", "workflow ·", "creation ·", "phase ·")
+
+
+def _is_container_row(row: dict[str, Any]) -> bool:
+    """Return whether one row is a structural container rather than leaf work.
+
+    The Langfuse app root (``creation · ...``) and the reduced-level phase/round
+    grouping spans cover the whole run or phase; counting their duration as client
+    activity would fill every S4/S7 window and hide the excluded decision-agent LLM.
+    """
+    name = str(row.get("name") or "")
+    if name in {"trace opened", "run opened"}:
+        return True
+    if name.startswith(_CONTAINER_ROW_PREFIXES):
+        return True
+    if name.startswith("round ") and name[6:].isdigit():
+        return True
+    return _as_bool(_meta(row, "attributes.langfuse.internal.is_app_root")) is True
+
+
 def _activity_ms(
     rows: list[dict[str, Any]],
     start: datetime | None,
@@ -665,8 +699,7 @@ def _activity_ms(
         return None
     intervals: list[tuple[datetime, datetime]] = []
     for row in rows:
-        name = str(row.get("name") or "")
-        if name.startswith("run ·") or name.startswith("workflow ·") or name == "trace opened":
+        if _is_container_row(row):
             continue
         if _as_text(row.get("type")) == "EVENT":
             continue
@@ -949,6 +982,92 @@ def _server_send_durations(rows: list[dict[str, Any]]) -> list[int]:
     return [duration for _, duration in durations]
 
 
+def _is_decision_agent_llm(row: dict[str, Any]) -> bool:
+    """Return whether one client LLM row belongs to the decision-agent stage."""
+    if _row_side(row) == "server":
+        return False
+    if _as_text(_meta(row, "kind")) != "llm":
+        return False
+    stage = _as_text(_meta(row, "stage")) or ""
+    return stage == "client_decision_agent" or stage.startswith("client_decision")
+
+
+def _decision_agent_timings(
+    rows: list[dict[str, Any]],
+) -> tuple[int | None, int, list[dict[str, Any]]]:
+    """Collect the client decision-agent LLM spans and assign each to a negotiation round."""
+    ordered = sorted(rows, key=_row_sort_key)
+    decisions: list[tuple[datetime, int]] = []
+    requested: list[tuple[datetime, int]] = []
+    decision_count = 0
+    request_count = 0
+    for row in ordered:
+        kind = _as_text(_meta(row, "kind"))
+        at = _start(row)
+        if at is None:
+            continue
+        if kind in DECISION_KINDS:
+            decision_count += 1
+            round_no = _as_int(_meta(row, "round"))
+            decisions.append((at, round_no if round_no is not None else decision_count))
+        elif kind == "decision_requested":
+            request_count += 1
+            round_no = _as_int(_meta(row, "round"))
+            requested.append((at, round_no if round_no is not None else request_count))
+
+    spans: list[dict[str, Any]] = []
+    for row in ordered:
+        if not _is_decision_agent_llm(row):
+            continue
+        start = _start(row)
+        end = parse_dt(row.get("endTime"))
+        if start is None or end is None or end < start:
+            continue
+        round_no = _as_int(_meta(row, "round"))
+        if round_no is None:
+            round_no = next((candidate for at, candidate in decisions if at >= start), None)
+        if round_no is None:
+            round_no = next(
+                (candidate for at, candidate in reversed(requested) if at <= start), None
+            )
+        spans.append(
+            {
+                "round": round_no,
+                "startedAt": _iso(start),
+                "endedAt": _iso(end),
+                "durationMs": _ms_between_dt(start, end),
+            }
+        )
+    if not spans:
+        return None, 0, []
+    total = sum(int(span["durationMs"]) for span in spans)
+    return total, len(spans), spans
+
+
+def _attach_decision_agent_timings(
+    negotiation: dict[str, Any], rows: list[dict[str, Any]]
+) -> None:
+    """Expose the decision-agent duration separately from the negotiation latency."""
+    total, calls, spans = _decision_agent_timings(rows)
+    negotiation["decisionAgentMs"] = total
+    negotiation["decisionAgentCalls"] = calls
+    negotiation["decisionAgentSpans"] = spans
+    per_round: dict[int, dict[str, int]] = {}
+    for span in spans:
+        round_no = span.get("round")
+        if isinstance(round_no, int):
+            bucket = per_round.setdefault(round_no, {"ms": 0, "calls": 0})
+            bucket["ms"] += int(span["durationMs"])
+            bucket["calls"] += 1
+    for entry in negotiation.get("roundsDetail") or []:
+        if not isinstance(entry, dict):
+            continue
+        round_no = entry.get("round")
+        bucket = per_round.get(round_no) if isinstance(round_no, int) else None
+        entry["decisionAgentMs"] = bucket["ms"] if bucket is not None else None
+        entry["decisionAgentCalls"] = bucket["calls"] if bucket is not None else 0
+
+
 def build_metrics(
     rows: list[dict[str, Any]],
     trace_id: str | None = None,
@@ -1119,6 +1238,7 @@ def build_metrics(
         )
     if negotiation["rounds"] and negotiation["latencyMs"] is None:
         warnings.append("negotiation rounds found but latency could not be computed")
+    _attach_decision_agent_timings(negotiation, run_rows)
 
     counts = {
         "observations": len(rows),
@@ -1138,9 +1258,21 @@ def build_metrics(
     }
     interceptions = _client_interceptions(rows, trace_id)
     counts["clientInterceptions"] = interceptions["count"]
+    terminal = any(
+        _as_text(_meta(row, "kind")) == "finished"
+        or (
+            _as_text(_meta(row, "kind")) == "status"
+            and (
+                "task modification succeeded" in str(row.get("name") or "").lower()
+                or "task creation succeeded" in str(row.get("name") or "").lower()
+            )
+        )
+        for row in audit_rows
+    )
 
     return {
         "schemaVersion": SCHEMA_VERSION,
+        "terminal": terminal,
         "traceId": trace_id or next((row.get("traceId") for row in rows if row.get("traceId")), None),
         "runId": selected_run_id or run_meta.get("runId"),
         "attemptCount": len(attempt_run_ids),
@@ -1184,7 +1316,8 @@ def build_metrics(
             "requestSentAt": "first message_sent.startTime",
             "taskCreatedAt": "task_created.startTime",
             "endToEndMs": "taskCreatedAt - receivedAt",
-            "tokens": "gross input (usageDetails.input + input_cached, else inputUsage, else OTel input_tokens which already includes cache) per side; cachedInput is a subset and total = input + output",
+            "terminal": "a Run finished span or a task modification/creation succeeded status row is present; the tester cache only settles on it",
+            "tokens": "prompt input resolved once per side (OTel input_tokens, else usageDetails.input when inputUsage == input + input_cached, else inputUsage, else input + input_cached); cachedInput is reported separately and total = input + output",
             "chainId": "metadata.chainId, else trace.sessionId",
             "counts.clientObservations": "run rows (metadata.runId == traceId) with metadata.side == client; side=server rows still feed task_created/status timestamps but are counted separately",
             "negotiation.rounds": "max(distinct rounds from propose/negotiation_started/decision, run metadata rounds)",
@@ -1192,7 +1325,8 @@ def build_metrics(
             "negotiation.notifiedAt": "decision_requested startTime when present (full level), else the client propose startTime (same instant the operator is notified)",
             "negotiation.negotiationStartedAt": "client negotiation_started span, else the a2a-t-server SendMessage/SendMessage-negotiation start (server clock, not used for latency)",
             "negotiation.serverDurationMs": "metadata attributes.gen_ai.agent.a2at.negotiation.total_duration_ms from a2a-t-server spans",
-            "negotiation.latencyMs": "sum(decisionAt - negotiationStartedAt) over rounds; only for client-clock rounds",
+            "negotiation.latencyMs": "sum(S3 + S4 + S8 + S7) over complete rounds; S4/S7 count leaf client activity (container spans excluded, decision-agent LLM excluded); pure A2A sums server SendMessage durations",
+            "negotiation.decisionAgentMs": "sum of client LLM call · client_decision_agent span durations; separate from negotiation.latencyMs; decisionAgentSpans keeps every span and roundsDetail keeps per-round sums",
             "clientInterception": "every task_validation row whose name/verdict marks it blocked (Issue #14); blockedRuns counts distinct runIds, corrected = a correction_applied span exists",
         },
         "warnings": warnings,

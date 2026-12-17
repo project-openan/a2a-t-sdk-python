@@ -69,8 +69,11 @@ class _RetryProvider(_Provider):
         return self.retried
 
 
-def _event(text: str = "Not feasible, please confirm") -> dict[str, object]:
-    return {"kind": "message", "text": text, "context_id": "ctx-1"}
+def _event(text: str = "Not feasible, please confirm", round_number: int | None = None) -> dict[str, object]:
+    event: dict[str, object] = {"kind": "message", "text": text, "context_id": "ctx-1"}
+    if round_number is not None:
+        event["metadata"] = {"pure": {"round": round_number}}
+    return event
 
 
 CASE_28_REQUEST = (
@@ -108,6 +111,7 @@ CASE_28_R1_QUESTION = (
     "Overlapping time periods in the rate guarantee target prevent determining a unique target "
     "for the overlap."
 )
+CASE_28_R1_CONFIRM_QUESTION = CASE_28_R1_QUESTION + " Please confirm."
 
 
 async def _case_28_answer(
@@ -141,6 +145,21 @@ async def test_a_reject_with_a_planned_step_is_retried_and_the_correction_is_sen
     assert "concession step is still available" in provider.corrections[0]
     assert "5Mbps" in provider.corrections[0]
     assert any("model corrected after the retry" in note for note in answer.last_guard_notes)
+
+
+@pytest.mark.asyncio
+async def test_a_target_correction_reject_is_not_turned_into_a_rate_step() -> None:
+    """A target correction is not a concession question, even when the model rejects it."""
+    provider = _RetryProvider(
+        NegotiationDecision(action="reject", rationale="the overlap must be corrected"),
+        NegotiationDecision(action="counter", rationale="unexpected", counter_proposal="x"),
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), request_text=CASE_28_REQUEST)
+
+    text = await answer(_event(CASE_28_R1_CONFIRM_QUESTION))
+
+    assert text == "Reject: the overlap must be corrected"
+    assert provider.corrections == []
 
 
 @pytest.mark.asyncio
@@ -462,51 +481,77 @@ async def test_each_round_sees_the_previous_question_and_answer() -> None:
     assert first in provider.contexts[1]
 
 
+MULTI_REGION_QUESTION_EN = (
+    "Multiple regions 'A2ATestRegion, RegionA, RegionB' are not supported. "
+    "Please provide a single energy saving region."
+)
+MULTI_REGION_QUESTION_ZH = (
+    "多个区域 'A2ATestRegion, RegionA, RegionB' 不受支持。请提供单个节能区域。"
+)
+
+
 @pytest.mark.asyncio
-async def test_a_multi_region_question_is_answered_with_the_last_region() -> None:
-    """Field run 6518473d: the vendor names the regions and asks for one; answer it, don't refuse."""
+@pytest.mark.parametrize("question", [MULTI_REGION_QUESTION_EN, MULTI_REGION_QUESTION_ZH])
+async def test_a_multi_region_question_is_answered_by_the_decision_model(question: str) -> None:
+    """The vendor's multi-region question is the model's to answer; no client-side picker runs."""
+    provider = _Provider(
+        NegotiationDecision(
+            action="accept",
+            rationale="The case conditions name the region.",
+            filled_params={"region": "A2ATestRegion"},
+        )
+    )
+    answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
+    answer.set_user_request("Enable energy saving in A2ATestRegion, RegionA, and RegionB.")
+    answer.set_decision_basis(
+        DecisionBasis(
+            client_conditions=(
+                "When the request names several test regions, the single region to use is "
+                "A2ATestRegion."
+            )
+        )
+    )
+
+    text = await answer(_event(question))
+
+    assert text == "The region is A2ATestRegion."
+    assert len(provider.calls) == 1
+    assert provider.decision_basis is not None
+    assert "single region to use is A2ATestRegion" in provider.decision_basis.client_conditions
+
+
+@pytest.mark.asyncio
+async def test_a_multi_region_refusal_is_sent_as_the_client_refusal() -> None:
+    """A model refusal must not be rewritten into a request for the value (run 6518473d)."""
     provider = _Provider(
         NegotiationDecision(
             action="reject",
-            rationale=(
-                "The original request explicitly requires enabling energy saving across three "
-                "distinct regions. The client has no authority to consolidate, rename, or invent "
-                "a single region to satisfy the server's constraint."
-            ),
+            rationale="The client has no authority to consolidate multiple regions.",
         )
     )
     answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
-    answer.set_user_request(
-        "Enable energy saving in A2ATestRegion, A2ATestRegion2, and A2ATestRegion3. The guaranteed "
-        "rate is {00:00-07:00,2Mbps}."
-    )
+    answer.set_user_request("Enable energy saving in A2ATestRegion, RegionA, and RegionB.")
 
-    text = await answer(
-        _event(
-            "Multiple regions 'A2ATestRegion,A2ATestRegion2,A2ATestRegion3' are not supported. "
-            "Please provide a single energy saving region."
-        )
-    )
+    text = await answer(_event(MULTI_REGION_QUESTION_EN))
 
-    assert text == "The region is A2ATestRegion3."
-    assert provider.calls == []
+    assert text == "Reject: The client has no authority to consolidate multiple regions."
+    assert "Please provide" not in text
+    assert len(provider.calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_an_unquoted_multi_region_question_is_answered_too() -> None:
-    provider = _Provider(NegotiationDecision(action="reject", rationale="no authority"))
+async def test_an_accept_without_filled_values_is_rendered_from_its_rationale() -> None:
+    """An accept that carries no value still has to produce a non-empty answer."""
+    provider = _Provider(
+        NegotiationDecision(action="accept", rationale="The region is A2ATestRegion.")
+    )
     answer = build_auto_pure_answer(provider, ClientPolicy(), apply_client_policy=False)
-    answer.set_user_request(
-        "Enable energy saving in A2ATestRegion, A2ATestRegion2, and A2ATestRegion3."
-    )
+    answer.set_user_request("Enable energy saving in A2ATestRegion, RegionA, and RegionB.")
 
-    text = await answer(
-        _event(
-            "Multiple regions A2ATestRegion, A2ATestRegion2, and A2ATestRegion3 are not supported."
-        )
-    )
+    text = await answer(_event(MULTI_REGION_QUESTION_EN))
 
-    assert text == "The region is A2ATestRegion3."
+    assert text == "The region is A2ATestRegion."
+    assert len(provider.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -1009,3 +1054,216 @@ async def test_an_ungrounded_accept_is_annotated_and_a_grounded_one_is_clean() -
     answer.set_user_request("Create an energy saving task for A2ATestRegion.")
     assert await answer(_event("Which region?")) == "The region is A2ATestRegion."
     assert answer.last_guard_notes == []
+
+
+CASE_28_R2_ECHO = (
+    "Not feasible, please confirm.\n"
+    "The task is to modify the guaranteed bandwidth for LTE_RF_1039 and "
+    "NRDT_Peru_102_63_21_15 in A2ATestRegion during a power outage scenario (08:00–18:00).\n"
+    "Current targets:\n"
+    "- 10 Mbps from 08:00 to 11:00\n"
+    "- 5 Mbps from 11:00 to 18:00\n"
+    "Please confirm whether you still want to proceed with these targets, or provide adjusted "
+    "rates/time ranges that are feasible."
+)
+CASE_28_R3_ECHO = (
+    "Not feasible, please confirm. The current targets:\n"
+    "- 5 Mbps from 08:00 to 11:00\n"
+    "- 5 Mbps from 11:00 to 18:00\n"
+    "Please provide adjusted rates/time ranges that are feasible."
+)
+CASE_30_REQUEST = (
+    "Due to power outages at LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion area "
+    "from 08:00 to 10:00 and from 15:00 to 18:00 on the second day, the guaranteed bandwidth for "
+    "LTE_RF_1039 and NRDT_Peru_102_63_21_15 during the power outage period needs to be modified "
+    "to 15 Mbps."
+)
+
+
+def _case_30_echo(rate: str, *, suffix: str = "") -> str:
+    return (
+        "Not feasible, please confirm. The task is to modify the guaranteed bandwidth for "
+        "LTE_RF_1039 and NRDT_Peru_102_63_21_15 in A2ATestRegion during a power outage scenario. "
+        f"The current rate target is {rate} Mbps during 08:00-10:00 and {rate} Mbps during "
+        f"15:00-18:00. Please provide the rate and time range in HH:MM-HH:MM format.{suffix}"
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_case_28_echo_reply_still_enforces_the_planned_step() -> None:
+    """Blue-zone case 28 R2: the EMS restated the corrected target; the reject must not go out."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
+
+    answer = build_auto_pure_answer(
+        provider,
+        ClientPolicy(),
+        request_text=CASE_28_REQUEST,
+        apply_client_policy=False,
+    )
+    provider.decision = CASE_28_R1
+    await answer(_event(CASE_28_R1_QUESTION))
+    provider.decision = CASE_28_REJECT
+
+    text = await answer(_event(CASE_28_R2_ECHO))
+
+    assert text == CASE_28_PLAN
+    assert any("still rejected" in note for note in answer.last_guard_notes)
+
+
+@pytest.mark.asyncio
+async def test_the_case_28_ladder_continues_on_the_next_echo_round() -> None:
+    """R3 must move from 5Mbps to 2Mbps instead of repeating the previous answer."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
+
+    answer = build_auto_pure_answer(
+        provider,
+        ClientPolicy(),
+        request_text=CASE_28_REQUEST,
+        apply_client_policy=False,
+    )
+    provider.decision = CASE_28_R1
+    await answer(_event(CASE_28_R1_QUESTION))
+    provider.decision = CASE_28_REJECT
+    first = await answer(_event(CASE_28_R2_ECHO))
+    second = await answer(_event(CASE_28_R3_ECHO))
+
+    assert first == CASE_28_PLAN
+    assert second == "Lower the guaranteed throughput target to 2Mbps during the outage."
+
+
+@pytest.mark.asyncio
+async def test_the_policy_run_walks_the_ladder_over_echo_rounds() -> None:
+    """A policy run must not repeat 10Mbps when the vendor echoes the current target each round."""
+    provider = _Provider(NegotiationDecision(action="accept", rationale="unused"))
+    answer = build_auto_pure_answer(
+        provider, ClientPolicy(), request_text=CASE_30_REQUEST, apply_client_policy=True
+    )
+
+    first = await answer(_event(_case_30_echo("15", suffix=" Please adjust."), 1))
+    second = await answer(_event(_case_30_echo("10", suffix=" Still too high."), 2))
+    third = await answer(_event(_case_30_echo("5", suffix=" One more try."), 3))
+
+    assert "10Mbps" in first and "08:00-10:00" in first and "15:00-18:00" in first
+    assert "5Mbps" in second
+    assert "2Mbps" in third
+    assert provider.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_condition_floor_stops_the_planned_step_guard() -> None:
+    """Case conditions take precedence over the built-in ladder."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_RETRY)
+    answer = build_auto_pure_answer(
+        provider,
+        ClientPolicy(),
+        request_text=CASE_28_REQUEST,
+        apply_client_policy=False,
+    )
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions="The client's minimum guaranteed throughput is 8Mbps.",
+        )
+    )
+
+    text = await answer(_event(CASE_28_R2_ECHO))
+
+    assert text.startswith("Reject: ")
+    assert provider.corrections == []
+
+
+@pytest.mark.asyncio
+async def test_a_condition_custom_ladder_skips_the_deterministic_plan() -> None:
+    """A case that defines its own ladder lets the decision model use it."""
+    provider = _Provider(
+        NegotiationDecision(action="counter", rationale="use the case ladder", counter_proposal="Lower to 8Mbps.")
+    )
+    answer = build_auto_pure_answer(
+        provider, ClientPolicy(), request_text=CASE_30_REQUEST, apply_client_policy=True
+    )
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions="The concession ladder for this case is 8Mbps then 4Mbps.",
+        )
+    )
+
+    text = await answer(_event(_case_30_echo("15"), 1))
+
+    assert text == "Lower to 8Mbps."
+    assert len(provider.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_condition_custom_ladder_skips_the_planned_step_guard() -> None:
+    """A custom ladder is the case's acceptance ground, not the built-in guard's to overrule."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_RETRY)
+    answer = build_auto_pure_answer(
+        provider,
+        ClientPolicy(),
+        request_text=CASE_28_REQUEST,
+        apply_client_policy=False,
+    )
+    answer.set_decision_basis(
+        DecisionBasis(
+            principles_version="test",
+            client_conditions="The concession ladder for this case is 8Mbps then 4Mbps.",
+        )
+    )
+
+    text = await answer(_event())
+
+    assert text.startswith("Reject: ")
+    assert provider.corrections == []
+    assert any("custom concession ladder" in note for note in answer.last_guard_notes)
+
+CASE_28_R2_PROPOSED_RATES = (
+    "Not feasible, please confirm. The requested values need a small adjustment before this task "
+    "can continue.\n\n"
+    "Task: Modify energy-saving settings for LTE_RF_1039 and NRDT_Peru_102_63_21_15 in "
+    "A2ATestRegion during a power outage from 08:00 to 18:00.\n\n"
+    "Current setup:\n"
+    "- Sites: LTE_RF_1039, NRDT_Peru_102_63_21_15\n"
+    "- Scenario: Power outage (08:00–18:00)\n"
+    "- Proposed rates:\n"
+    "  - 10 Mbps from 08:00–12:00\n"
+    "  - 5 Mbps from 12:00–18:00\n\n"
+    "Please provide the corrected rate and time range in the format:\n"
+    "- Rate: <rate in Mbps>\n"
+    "- Time range: <HH:MM–HH:MM>\n\n"
+    "I will merge your values, re-validate, and submit the task once it passes."
+)
+
+
+@pytest.mark.asyncio
+async def test_the_case_28_proposed_rates_echo_enforces_the_planned_step() -> None:
+    """Yellow-zone case 28 R2 (2026-12-17): the echoed rates must not disable the guard."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
+
+    answer = build_auto_pure_answer(
+        provider,
+        ClientPolicy(),
+        request_text=CASE_28_REQUEST,
+        apply_client_policy=False,
+    )
+    provider.decision = CASE_28_R1
+    await answer(_event(CASE_28_R1_QUESTION))
+    provider.decision = CASE_28_REJECT
+
+    text = await answer(_event(CASE_28_R2_PROPOSED_RATES))
+
+    assert text == CASE_28_PLAN
+    assert any("still rejected" in note for note in answer.last_guard_notes)
+
+
+@pytest.mark.asyncio
+async def test_the_policy_run_answers_the_proposed_rates_echo_with_the_ladder() -> None:
+    provider = _Provider(CASE_28_REJECT)
+    answer = build_auto_pure_answer(
+        provider, ClientPolicy(), request_text=CASE_28_REQUEST, apply_client_policy=True
+    )
+
+    text = await answer(_event(CASE_28_R2_PROPOSED_RATES))
+
+    assert text == CASE_28_PLAN
+    assert provider.calls == []

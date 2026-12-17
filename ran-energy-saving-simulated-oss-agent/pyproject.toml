@@ -35,6 +35,7 @@ dependencies = [
 dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=0.24,<2",
+    "pytest-cov>=6,<8",
     "pytest-xdist>=3.6,<4",
     "ruff>=0.3,<1",
 ]
@@ -44,6 +45,7 @@ dev = [
 dev = [
     "pytest>=8,<10",
     "pytest-asyncio>=0.24,<2",
+    "pytest-cov>=6,<8",
     "pytest-xdist>=3.6,<4",
     "ruff>=0.3,<1",
 ]
@@ -81,6 +83,18 @@ asyncio_default_fixture_loop_scope = "function"
 # Parallel by default: the suite is 2100+ mostly-independent tests and takes ~4 min serially on
 # one core. Use `-n 0` when debugging a single test (worker startup dominates then).
 addopts = "-p no:cacheprovider -n auto"
+
+# `uv run pytest --cov` measures the product code only: the four packages plus the launcher.
+# The vendored Langfuse export subset is excluded, matching the ruff exclude below.
+[tool.coverage.run]
+source = ["ossagent", "data_model", "infra", "console", "run_demo"]
+branch = true
+relative_files = true
+omit = ["console/tester/langfuse_export/*"]
+
+[tool.coverage.report]
+skip_covered = true
+show_missing = true
 
 [tool.ruff]
 line-length = 120

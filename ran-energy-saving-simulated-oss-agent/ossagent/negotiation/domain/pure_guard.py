@@ -29,7 +29,7 @@ from ossagent.negotiation.domain.grounding import (
     server_entity_values,
     server_target_rates,
 )
-from ossagent.negotiation.domain.manual_answer import ungrounded_answer_fields
+from ossagent.negotiation.domain.manual_answer import asks_for_confirmation, ungrounded_answer_fields
 from ossagent.negotiation.domain.policy import ClientPolicy
 
 
@@ -193,18 +193,16 @@ def normalize_pure_decision(
         _note_prose_rates(
             counter, request_text=request_text, propose=propose, basis=basis, notes=notes
         )
-    if decision.action == "counter" and propose.kind == "information" and not values:
-        notes.append(
-            "prose-only information answer: the decision carries no structured value to verify"
-        )
+    if decision.action == "counter" and not values:
+        notes.append("prose-only answer: the decision carries no structured value to verify")
     if (
         decision.action == "accept"
-        and propose.kind in ("information", "target")
         and not values
         and not (server_target_rates(propose) or server_entity_values(propose))
+        and not asks_for_confirmation(propose.content)
     ):
         notes.append(
-            "bare accept: the decision states no value for an information or target question"
+            "bare accept: the decision states no value for a question that asks for one"
         )
 
     if apply_client_policy:

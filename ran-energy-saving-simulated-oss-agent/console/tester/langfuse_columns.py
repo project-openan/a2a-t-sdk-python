@@ -31,6 +31,10 @@ from console.tester.messages import TesterMessages
 #: File name of the per-run metrics cache inside ``runs/<runId>/langfuse-export``.
 METRICS_CACHE_FILENAME: Final[str] = "metrics.json"
 
+#: Cache document layout. Bumped when the token/settle semantics change so an older settled
+#: entry (for example one captured before the terminal span arrived) is refetched instead of served.
+METRICS_CACHE_VERSION: Final[int] = 4
+
 #: Seconds a Langfuse 429 pauses every fetch (the public API admits 30 requests/minute).
 RATE_LIMIT_COOLDOWN_SECONDS: Final[float] = 60.0
 
@@ -38,7 +42,11 @@ RATE_LIMIT_COOLDOWN_SECONDS: Final[float] = 60.0
 _cooldown_until: float = 0.0
 _cooldown_lock: Final = threading.Lock()
 
-TRACE_COLUMN_WIDTHS: Final[tuple[int, ...]] = (12, 14, 12, 12, 14, 14, 14)
+TRACE_COLUMN_WIDTHS: Final[tuple[int, ...]] = (
+    12, 14, 12, 12, 14, 14, 14,
+    14, 14, 14, 14, 14, 14, 14, 14, 14,
+    14,
+)
 
 #: Message-catalog keys of the headers, in column order.
 _TRACE_HEADER_KEYS: Final[tuple[str, ...]] = (
@@ -49,6 +57,16 @@ _TRACE_HEADER_KEYS: Final[tuple[str, ...]] = (
     "langfuse_header_negotiation_latency",
     "langfuse_header_end_to_end_latency",
     "langfuse_header_client_interceptions",
+    "langfuse_header_client_input_tokens",
+    "langfuse_header_client_cached_input_tokens",
+    "langfuse_header_client_output_tokens",
+    "langfuse_header_server_input_tokens",
+    "langfuse_header_server_cached_input_tokens",
+    "langfuse_header_server_output_tokens",
+    "langfuse_header_decision_agent_input_tokens",
+    "langfuse_header_decision_agent_cached_input_tokens",
+    "langfuse_header_decision_agent_output_tokens",
+    "langfuse_header_decision_agent_latency",
 )
 
 #: Number of Langfuse columns appended to the arbitration worksheet.
@@ -63,6 +81,16 @@ _TRACE_NOTE_KEYS: Final[tuple[str | None, ...]] = (
     "langfuse_note_negotiation_latency",
     "langfuse_note_end_to_end_latency",
     "langfuse_note_client_interceptions",
+    "langfuse_note_client_input_tokens",
+    "langfuse_note_client_cached_input_tokens",
+    "langfuse_note_client_output_tokens",
+    "langfuse_note_server_input_tokens",
+    "langfuse_note_server_cached_input_tokens",
+    "langfuse_note_server_output_tokens",
+    "langfuse_note_decision_agent_input_tokens",
+    "langfuse_note_decision_agent_cached_input_tokens",
+    "langfuse_note_decision_agent_output_tokens",
+    "langfuse_note_decision_agent_latency",
 )
 
 _TRACE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{32}$")
@@ -143,6 +171,7 @@ def build_trace_columns(
         note = _failure(detail or messages.get("langfuse_no_metrics"), messages)
         _note_rate_limit(note)
         return list(_EMPTY_ROW), note
+    settled = bool(settled and metrics.get("terminal") is True)
     _write_cache(out_root, trace_id, run_id, metrics, settled=settled)
     return _values(metrics, messages), ""
 
@@ -163,6 +192,8 @@ def _read_cache(
         return None
     if not isinstance(document, Mapping):
         return None
+    if document.get("cacheVersion") != METRICS_CACHE_VERSION:
+        return None
     if str(document.get("traceId") or "") != trace_id or document.get("settled") is not True:
         return None
     metrics = document.get("metrics")
@@ -181,6 +212,7 @@ def _write_cache(
 ) -> None:
     """Write one run's metrics cache atomically; a cache failure never fails the export."""
     document = {
+        "cacheVersion": METRICS_CACHE_VERSION,
         "traceId": trace_id,
         "runId": run_id,
         "settled": settled,
@@ -220,6 +252,10 @@ def _note_rate_limit(note: str) -> None:
 def _values(metrics: Mapping[str, Any], messages: TesterMessages | None = None) -> list[object]:
     """Map one metrics document onto the cells; a missing number is blank, not zero."""
     tokens = _map(metrics.get("tokens"))
+    by_side = _map(tokens.get("bySide"))
+    client = _map(by_side.get("client"))
+    server = _map(by_side.get("server"))
+    decision_agent = _map(tokens.get("excludedClient"))
     negotiation = _map(metrics.get("negotiation"))
     latency = _map(metrics.get("latency"))
     interception = _map(metrics.get("clientInterception"))
@@ -237,6 +273,16 @@ def _values(metrics: Mapping[str, Any], messages: TesterMessages | None = None) 
         _or_blank(_int(negotiation.get("latencyMs"))),
         _or_blank(_int(latency.get("endToEndMs"))),
         _int(interception.get("count"), 0),
+        _int(client.get("input"), 0),
+        _int(client.get("cachedInput"), 0),
+        _int(client.get("output"), 0),
+        _int(server.get("input"), 0),
+        _int(server.get("cachedInput"), 0),
+        _int(server.get("output"), 0),
+        _int(decision_agent.get("input"), 0),
+        _int(decision_agent.get("cachedInput"), 0),
+        _int(decision_agent.get("output"), 0),
+        _or_blank(_int(negotiation.get("decisionAgentMs"))),
     ]
 
 

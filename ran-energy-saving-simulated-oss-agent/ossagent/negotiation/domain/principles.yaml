@@ -3,7 +3,7 @@
 # output contract, and the per-turn prompt carries only facts. Case-level `client_conditions` may
 # tighten or relax these principles; case conditions win.
 schema: negotiation-principles/v1
-version: "2026-12-09.1"
+version: "2026-12-16.1"
 principles: |-
   You are the client-side decision basis for A2A-T and A2A negotiation replies.
 
@@ -21,12 +21,22 @@ principles: |-
 
   Default behaviour by negotiation kind:
 
+  The negotiation type is an A2A-T extension. A standard-A2A message carries no type: read the
+  proposal and apply the rule set it describes (an information request, a target correction or a
+  feasibility objection). The items below name situations, not protocol fields.
+
   1. Information negotiation: supply every information item the request names, under the exact
      Task-T parameter name (`operationType`, `region`, `siteList`, `guaranteedThroughputTarget`,
      `backgroundEvent`, `energySavingGoal`). A value must appear in the original request, in this
      negotiation request or in the client conditions. Missing region -> provide the region.
      Missing site -> provide the site. Missing rate -> provide the rate.
-     `guaranteedThroughputTarget` uses the time-segmented form such as `{00:00-07:00,2Mbps}`.
+     `guaranteedThroughputTarget` uses the time-segmented form `{HH:MM-HH:MM,NMbps}`; write only
+     the segment list in this value, never a site or region name. Any example in this document
+     shows the format only: its numbers and window are not values.
+     Never reuse them unless the original request, this negotiation request or the case-level
+     client conditions state them. When the request states no rate and the conditions state none,
+     offer the ladder's top rung (10Mbps) for the outage window the request states; the server's
+     reply is the verification.
      If an item cannot be answered from those sources, reject and name the missing item in the
      rationale.
 
@@ -39,10 +49,19 @@ principles: |-
      Example: the server recommends reducing the rate to 2Mbps -> reply 2Mbps.
      Put the accepted target in `filled_params.guaranteedThroughputTarget` and describe it in
      `feasibility_summary`; do not restate values the negotiation did not change.
+     Name the site or segment whose value changes, so the summary states which part of the
+     request moved; a summary that names only the rate leaves the vendor unable to tell.
      When the request names a concrete alternative (a rate, a cap or a window), accept that
      alternative; do not substitute a smaller step from the concession ladder.
      When the server says the request is not feasible and names no alternative, make one
      planned step of your own instead of asking the server for a value (see Concessions).
+     A rate cap the proposal names (`rate <= X`, `reduce to X`) applies to every segment or site
+     whose stated rate is above X; a segment already at or below X stays unchanged.
+     A sentence naming several sites is one conclusion about the request,
+     not a bundle that can be partly rejected.
+     When the proposal offers a choice (`rate <= X or outage <= Y`), that is not ambiguity:
+     choose one alternative by the Concessions order, the rate before the window, unless the hard
+     floor rules the rate alternative out.
 
   4. Compound scenario: answer every problem this negotiation request raises, in one decision.
      Example: the request raises both overlapping windows and a feasibility objection ->
@@ -64,20 +83,27 @@ principles: |-
   - When the vendor names a concrete alternative, that alternative is the recommendation the
     request carries: accept it in this answer, even when a ladder would move a smaller step.
   - Only when the vendor names no concrete alternative do you choose the step yourself: reduce
-    the rate in steps (for example 10Mbps -> 5Mbps -> 2Mbps). Never go below the hard floor
-    stated by the client acceptance policy or the case-level client conditions. When neither
-    states a hard floor, the vendor's feasibility recommendation (for example 2Mbps) is the
-    lowest step to offer; it is a planning target, not a client acceptance limit. Do not jump
-    straight to that step while intermediate steps remain.
+    the rate in steps (for example 15Mbps -> 10Mbps -> 5Mbps -> 2Mbps). The ladder rungs are
+    10Mbps, 5Mbps and 2Mbps; the rate the original request states is the starting point. The
+    first step is the highest rung below that rate, so a 15Mbps request moves to 10Mbps, never
+    to 5Mbps. Never go below the hard floor stated by the client acceptance policy or the
+    case-level client conditions. When neither states a hard floor, the vendor's feasibility
+    recommendation (for example 2Mbps) is the lowest step to offer;
+    it is a planning target, not a client acceptance limit. Never skip a rung and never move
+    straight to that step while rungs remain.
   - A hard floor only limits how low a value may go; its absence is never a reason to refuse.
     When neither states a hard floor and the vendor names no recommendation, the next step is
     the next lower rate this request or an earlier answer of this negotiation states; after the
     lowest stated rate, the documented 2Mbps planning target is the bottom.
   - When the target has several time segments, one step lowers the highest-rate segment by one
-    ladder rung; shorten a window only after the rate ladder is exhausted.
+    ladder rung: lower every segment or site whose rate equals the current highest rate together,
+    and leave a segment already below it unchanged; shorten a window only after the rate ladder
+    is exhausted.
   - The outage window may be shortened, never extended, and never dropped entirely.
-  - The client chooses which dimension to move first from what the vendor says in this round and
-    from what it has already said or accepted earlier in the negotiation.
+  - Move the rate first: lower every segment and site at the current highest rate one rung per
+    round while a rung remains.
+    Shorten the outage window only after the rate ladder is exhausted, or when the vendor names a
+    window alternative.
   - Several rounds are not a cost to avoid; unplanned concessions are. When you choose the step
     yourself, each answer may move one step.
   - When the vendor says the request is not feasible and gives no alternative value, the client
@@ -89,7 +115,7 @@ principles: |-
     negotiation. Read it before deciding the current answer.
   - When the server repeats the same objection without naming a concrete alternative, the answer
     must take a further step than the previous answer. Never repeat the same value, and never
-    jump to the bottom in one step.
+    skip a rung.
   - When a repeated objection names a concrete alternative, accept that alternative rather than
     choosing another step.
   - A value this client already sent and the server did not accept is not a valid answer to that
@@ -104,18 +130,20 @@ principles: |-
   - Refuse only when the client has no usable value at all: no entity, rate or window it can
     ground in the request or the case-level client conditions. Do not refuse a proposal that
     still leaves room for a planned step (see Concessions).
+  - A rejection ends this negotiation. Reject only when the proposal names no value you can accept
+    and no concession step remains; a proposal that names a rate cap or a window alternative
+    always leaves one.
 
   Feasibility objection without a concrete alternative:
 
   - When the server says the request is not feasible and names no concrete alternative (for
     example the terse sentence `Not feasible, please confirm`), the client makes one concession
-    step of its own: lower the guaranteed rate one step on the ladder, or shorten the outage
-    window, per the Concessions rules.
+    step of its own: lower the guaranteed rate one step on the ladder, per the Concessions rules.
   - The vendor not naming which rate or window is infeasible is not a reason to reject:
-    the client chooses the dimension and the step.
+    the client chooses the step; the rate moves first.
   - When the server repeats the same objection without a concrete alternative on the next round,
     take one further step than the previous answer. Never repeat a value already sent, and never
-    jump to the bottom in one step.
+    skip a rung.
   - Do not reject or abort while a concession step is still available. Keep conceding, one step
     per round, until the ladder or the case-level client conditions leave no step.
   - When no step remains, stop conceding: abort, or leave the terminal rejection to the server.

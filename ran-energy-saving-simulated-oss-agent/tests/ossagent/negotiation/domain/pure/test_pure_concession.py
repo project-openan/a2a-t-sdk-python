@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ossagent.a2a.a2at_client.protocol.pure_view import KIND_UNTAGGED
 from ossagent.negotiation.domain.policy import ClientPolicy
 from ossagent.negotiation.domain.pure.concession import plan_followup_answer, plan_pure_answer
 from data_model.models import NegotiationProposeView
@@ -15,15 +16,14 @@ CASE_28_REQUEST = (
 )
 
 
-def _question(content: str = "Not feasible, please confirm", *, kind: str = "feasibility") -> NegotiationProposeView:
+def _question(content: str = "Not feasible, please confirm") -> NegotiationProposeView:
     return NegotiationProposeView(
         negotiation_id="pure-question",
-        kind=kind,
+        kind=KIND_UNTAGGED,
         round=1,
         max_rounds=3,
         content=content,
         context_id="pure-question",
-        parameters={"pureConfirmation": True},
     )
 
 
@@ -60,6 +60,16 @@ def test_a_long_outage_concedes_one_step_down() -> None:
 
     assert plan is not None
     assert plan.text == "Lower the guaranteed throughput target to 5Mbps during the outage."
+
+
+def test_a_request_above_the_ladder_steps_to_its_top_rung() -> None:
+    """15Mbps is not on the 10→5→2 ladder; the first step is still one rung, not a jump to 5."""
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 15Mbps."
+
+    plan = plan_pure_answer(request, _question(), ClientPolicy())
+
+    assert plan is not None
+    assert plan.text == "Lower the guaranteed throughput target to 10Mbps during the outage."
 
 
 def test_the_ladder_reaches_the_vendor_floor() -> None:
@@ -102,7 +112,6 @@ def test_a_target_question_does_not_use_the_rate_plan() -> None:
     question = _question(
         "Overlapping time periods in the rate guarantee target prevent determining a unique "
         "target for the overlap.",
-        kind="target",
     )
 
     assert plan_pure_answer(request, question, ClientPolicy()) is None
@@ -112,9 +121,22 @@ def test_an_information_question_does_not_use_the_rate_plan() -> None:
     request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
 
     assert (
-        plan_pure_answer(request, _question("Which region?", kind="information"), ClientPolicy())
+        plan_pure_answer(request, _question("Which region?"), ClientPolicy())
         is None
     )
+
+
+def test_the_case_30_confirmation_uses_the_rate_plan() -> None:
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 15Mbps."
+    question = _question(
+        "The scenario conflicts with the feasibility constraints. Please confirm the rate you "
+        "want to use."
+    )
+
+    plan = plan_pure_answer(request, question, ClientPolicy())
+
+    assert plan is not None
+    assert "10Mbps" in plan.text
 
 
 def test_a_followup_step_moves_down_from_the_previous_answer() -> None:
@@ -148,7 +170,7 @@ def test_a_followup_without_a_previous_rate_falls_back_to_the_request_plan() -> 
 
 
 def test_a_followup_ignores_a_target_question() -> None:
-    question = _question("Overlapping time periods ...", kind="target")
+    question = _question("Overlapping time periods ...")
 
     assert plan_followup_answer(CASE_28_REQUEST, question, ClientPolicy(), None) is None
 
@@ -157,3 +179,146 @@ def test_a_followup_ignores_a_question_that_states_an_alternative() -> None:
     question = _question("Reduce the rate to 2Mbps; confirm it.")
 
     assert plan_followup_answer(CASE_28_REQUEST, question, ClientPolicy(), None) is None
+
+
+CASE_29_REQUEST = (
+    "Due to a power outage at LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion area "
+    "from 08:00 to 18:00 on the second day, the guaranteed bandwidth of LTE_RF_1039 needs to be "
+    "changed to 15 Mbit/s from 08:00 to 18:00, and the guaranteed bandwidth of "
+    "NRDT_Peru_102_63_21_15 needs to be changed to 2 Mbit/s from 08:00 to 18:00."
+)
+CASE_30_REQUEST = (
+    "Due to power outages at LTE_RF_1039 and NRDT_Peru_102_63_21_15 in the A2ATestRegion area "
+    "from 08:00 to 10:00 and from 15:00 to 18:00 on the second day, the guaranteed bandwidth for "
+    "LTE_RF_1039 and NRDT_Peru_102_63_21_15 during the power outage period needs to be modified "
+    "to 15 Mbps."
+)
+
+
+def test_a_multi_site_step_names_only_the_site_above_the_next_rung() -> None:
+    """Case 29: LTE is 15Mbps and NRDT is 2Mbps; a flat cap would raise NRDT to 10Mbps."""
+    first = plan_pure_answer(CASE_29_REQUEST, _question(), ClientPolicy())
+
+    assert first is not None
+    assert first.text == (
+        "Lower the guaranteed throughput target for LTE_RF_1039 to 10Mbps during the outage."
+    )
+    second = plan_followup_answer(CASE_29_REQUEST, _question(), ClientPolicy(), first.text)
+    assert second is not None
+    assert second.text == (
+        "Lower the guaranteed throughput target for LTE_RF_1039 to 5Mbps during the outage."
+    )
+    third = plan_followup_answer(CASE_29_REQUEST, _question(), ClientPolicy(), second.text)
+    assert third is not None
+    assert third.text == (
+        "Lower the guaranteed throughput target for LTE_RF_1039 to 2Mbps during the outage."
+    )
+    assert (
+        plan_followup_answer(CASE_29_REQUEST, _question(), ClientPolicy(), third.text)
+        is None
+    )
+
+
+def test_a_segmented_outage_names_both_windows_in_the_step() -> None:
+    """Case 30: the deterministic step must not hide the two outage windows."""
+    plan = plan_pure_answer(CASE_30_REQUEST, _question(), ClientPolicy())
+
+    assert plan is not None
+    assert "10Mbps" in plan.text
+    assert "08:00-10:00" in plan.text
+    assert "15:00-18:00" in plan.text
+
+
+def test_a_client_condition_floor_limits_the_deterministic_step() -> None:
+    """Case conditions take precedence: a floor above the next rung stops the plan."""
+    conditions = "The client's minimum guaranteed throughput for this outage is 8Mbps."
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
+
+    assert (
+        plan_pure_answer(
+            request, _question(), ClientPolicy(), client_conditions=conditions
+        )
+        is None
+    )
+    assert (
+        plan_followup_answer(
+            request,
+            _question(),
+            ClientPolicy(),
+            "Lower the guaranteed throughput target to 10Mbps during the outage.",
+            client_conditions=conditions,
+        )
+        is None
+    )
+
+
+def test_a_lower_condition_floor_allows_the_step_above_it() -> None:
+    conditions = "Do not go below 4 Mbps for the guaranteed throughput."
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
+
+    first = plan_pure_answer(
+        request, _question(), ClientPolicy(), client_conditions=conditions
+    )
+    assert first is not None
+    assert first.text == "Lower the guaranteed throughput target to 5Mbps during the outage."
+    assert (
+        plan_followup_answer(request, _question(), ClientPolicy(), first.text, client_conditions=conditions)
+        is None
+    )
+
+
+def test_case_conditions_with_a_custom_ladder_leave_the_step_to_the_model() -> None:
+    conditions = "The concession ladder for this case is 8Mbps then 4Mbps."
+    request = "A power outage from 08:00 to 18:00; the guaranteed rate is 10Mbps."
+
+    assert (
+        plan_pure_answer(
+            request, _question(), ClientPolicy(), client_conditions=conditions
+        )
+        is None
+    )
+
+
+#: The real EMS reply of yellow-zone case 28 R2 (2026-12-17).
+CASE_28_R2_PROPOSED_RATES = (
+    "Not feasible, please confirm. The requested values need a small adjustment before this task "
+    "can continue.\n\n"
+    "Task: Modify energy-saving settings for LTE_RF_1039 and NRDT_Peru_102_63_21_15 in "
+    "A2ATestRegion during a power outage from 08:00 to 18:00.\n\n"
+    "Current setup:\n"
+    "- Sites: LTE_RF_1039, NRDT_Peru_102_63_21_15\n"
+    "- Scenario: Power outage (08:00–18:00)\n"
+    "- Proposed rates:\n"
+    "  - 10 Mbps from 08:00–12:00\n"
+    "  - 5 Mbps from 12:00–18:00\n\n"
+    "Please provide the corrected rate and time range in the format:\n"
+    "- Rate: <rate in Mbps>\n"
+    "- Time range: <HH:MM–HH:MM>\n\n"
+    "I will merge your values, re-validate, and submit the task once it passes."
+)
+
+
+def test_the_proposed_rates_echo_still_takes_the_next_ladder_step() -> None:
+    """The repeated 10/5 rates are the client's own; the deterministic plan must not step aside."""
+    question = _question(CASE_28_R2_PROPOSED_RATES)
+
+    plan = plan_pure_answer(CASE_28_REQUEST, question, ClientPolicy())
+    assert plan is not None
+    assert plan.text == "Lower the guaranteed throughput target to 5Mbps during the outage."
+
+    followup = plan_followup_answer(
+        CASE_28_REQUEST,
+        question,
+        ClientPolicy(),
+        "Set the guaranteed throughput targets: 08:00-12:00→10Mbps,12:00-18:00→5Mbps.",
+    )
+    assert followup is not None
+    assert followup.text == "Lower the guaranteed throughput target to 5Mbps during the outage."
+
+
+def test_a_server_alternative_outside_the_client_rates_still_leaves_the_plan_alone() -> None:
+    question = _question(
+        "Not feasible, please confirm. Proposed rates: - 2 Mbps from 08:00–18:00"
+    )
+
+    assert plan_pure_answer(CASE_28_REQUEST, question, ClientPolicy()) is None

@@ -23,12 +23,17 @@ from typing import Any, Final
 
 from data_model.models import DecisionBasis, NegotiationDecision
 from data_model.run_constants import PURE_CLIENT_MAX_ROUNDS
+from data_model.target_grammar import parse_rates
 
 from ossagent.negotiation.adapters.prompts import planned_step_retry_prompt
-from ossagent.negotiation.domain.grounding import server_target_rates
-from ossagent.negotiation.domain.manual_answer import missing_item_labels
+from ossagent.negotiation.domain.grounding import server_alternative_rates
+from ossagent.negotiation.domain.manual_answer import is_concession_question, missing_item_labels
 from ossagent.negotiation.domain.policy import ClientPolicy
-from ossagent.negotiation.domain.pure.concession import plan_followup_answer, plan_pure_answer
+from ossagent.negotiation.domain.pure.concession import (
+    client_known_rates,
+    conditions_define_custom_ladder,
+    plan_followup_answer,
+)
 from ossagent.negotiation.domain.pure.policy import render_pure_answer
 from ossagent.negotiation.domain.pure_guard import normalize_pure_decision
 from ossagent.a2a.a2at_client.protocol.pure_view import pure_proposal_view
@@ -61,21 +66,6 @@ _NAMES_THE_QUESTION_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"(?:information items?|task-?t fields?|exact fields?|required items?|specific items?)",
     re.IGNORECASE,
 )
-
-#: The vendor asks for one region and lists the several regions of the request in its own words.
-#: That sentence names the answer; the client must not ask for it or refuse to choose.
-_MULTI_REGION_QUOTED: Final[re.Pattern[str]] = re.compile(
-    r"(?:multiple\s+regions?|多个区域)\b[^'\"“”]*['\"“”]([^'\"“”]+)['\"“”]",
-    re.IGNORECASE,
-)
-_MULTI_REGION_PLAIN: Final[re.Pattern[str]] = re.compile(
-    r"(?:multiple\s+regions?|多个区域)\b[:\s]+([^.\n]+?)"
-    r"(?:\s+are\s+not\s+supported|\s+is\s+not\s+supported|[.;]|$)",
-    re.IGNORECASE,
-)
-
-#: Separators inside the vendor's own region list.
-_LIST_SEPARATORS: Final[re.Pattern[str]] = re.compile(r"\s*(?:,|，|、|;|；|\band\b)\s*", re.IGNORECASE)
 
 #: A rationale is only usable as the name of a missing value when it says something is absent.
 #: "The rate exceeds the floor" is a reason to refuse, not a field the server forgot to state.
@@ -137,6 +127,7 @@ class AutoPureAnswer:
         self._max_rounds = max(1, max_rounds)
         self._enforce_planned_step = enforce_planned_step
         self._basis_text = ""
+        self._conditions_text = ""
         self._server_asks = 0
         #: Questions this answer has seen. The real EMS does not number its rounds, so this is
         #: the only source of the round number and it must match the flow's budget.
@@ -162,6 +153,9 @@ class AutoPureAnswer:
     def set_decision_basis(self, basis: DecisionBasis | None) -> None:
         """Keep the shared principles and case conditions this reply may ground on."""
         self._basis_text = basis.grounding_text() if basis is not None else ""
+        self._conditions_text = (
+            basis.client_conditions.strip() if basis is not None else ""
+        )
         setter = getattr(self._provider, "set_decision_basis", None)
         if callable(setter):
             setter(basis)
@@ -200,29 +194,14 @@ class AutoPureAnswer:
         if self._proposal_sink is not None:
             self._proposal_sink(propose, session)
         request_text = self._request_text or _provider_text(self._provider)
-        single = single_region_answer(propose)
-        if single is not None:
-            # The vendor asked for one region and named the regions itself. The answer is stated by
-            # the question; asking for it or refusing to choose answers nothing (run 6518473d).
-            region, answer = single
-            self._server_asks = 0
-            self._announce(
-                NegotiationDecision(
-                    action="accept",
-                    rationale=answer,
-                    filled_params={"region": region},
-                ),
+        if self._apply_client_policy and is_concession_question(propose.content):
+            plan = plan_followup_answer(
+                request_text,
                 propose,
-                session,
+                self._policy,
+                self._last_offered_answer(),
+                client_conditions=self._conditions_text,
             )
-            self._remember(propose, answer)
-            return answer
-        if (
-            self._apply_client_policy
-            and propose.kind in ("feasibility", "target")
-            and not server_target_rates(propose)
-        ):
-            plan = plan_pure_answer(request_text, propose, self._policy)
             if plan is not None:
                 self._server_asks = 0
                 self._announce(
@@ -279,11 +258,26 @@ class AutoPureAnswer:
         """
         if decision.action not in ("reject", "abort"):
             return decision
-        if propose.kind != "feasibility" or server_target_rates(propose):
+        if not is_concession_question(propose.content):
             return decision
         request_text = self._request_text or _provider_text(self._provider)
-        last_answer = self._history[-1][1] if self._history else None
-        step = plan_followup_answer(request_text, propose, self._policy, last_answer)
+        if server_alternative_rates(
+            propose,
+            client_rates=client_known_rates(request_text, self._last_offered_answer()),
+        ):
+            return decision
+        if conditions_define_custom_ladder(self._conditions_text):
+            self.last_guard_notes.append(
+                "planned-step guard skipped: case conditions define a custom concession ladder"
+            )
+            return decision
+        step = plan_followup_answer(
+            request_text,
+            propose,
+            self._policy,
+            self._last_offered_answer(),
+            client_conditions=self._conditions_text,
+        )
         if step is None:
             return decision
         if not self._enforce_planned_step:
@@ -321,6 +315,22 @@ class AutoPureAnswer:
     def _remember(self, propose: Any, answer: str) -> None:
         """Record what the vendor asked and what this client actually sent."""
         self._history.append((str(propose.content), answer))
+
+    def _last_offered_answer(self) -> str | None:
+        """Return the last answer that stated a rate, skipping refusals and questions.
+
+        A refusal rationale or an ask can mention a rate without being an offered target; using it
+        as the ladder's starting point would repeat or skip a rung.
+        """
+        for _question, answer in reversed(self._history):
+            stripped = answer.strip()
+            if not stripped:
+                continue
+            if stripped.startswith((_REFUSAL_PREFIX, _ABORT_PREFIX, "Please provide")):
+                continue
+            if parse_rates(stripped):
+                return stripped
+        return None
 
     def _set_provider_context(self) -> None:
         """Give the agent this negotiation's earlier rounds before it decides the next one."""
@@ -412,31 +422,6 @@ def build_auto_pure_answer(
     )
 
 
-def single_region_answer(propose: Any) -> tuple[str, str] | None:
-    """Return the ``(region, answer)`` when the vendor asks for one of the regions it lists.
-
-    The real EMS answers a multi-region request with "Multiple regions 'A,B,C' are not supported.
-    Please provide a single energy saving region." The question itself names the candidates, so the
-    client has no value to ask for and nothing to refuse: it answers with the last region the
-    request names, which is the one a multi-region request ends on (the A2A-T slot extraction reads
-    the same last value, yellow-zone run 6518473d).
-    """
-    content = str(getattr(propose, "content", "") or "")
-    if not content:
-        return None
-    match = _MULTI_REGION_QUOTED.search(content) or _MULTI_REGION_PLAIN.search(content)
-    if match is None:
-        return None
-    names = [
-        part.strip(" .;:，；：'\"“”")
-        for part in _LIST_SEPARATORS.split(match.group(1))
-        if part.strip(" .;:，；：'\"“”")
-    ]
-    if len(names) < 2:
-        return None
-    return names[-1], f"The region is {names[-1]}."
-
-
 def _missing_item(propose: Any, decision: NegotiationDecision) -> str | None:
     """Return the missing item the client may ask the server for, or ``None``.
 
@@ -526,5 +511,4 @@ __all__ = [
     "REJECT_TEMPLATE",
     "AutoPureAnswer",
     "build_auto_pure_answer",
-    "single_region_answer",
 ]

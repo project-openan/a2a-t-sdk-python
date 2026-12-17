@@ -12,7 +12,7 @@ tags:
 user_input: |-
   Enable energy saving in A2ATestRegion, A2ATestRegion2, and A2ATestRegion3. The guaranteed rates in each time segment are as follows: 00:00-07:00: 2 Mbit/s; 07:00-18:00: 10 Mbit/s; 18:00-24:00: 2 Mbit/s.
 client_conditions: |-
-  When the request names several test regions, the single region to use is A2ATestRegion.
+  When the request names several test regions, the single region to use is A2ATestRegion3.
 expect:
   intent:
     Operation type: Create
@@ -130,6 +130,7 @@ known_issue: >-
   A2A-T: the original multi-region request is intercepted before send (slot.constraint_violated),
   so it never negotiates. The tester then dispatches blocked_followup.input (single region
   A2ATestRegion3), which opens one information round: the server offers A2ATestRegion, Region A
-  and Region B, and the client confirms A2ATestRegion because the original request names it. That
-  round belongs to the follow-up, not to the case's original request, so the reference stays at 0
+  and Region B, and the client confirms A2ATestRegion3, the single region the case conditions
+  name. That round belongs to the follow-up, not to the case's original request, so the reference
+  stays at 0
   rounds; the tester reports the round-count difference as a warning, not a failure.
