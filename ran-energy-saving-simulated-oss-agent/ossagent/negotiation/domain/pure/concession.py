@@ -31,7 +31,7 @@ from data_model.target_grammar import find_windows, parse_rates
 from ossagent.negotiation.domain import energy as energy_rules
 from data_model.models import NegotiationProposeView
 
-from ossagent.negotiation.domain.grounding import server_target_rates
+from ossagent.negotiation.domain.grounding import server_alternative_rates
 from ossagent.negotiation.domain.manual_answer import is_concession_question
 from ossagent.negotiation.domain.policy import ClientPolicy
 
@@ -111,6 +111,23 @@ class PureConcession:
     rationale: str
 
 
+def client_known_rates(request_text: str, last_answer: str | None = None) -> set[float]:
+    """Return the client's own current/requested rates, used to tell an echo from an offer.
+
+    The previous answer is authoritative when it states a rate; otherwise the original request
+    supplies the explicit or derived rate. An empty set means the client names no rate yet.
+    """
+    if last_answer:
+        previous = set(parse_rates(last_answer))
+        if previous:
+            return previous
+    explicit = set(parse_rates(request_text))
+    if explicit:
+        return explicit
+    derived = _derived_rate(request_text)
+    return {derived} if derived is not None else set()
+
+
 def plan_pure_answer(
     request_text: str,
     propose: NegotiationProposeView,
@@ -130,7 +147,7 @@ def plan_pure_answer(
         # A target correction or an entity question needs a different answer, not a rate from the
         # concession ladder: the plan below would answer a different question.
         return None
-    if server_target_rates(propose):
+    if server_alternative_rates(propose, client_rates=client_known_rates(request_text)):
         return None
     if conditions_define_custom_ladder(client_conditions):
         return None
@@ -212,7 +229,11 @@ def plan_followup_answer(
     answer is the authority on the current rate. A window-only answer carries no rate; the request
     plan still supplies the first step. ``None`` means no step remains.
     """
-    if not is_concession_question(propose.content) or server_target_rates(propose):
+    if not is_concession_question(propose.content):
+        return None
+    if server_alternative_rates(
+        propose, client_rates=client_known_rates(request_text, last_answer)
+    ):
         return None
     if conditions_define_custom_ladder(client_conditions):
         return None
@@ -406,6 +427,7 @@ def _clock(value: str) -> str:
 __all__ = [
     "FEASIBILITY_FLOOR_MBPS",
     "PureConcession",
+    "client_known_rates",
     "conditions_define_custom_ladder",
     "conditions_floor_mbps",
     "plan_followup_answer",

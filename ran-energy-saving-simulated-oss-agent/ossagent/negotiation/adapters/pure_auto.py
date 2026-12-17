@@ -26,10 +26,11 @@ from data_model.run_constants import PURE_CLIENT_MAX_ROUNDS
 from data_model.target_grammar import parse_rates
 
 from ossagent.negotiation.adapters.prompts import planned_step_retry_prompt
-from ossagent.negotiation.domain.grounding import server_target_rates
+from ossagent.negotiation.domain.grounding import server_alternative_rates
 from ossagent.negotiation.domain.manual_answer import is_concession_question, missing_item_labels
 from ossagent.negotiation.domain.policy import ClientPolicy
 from ossagent.negotiation.domain.pure.concession import (
+    client_known_rates,
     conditions_define_custom_ladder,
     plan_followup_answer,
 )
@@ -193,11 +194,7 @@ class AutoPureAnswer:
         if self._proposal_sink is not None:
             self._proposal_sink(propose, session)
         request_text = self._request_text or _provider_text(self._provider)
-        if (
-            self._apply_client_policy
-            and is_concession_question(propose.content)
-            and not server_target_rates(propose)
-        ):
+        if self._apply_client_policy and is_concession_question(propose.content):
             plan = plan_followup_answer(
                 request_text,
                 propose,
@@ -261,14 +258,19 @@ class AutoPureAnswer:
         """
         if decision.action not in ("reject", "abort"):
             return decision
-        if not is_concession_question(propose.content) or server_target_rates(propose):
+        if not is_concession_question(propose.content):
+            return decision
+        request_text = self._request_text or _provider_text(self._provider)
+        if server_alternative_rates(
+            propose,
+            client_rates=client_known_rates(request_text, self._last_offered_answer()),
+        ):
             return decision
         if conditions_define_custom_ladder(self._conditions_text):
             self.last_guard_notes.append(
                 "planned-step guard skipped: case conditions define a custom concession ladder"
             )
             return decision
-        request_text = self._request_text or _provider_text(self._provider)
         step = plan_followup_answer(
             request_text,
             propose,

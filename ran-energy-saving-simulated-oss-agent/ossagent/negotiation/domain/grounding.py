@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -95,6 +95,13 @@ _ECHO_TARGET_HEADER: Final[re.Pattern[str]] = re.compile(
 
 #: One bullet/numbered line of such a list.
 _LIST_BULLET: Final[re.Pattern[str]] = re.compile(r"^(?:[-*•]|\d+[.)、])\s+")
+
+#: A block header that introduces the current setup. Its bullets restate the client's own sites,
+#: scenario and ``Proposed rates`` (yellow-zone case 28 R2).
+_ECHO_SETUP_HEADER: Final[re.Pattern[str]] = re.compile(
+    r"^(?:the\s+)?(?:current|existing)\s+(?:setup|configuration|settings)\s*[:：]?\s*$",
+    re.IGNORECASE,
+)
 
 #: A sentence that restates the client's own current/requested target instead of offering one.
 _ECHO_TARGET_SENTENCE: Final[re.Pattern[str]] = re.compile(
@@ -233,7 +240,8 @@ def server_target_rates(propose: NegotiationProposeView) -> set[float]:
     rates: set[float] = set()
     in_echo_list = False
     for sentence in _sentences(propose.content):
-        if _ECHO_TARGET_HEADER.match(sentence):
+        header = _LIST_BULLET.sub("", sentence).strip()
+        if _ECHO_TARGET_HEADER.match(header) or _ECHO_SETUP_HEADER.match(header):
             in_echo_list = True
             continue
         if in_echo_list:
@@ -257,6 +265,26 @@ def server_target_rates(propose: NegotiationProposeView) -> set[float]:
             )
         rates.update(parse_rates(offered))
     return rates
+
+
+def server_alternative_rates(
+    propose: NegotiationProposeView,
+    *,
+    client_rates: Iterable[float] = (),
+) -> set[float]:
+    """Return the rates in the proposal that the client has not already named.
+
+    A feasibility rejection may restate the client's own current/requested rates instead of
+    offering an alternative (yellow-zone case 28 R2). Subtracting the rates the client already
+    proposed keeps an unparsed echo from disabling the deterministic concession plan.
+    """
+    rates = server_target_rates(propose)
+    if not rates:
+        return set()
+    known = {float(rate) for rate in client_rates}
+    if not known:
+        return rates
+    return rates - known
 
 
 def server_contains(propose: NegotiationProposeView, value: object) -> bool:
@@ -416,6 +444,7 @@ __all__ = [
     "grounding_reask_text",
     "normalize",
     "present",
+    "server_alternative_rates",
     "server_entity_values",
     "server_region_values",
     "server_target_rates",

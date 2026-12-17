@@ -779,3 +779,32 @@ def test_the_case_28_echo_question_keeps_the_concession_fact() -> None:
 
     assert propose.kind == KIND_UNTAGGED
     assert (propose.parameters or {}).get("pureConcession") is True
+
+
+def test_the_case_28_proposed_rates_echo_keeps_the_concession_fact() -> None:
+    """The EMS lists the client's own rates under Current setup; it is still a concession ask."""
+    event = {
+        "kind": "message",
+        "context_id": "ctx-1",
+        "text": (
+            "Not feasible, please confirm. The requested values need a small adjustment before "
+            "this task can continue.\n\n"
+            "Task: Modify energy-saving settings for LTE_RF_1039 and NRDT_Peru_102_63_21_15 in "
+            "A2ATestRegion during a power outage from 08:00 to 18:00.\n\n"
+            "Current setup:\n"
+            "- Sites: LTE_RF_1039, NRDT_Peru_102_63_21_15\n"
+            "- Scenario: Power outage (08:00–18:00)\n"
+            "- Proposed rates:\n"
+            "  - 10 Mbps from 08:00–12:00\n"
+            "  - 5 Mbps from 12:00–18:00\n\n"
+            "Please provide the corrected rate and time range in the format:\n"
+            "- Rate: <rate in Mbps>\n"
+            "- Time range: <HH:MM–HH:MM>\n\n"
+            "I will merge your values, re-validate, and submit the task once it passes."
+        ),
+    }
+
+    propose, _ = pure_proposal_view(event)
+
+    assert propose.kind == KIND_UNTAGGED
+    assert (propose.parameters or {}).get("pureConcession") is True

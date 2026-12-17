@@ -277,3 +277,48 @@ def test_case_conditions_with_a_custom_ladder_leave_the_step_to_the_model() -> N
         )
         is None
     )
+
+
+#: The real EMS reply of yellow-zone case 28 R2 (2026-12-17).
+CASE_28_R2_PROPOSED_RATES = (
+    "Not feasible, please confirm. The requested values need a small adjustment before this task "
+    "can continue.\n\n"
+    "Task: Modify energy-saving settings for LTE_RF_1039 and NRDT_Peru_102_63_21_15 in "
+    "A2ATestRegion during a power outage from 08:00 to 18:00.\n\n"
+    "Current setup:\n"
+    "- Sites: LTE_RF_1039, NRDT_Peru_102_63_21_15\n"
+    "- Scenario: Power outage (08:00–18:00)\n"
+    "- Proposed rates:\n"
+    "  - 10 Mbps from 08:00–12:00\n"
+    "  - 5 Mbps from 12:00–18:00\n\n"
+    "Please provide the corrected rate and time range in the format:\n"
+    "- Rate: <rate in Mbps>\n"
+    "- Time range: <HH:MM–HH:MM>\n\n"
+    "I will merge your values, re-validate, and submit the task once it passes."
+)
+
+
+def test_the_proposed_rates_echo_still_takes_the_next_ladder_step() -> None:
+    """The repeated 10/5 rates are the client's own; the deterministic plan must not step aside."""
+    question = _question(CASE_28_R2_PROPOSED_RATES)
+
+    plan = plan_pure_answer(CASE_28_REQUEST, question, ClientPolicy())
+    assert plan is not None
+    assert plan.text == "Lower the guaranteed throughput target to 5Mbps during the outage."
+
+    followup = plan_followup_answer(
+        CASE_28_REQUEST,
+        question,
+        ClientPolicy(),
+        "Set the guaranteed throughput targets: 08:00-12:00→10Mbps,12:00-18:00→5Mbps.",
+    )
+    assert followup is not None
+    assert followup.text == "Lower the guaranteed throughput target to 5Mbps during the outage."
+
+
+def test_a_server_alternative_outside_the_client_rates_still_leaves_the_plan_alone() -> None:
+    question = _question(
+        "Not feasible, please confirm. Proposed rates: - 2 Mbps from 08:00–18:00"
+    )
+
+    assert plan_pure_answer(CASE_28_REQUEST, question, ClientPolicy()) is None

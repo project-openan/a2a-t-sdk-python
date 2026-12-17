@@ -1216,3 +1216,54 @@ async def test_a_condition_custom_ladder_skips_the_planned_step_guard() -> None:
     assert text.startswith("Reject: ")
     assert provider.corrections == []
     assert any("custom concession ladder" in note for note in answer.last_guard_notes)
+
+CASE_28_R2_PROPOSED_RATES = (
+    "Not feasible, please confirm. The requested values need a small adjustment before this task "
+    "can continue.\n\n"
+    "Task: Modify energy-saving settings for LTE_RF_1039 and NRDT_Peru_102_63_21_15 in "
+    "A2ATestRegion during a power outage from 08:00 to 18:00.\n\n"
+    "Current setup:\n"
+    "- Sites: LTE_RF_1039, NRDT_Peru_102_63_21_15\n"
+    "- Scenario: Power outage (08:00–18:00)\n"
+    "- Proposed rates:\n"
+    "  - 10 Mbps from 08:00–12:00\n"
+    "  - 5 Mbps from 12:00–18:00\n\n"
+    "Please provide the corrected rate and time range in the format:\n"
+    "- Rate: <rate in Mbps>\n"
+    "- Time range: <HH:MM–HH:MM>\n\n"
+    "I will merge your values, re-validate, and submit the task once it passes."
+)
+
+
+@pytest.mark.asyncio
+async def test_the_case_28_proposed_rates_echo_enforces_the_planned_step() -> None:
+    """Yellow-zone case 28 R2 (2026-12-17): the echoed rates must not disable the guard."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
+
+    answer = build_auto_pure_answer(
+        provider,
+        ClientPolicy(),
+        request_text=CASE_28_REQUEST,
+        apply_client_policy=False,
+    )
+    provider.decision = CASE_28_R1
+    await answer(_event(CASE_28_R1_QUESTION))
+    provider.decision = CASE_28_REJECT
+
+    text = await answer(_event(CASE_28_R2_PROPOSED_RATES))
+
+    assert text == CASE_28_PLAN
+    assert any("still rejected" in note for note in answer.last_guard_notes)
+
+
+@pytest.mark.asyncio
+async def test_the_policy_run_answers_the_proposed_rates_echo_with_the_ladder() -> None:
+    provider = _Provider(CASE_28_REJECT)
+    answer = build_auto_pure_answer(
+        provider, ClientPolicy(), request_text=CASE_28_REQUEST, apply_client_policy=True
+    )
+
+    text = await answer(_event(CASE_28_R2_PROPOSED_RATES))
+
+    assert text == CASE_28_PLAN
+    assert provider.calls == []
