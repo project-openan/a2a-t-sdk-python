@@ -28,7 +28,7 @@ jobs:
         uses: astral-sh/setup-uv@v6
 
       - name: Install SDK dependencies
-        run: uv sync --frozen
+        run: uv sync --frozen --extra a2a
 
       - name: Lint bundled A2A-T templates
         run: uv run python tools/template_lint.py --resource-root src/a2a_t/prompt_resources
@@ -74,7 +74,7 @@ jobs:
         uses: astral-sh/setup-uv@v6
 
       - name: Install SDK dependencies
-        run: uv sync --frozen
+        run: uv sync --frozen --extra a2a
 
       - name: Lint SDK with ruff
         run: uv run ruff check src tests a2a-t-corpus
@@ -108,7 +108,7 @@ jobs:
         uses: astral-sh/setup-uv@v6
 
       - name: Install SDK dependencies
-        run: uv sync --frozen
+        run: uv sync --frozen --extra a2a
 
       - name: Install samples dependencies
         run: uv pip install -r a2a-t-sample/requirements.txt

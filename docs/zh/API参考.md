@@ -34,6 +34,7 @@ A2A-T SDK 对外仅提供两个入口：客户端入口 `A2ATClient`（提示词
 
 **公共数据类型与约定**
 
+- **配置来源：** `A2ATClient(env_path=...)` 与 `A2ATServer(env_path=...)` 同时支持 `.env` 文件和操作系统环境变量，优先级为 **文件中已定义的配置项 > 同名环境变量 > 代码默认值**。文件中的 `KEY=` 是显式空值，不兜底到环境变量；`${VAR}` 插值仍可从环境变量取值。不传 `env_path` 时默认读取 `package_data/.env`，文件不存在可仅使用环境变量；显式传入的文件路径不存在仍抛出 `ConfigFileNotFoundError`。`A2AT_LLM_PROVIDER`、`A2AT_LLM_MODEL`、`A2AT_LLM_API_KEY` 为必需配置，其他配置使用现有默认值。配置在构造时读取，完整说明见[开发指南](开发指南.md)的 1.4 和 1.8 节。
 - **协商会话上下文：**`NegotiationContext(id, round, max_rounds, performative)`（frozen dataclass，id 为 UUID 形态、round 从 1 起、默认轮次 `DEFAULT_MAX_ROUNDS = 5`），随消息 metadata 传输、不经 LLM；`NegotiationContext.of(id, round, performative)` 使用默认轮次，`next_round()` 推进轮次，`with_performative()` 派生携带其它言语意图的上下文，`is_exhausted()` 判断轮次超限。`NegotiationPerformative` 取值 `PROPOSE` / `ACCEPT` / `REJECT` / `ABORT`。
 - **异常体系：** 所有 SDK 处理失败均为 `A2ATError` 子类，捕获 `A2ATError` 即可覆盖全部处理失败，`code`（`ErrorCatalog` 枚举成员，`str` 派生）与 `code_str`（其纯字符串形式）均提供机器可读错误码。所有消息均由 SDK 按错误码模板渲染，语言跟随 `A2AT_LANGUAGE`。如下业务异常均继承 `A2ATBusinessError`，额外提供 `facts` 返回渲染消息所依据的结构化事实值；
   - 模板生成失败抛 `PromptGenerationError`（Task-T / Notification-T / Authorization-T）或 `NegotiationGenerationError`（Negotiation-T）。
@@ -72,7 +73,7 @@ A2A-T SDK 对外仅提供两个入口：客户端入口 `A2ATClient`（提示词
 ## 1.2 约束和限制
 
 - 部分接口涉及到LLM调用，使用时需根据对所接模型服务可提供的并发能力，结合业务时限要求，控制使用API时的调用频率和并发。
-- 涉及到LLM调用的API针对文本`text`输入会做长度防护，在输入超过`.env`（`package_data/.env` 或 `env_path` 指向的文件）中配置的 `A2AT_INPUT_TEXT_MAX_CHARS` 字符时，会报错误码 `input.text_too_long` ，该配置项默认配置为 16384（16×1024）；不涉及LLM调用的结构化数据不受此限制。
+- 涉及到LLM调用的API针对文本`text`输入会做长度防护，在输入超过 `.env` 文件或同名操作系统环境变量中配置的 `A2AT_INPUT_TEXT_MAX_CHARS` 字符时，会报错误码 `input.text_too_long` ，该配置项默认配置为 16384（16×1024）；不涉及LLM调用的结构化数据不受此限制。
 - SDK 无状态：协商会话状态随每条消息的 A2A-T metadata（`negotiationContext`）往返，不保存在 SDK 内部；旧的 `start_negotiation` / `receive_negotiation` / `continue_negotiation` 状态机协商 API 自 v1.1.0 起废弃，调用时发出 `DeprecationWarning`，已在 v1.2.0 版本删除。
 - `A2ATClient` 和 `A2ATServer` 的 `_get_prompts` / `_get_prompt` 为 SDK 内部接口，不属于公开 API，不保证跨版本兼容性，可能随时变更或删除，请勿直接调用。
 

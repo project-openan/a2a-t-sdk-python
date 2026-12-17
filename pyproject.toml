@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "a2a-t-sdk"
-version = "1.2.1"
+version = "1.2.3"
 description = "Python A2A SDK for Telecom Scenarios"
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,6 +28,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+a2a = [
+    "a2a-sdk>=1.1.0,<2",
+]
 observability = [
     "opentelemetry-api>=1.33.0",
     "opentelemetry-sdk>=1.33.0",

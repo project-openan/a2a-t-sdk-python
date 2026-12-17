@@ -15,7 +15,7 @@
 #    License for the specific language governing permissions and limitations
 #    under the License.
 
-"""Load LLM client configuration from .env files."""
+"""Load LLM client configuration from .env files and OS environment variables."""
 
 from __future__ import annotations
 
@@ -24,7 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from a2a_t.config.errors import ConfigFileNotFoundError
-from a2a_t.config.source import DotEnvConfigSource
+from a2a_t.config.source import default_env_path as _config_default_env_path
+from a2a_t.config.source import load_config_values
 from a2a_t.llm.errors import LLMConfigError
 from a2a_t.llm.models import LLMClientConfig
 
@@ -46,7 +47,7 @@ DEFAULT_MAX_TOKENS = 16384
 
 def default_env_path() -> Path:
     """Return the default .env path used by LLM integrations."""
-    return Path(__file__).resolve().parents[3] / "package_data" / ".env"
+    return _config_default_env_path()
 
 
 def coerce_reasoning_effort(value: str | None) -> str | None:
@@ -172,23 +173,26 @@ def coerce_bounded_int(value: int | str, key: str, *, max_value: int) -> int:
 
 
 class LLMConfigLoader:
-    """Load and validate default LLM settings from a .env file."""
+    """Load and validate default LLM settings from unified SDK configuration."""
 
     @classmethod
-    def load(cls, env_path: Path | None = None) -> LLMClientConfig:
-        resolved_env_path = env_path or default_env_path()
+    def load(cls, env_path: Path | None = None, *, default_path: Path | None = None) -> LLMClientConfig:
+        """Load LLM settings, with .env keys taking precedence over OS environment variables."""
         try:
-            values = DotEnvConfigSource.load(resolved_env_path)
+            resolved = load_config_values(env_path, default_path=default_path or default_env_path())
         except ConfigFileNotFoundError as exc:
-            raise LLMConfigError(f"LLM config file does not exist: {resolved_env_path}") from exc
+            raise LLMConfigError(f"LLM config file does not exist: {env_path}") from exc
 
+        values = resolved.values
         provider = str(values.get("A2AT_LLM_PROVIDER", "")).strip()
         model = str(values.get("A2AT_LLM_MODEL", "")).strip()
         api_key = str(values.get("A2AT_LLM_API_KEY", "")).strip()
         if not provider or not model:
-            raise LLMConfigError("A2AT_LLM_PROVIDER and A2AT_LLM_MODEL must be set in the .env file")
+            raise LLMConfigError(
+                "A2AT_LLM_PROVIDER and A2AT_LLM_MODEL must be set in the .env file or OS environment"
+            )
         if not api_key:
-            raise LLMConfigError("A2AT_LLM_API_KEY must be set in the .env file")
+            raise LLMConfigError("A2AT_LLM_API_KEY must be set in the .env file or OS environment")
 
         history_window = coerce_bounded_int(
             values.get("A2AT_LLM_HISTORY_WINDOW", "10"),
