@@ -15,4 +15,4 @@
 | [fault-management/](fault-management/) | 事件订阅样例——流式推送 Incident 通知 |
 | [negotiation/](negotiation/) | 协商闭环样例——离线 propose → accept 往返 |
 | [observability-sample/](observability-sample/) | 可观测样例——所有场景的 trace / 指标 / 日志，可选 Langfuse 后端 |
-| [ran-energy-saving/](ran-energy-saving/) | 无线网络节能样例——运行 RAN 节能任务，并包含三类 Negotiation-T 协商（信息 / 目标 / 可行性） |
+| [ran-energy-saving/](ran-energy-saving/) | 无线网络节能集成样例——基于 A2A-T Task-T + Negotiation-T 与标准 A2A 的 ADK 客户端智能体，对接真机网管或本地参考 RAN 服务端；含 Web UI 与用例驱动的 `/tester` 验收台 |

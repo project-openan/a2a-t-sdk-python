@@ -93,6 +93,21 @@ class SlotRange:
     max: float | int | None
 
 
+@dataclass(frozen=True, slots=True)
+class DerivedSlot:
+    """Describe a slot value derived deterministically instead of by the LLM.
+
+    Attributes:
+        value: fixed slot value, independent of the other extracted slots.
+        by: name of the source slot whose extracted value selects one of ``values``.
+        values: mapping from source slot value to derived slot value.
+    """
+
+    value: str | None = None
+    by: str | None = None
+    values: dict[str, str] | None = None
+
+
 @dataclass(slots=True)
 class SlotDefinition:
     """Describe one slot expected by a scenario template.
@@ -108,6 +123,7 @@ class SlotDefinition:
         allowed_values: closed set of acceptable values; ``None`` when the slot is open.
         range: numeric range constraint; ``None`` when the slot carries none.
         pattern: regular expression the value must match; ``None`` when unconstrained.
+        derived: deterministic derivation metadata; ``None`` when the LLM extracts the slot.
     """
 
     name: str
@@ -119,6 +135,7 @@ class SlotDefinition:
     allowed_values: list[object] | None
     range: SlotRange | None
     pattern: str | None
+    derived: DerivedSlot | None = None
 
 
 @dataclass(slots=True)
@@ -207,4 +224,21 @@ def _slot_definition_from_property(
         allowed_values=allowed_values,
         range=slot_range,
         pattern=str(property_schema["pattern"]) if property_schema.get("pattern") is not None else None,
+        derived=_derived_slot_from_property(property_schema.get("x-a2at-derived")),
     )
+
+
+def _derived_slot_from_property(raw: object) -> DerivedSlot | None:
+    """Parse the optional ``x-a2at-derived`` extension of one slot property."""
+    if not isinstance(raw, Mapping):
+        return None
+    fixed = raw.get("value")
+    if isinstance(fixed, str) and fixed:
+        return DerivedSlot(value=fixed)
+    by = raw.get("by")
+    values = raw.get("values")
+    if isinstance(by, str) and by and isinstance(values, Mapping):
+        normalized = {str(key): str(value) for key, value in values.items()}
+        if normalized:
+            return DerivedSlot(by=by, values=normalized)
+    return None

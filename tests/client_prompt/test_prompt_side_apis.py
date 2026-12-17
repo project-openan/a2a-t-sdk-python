@@ -465,6 +465,7 @@ def test_from_data_with_real_extractor_and_mock_llm_renders_packaged_template() 
             json_schema: dict[str, object],
             temperature: float | None = None,
             max_tokens: int | None = None,
+            reasoning_effort: str | None = None,
         ) -> LLMResponse:
             self.calls.append({"messages": messages, "json_schema": json_schema})
             return LLMResponse(content=self._content, model="mock", usage={}, metadata={})
