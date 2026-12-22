@@ -243,8 +243,13 @@ def plan_followup_answer(
     if sites:
         scope, current = _previous_scoped_sites(last_answer, sites)
         if scope is None or current is None:
-            # A flat step over sites with different rates could raise the lower site; leave the
-            # decision to the model instead of emitting an unsafe step.
+            if not last_answer:
+                # No earlier answer to scope from: the request plan supplies the first multi-site
+                # step (case 29's first feasibility round). A prior answer that cannot be scoped
+                # still leaves the decision to the model instead of emitting an unsafe step.
+                return plan_pure_answer(
+                    request_text, propose, policy, client_conditions=client_conditions
+                )
             return None
         next_rate = _concede(current, floor)
         if next_rate is None:

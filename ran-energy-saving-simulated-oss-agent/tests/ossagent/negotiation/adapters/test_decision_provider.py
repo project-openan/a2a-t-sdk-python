@@ -161,6 +161,14 @@ def test_the_static_instruction_states_the_string_and_object_fields() -> None:
     assert "Never put an object in a string field" in DECISION_INSTRUCTION
 
 
+def test_the_output_contract_has_no_placeholder_example() -> None:
+    """The live model copied a literal JSON example with ``rationale: '...'``."""
+    assert '"rationale": "..."' not in DECISION_INSTRUCTION
+    assert "```json" not in DECISION_INSTRUCTION
+    assert "never write `...`" in DECISION_INSTRUCTION.lower()
+    assert "placeholder" in DECISION_INSTRUCTION.lower()
+
+
 def test_the_retry_prompt_names_the_invalid_field_and_expected_type() -> None:
     prompt = _decision_retry_prompt(
         "field 'confirmed_intent': Input should be a valid string (got dict)"

@@ -35,7 +35,7 @@ def test_the_committed_asset_loads() -> None:
     assert principles.version
     assert principles.text.strip()
     assert principles.sha256 == hashlib.sha256(principles.text.encode("utf-8")).hexdigest()
-    assert principles.version == "2026-12-16.1"
+    assert principles.version == "2026-12-22.1"
 
 
 def test_a_named_feasibility_alternative_outranks_the_concession_ladder() -> None:
@@ -162,6 +162,16 @@ def test_the_concession_ladder_example_starts_above_ten_mbps() -> None:
     assert "the rate the original request states is the starting point" in text
     assert "15Mbps request moves to 10Mbps, never" in text
     assert "Never skip a rung" in text
+
+
+def test_an_overlap_is_corrected_not_rejected() -> None:
+    """A correctable overlapping target is never a reason to reject (case 89)."""
+    text = " ".join(load_principles().text.split())
+
+    assert "The absence of a separately stated rate for the overlap" in text
+    assert "is never a reason to reject" in text
+    assert "keep that window and start the overlapping window at the earlier window's end" in text
+    assert "list every segment of the corrected target" in text
 
 
 def test_a_requested_version_must_match_the_file(tmp_path: Path) -> None:

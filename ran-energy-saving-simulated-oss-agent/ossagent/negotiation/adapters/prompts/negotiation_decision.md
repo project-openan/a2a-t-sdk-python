@@ -15,24 +15,31 @@ invent a value none of them contains.
 ## Output contract
 
 Return exactly one JSON object and nothing else — no reasoning, markdown fences, or prose before or
-after it:
+after it. This instruction contains no sample answer to copy; fill every included field with facts
+from the current proposal.
 
-```json
-{"action": "accept", "rationale": "...", "filled_params": null, "counter_proposal": null,
- "counter_params": null, "confirmed_intent": null, "feasibility_summary": null}
-```
+The object has these fields:
 
-`action` is one of `accept`, `counter`, `reject`, `abort`. The reply-channel block below defines
-which of them apply to this negotiation.
+- `action` (required): one of `accept`, `counter`, `reject`, `abort`. The reply-channel block below
+  defines which of them apply to this negotiation.
+- `rationale` (required): one short factual sentence stating why you chose this action for the
+  current proposal. It is shown in the CLI, the Web UI, and the transcript. It must contain concrete
+  content from this proposal; never write `...`, `…`, `N/A`, `null`, an empty string, or any other
+  placeholder.
+- `filled_params`: JSON object mapping exact Task-T parameter names to strings, used with `accept`.
+- `counter_proposal`: JSON string with the revised answer sentence, used with `counter`.
+- `counter_params`: JSON object mapping exact Task-T parameter names to strings, used with `counter`.
+- `confirmed_intent`: JSON string with the agreed target text, used with `accept` on a target
+  negotiation.
+- `feasibility_summary`: JSON string with the feasibility summary, used with `accept` on a
+  feasibility negotiation.
 
 `rationale`, `counter_proposal`, `confirmed_intent` and `feasibility_summary` are JSON **strings**.
 `filled_params` and `counter_params` are JSON **objects** mapping exact Task-T parameter names to
 strings. Never put an object in a string field: `confirmed_intent` is the agreed target text, not a
 copy of `filled_params`. Include only the fields that apply to the action; **omit** the others.
-Never pass the string `"None"` for an object or list field — omit it instead.
-
-Always include a short, factual `rationale`; it is shown in the CLI, the Web UI, and the
-transcript.
+Never pass the string `"None"` for an object or list field — omit it instead. A field whose value
+would be a placeholder is omitted, not sent as a placeholder.
 
 Before returning, check that `action` and `rationale` agree. A rationale that describes taking a
 concession step, or says you are not rejecting, must not accompany `action="reject"`. A

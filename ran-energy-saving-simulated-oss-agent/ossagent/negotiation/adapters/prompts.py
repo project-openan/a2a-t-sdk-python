@@ -53,18 +53,56 @@ DECISION_CONSISTENCY_PROMPT: Final[str] = (
 )
 
 
-def planned_step_retry_prompt(step_text: str) -> str:
-    """Build the corrective turn sent when a reject still has a concession step available.
+def planned_step_retry_prompt(step_text: str, *, reason: str = "") -> str:
+    """Build the corrective turn sent when a decision still has a concession step available.
 
     The step is derived deterministically by the caller from the operator request and the previous
-    answer, so the model is not asked to invent a value. The turn keeps the output contract of the
-    agent: one JSON decision, action counter, naming the step.
+    answer, so the model is not asked to invent a value. ``reason`` describes a non-reject trigger
+    (a repeated answer or a placeholder); an empty reason keeps the historical reject wording.
+    The turn keeps the output contract of the agent: one JSON decision, action counter, naming the
+    step.
     """
+    if reason:
+        lead = f"Your previous decision {reason} and a concession step is still available: "
+    else:
+        lead = "Your previous decision was a rejection, but a concession step is still available: "
     return (
-        "Your previous decision was a rejection, but a concession step is still available: "
-        f"{step_text} Return one NegotiationDecision JSON object with action=counter and "
+        f"{lead}{step_text} Return one NegotiationDecision JSON object with action=counter and "
         "counter_proposal naming exactly this step; do not reject while a step remains."
     )
+
+
+def target_correction_retry_prompt(corrected_target: str = "") -> str:
+    """Build the corrective turn sent when the model rejected a correctable target question.
+
+    ``corrected_target`` is the deterministic non-overlapping target derived from the request;
+    when it is empty the model must still look for a grounded correction before rejecting.
+    """
+    if corrected_target:
+        target = (
+            "the request states overlapping windows and rates from which a non-overlapping "
+            f"target can be corrected: {corrected_target} "
+        )
+    else:
+        target = (
+            "if the request states overlapping windows with rates, derive a non-overlapping "
+            "corrected target from those stated values. "
+        )
+    return (
+        "Your previous decision rejected a target-correction question, but "
+        f"{target}Return one NegotiationDecision JSON object with action=counter and "
+        "counter_proposal naming the corrected target; do not reject an overlap that can be "
+        "corrected from the request."
+    )
+
+
+#: Corrective turn for a decision whose content was a placeholder or empty after cleanup.
+PLACEHOLDER_DECISION_RETRY_PROMPT: Final[str] = (
+    "Your previous decision contained no concrete answer: a placeholder or empty field was "
+    "removed. Answer the actual proposal with a concrete NegotiationDecision JSON object and "
+    "nothing else. Fill every applicable field with concrete content from this proposal; never "
+    "write `...`, `…`, `N/A`, `null`, an empty string, or any other placeholder."
+)
 
 #: Reply grammar of one A2A-T hop: the protocol has no counter performative.
 _A2A_T_REPLY_BLOCK: Final[str] = (

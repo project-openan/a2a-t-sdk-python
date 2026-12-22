@@ -322,3 +322,13 @@ def test_a_server_alternative_outside_the_client_rates_still_leaves_the_plan_alo
     )
 
     assert plan_pure_answer(CASE_28_REQUEST, question, ClientPolicy()) is None
+
+
+def test_a_followup_without_a_previous_answer_plans_a_multi_site_step() -> None:
+    """Case 29's first feasibility round has no prior answer; the request plan still applies."""
+    first = plan_followup_answer(CASE_29_REQUEST, _question(), ClientPolicy(), None)
+
+    assert first is not None
+    assert first.text == (
+        "Lower the guaranteed throughput target for LTE_RF_1039 to 10Mbps during the outage."
+    )

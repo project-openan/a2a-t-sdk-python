@@ -986,12 +986,28 @@ def _build_observations(
                 continue
             for note in notes:
                 fact = _text(note)
-                if "planned-step retry: model corrected after the retry" in fact:
-                    add("planned_step_retry_succeeded", fact)
-                elif "sent the deterministic step" in fact:
-                    add("planned_step_enforced", fact)
+                if fact.startswith("planned-step retry:"):
+                    if "model corrected after the retry" in fact:
+                        add("planned_step_retry_succeeded", fact)
+                    elif "sent the deterministic step" in fact:
+                        add("planned_step_enforced", fact)
                 elif fact.startswith("planned-step guard disabled"):
                     add("reject_with_step_available", fact)
+                elif fact.startswith("placeholder retry:"):
+                    if "model corrected after the retry" in fact:
+                        add("placeholder_retry_succeeded", fact)
+                    elif "sent the deterministic step" in fact:
+                        add("placeholder_enforced", fact)
+                elif fact.startswith("concession progress guard:"):
+                    if "retry corrected the answer" in fact:
+                        add("repeated_answer_retry_succeeded", fact)
+                    elif "sent the deterministic step" in fact:
+                        add("repeated_answer_enforced", fact)
+                elif fact.startswith("target-correction retry:"):
+                    if "model corrected after the retry" in fact:
+                        add("target_correction_retry_succeeded", fact)
+                    elif "sent the deterministic correction" in fact:
+                        add("target_correction_enforced", fact)
 
     for event in negotiation_events:
         if _text(event.get("decisionAction")) != "counter":

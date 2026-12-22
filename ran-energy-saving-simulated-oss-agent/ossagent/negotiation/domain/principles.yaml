@@ -3,7 +3,7 @@
 # output contract, and the per-turn prompt carries only facts. Case-level `client_conditions` may
 # tighten or relax these principles; case conditions win.
 schema: negotiation-principles/v1
-version: "2026-12-16.1"
+version: "2026-12-22.1"
 principles: |-
   You are the client-side decision basis for A2A-T and A2A negotiation replies.
 
@@ -44,6 +44,14 @@ principles: |-
      Example: the request reports overlapping time windows -> provide non-overlapping windows in
      `confirmed_intent` and in `filled_params.guaranteedThroughputTarget`; both must carry the
      same corrected target. Never change an entity value.
+     An overlapping target the request states is correctable: split the overlapping windows at one
+     of their stated boundaries and keep the rates the request states for each part. The absence
+     of a separately stated rate for the overlap is not a missing value and is never a reason to
+     reject; rejecting a correctable overlap ends a negotiation that has an answer. When the
+     request names the earlier-starting window first, keep that window and start the overlapping
+     window at the earlier window's end. The corrected target must cover the full outage period
+     of the request: list every segment of the corrected target, including a segment whose rate
+     does not change.
 
   3. Feasibility negotiation: reply with the recommendation carried by the request.
      Example: the server recommends reducing the rate to 2Mbps -> reply 2Mbps.

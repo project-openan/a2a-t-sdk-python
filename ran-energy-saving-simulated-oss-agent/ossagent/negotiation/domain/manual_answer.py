@@ -148,6 +148,15 @@ _TARGET_CORRECTION: Final[re.Pattern[str]] = re.compile(
 )
 
 
+def is_target_correction_question(content: str | None) -> bool:
+    """Return whether one standard-A2A message reports a broken target to correct."""
+    return (
+        isinstance(content, str)
+        and bool(content.strip())
+        and _TARGET_CORRECTION.search(content) is not None
+    )
+
+
 def is_concession_question(content: str | None) -> bool:
     """Return whether one standard-A2A message asks the client to change its plan.
 
@@ -157,7 +166,7 @@ def is_concession_question(content: str | None) -> bool:
     """
     if not isinstance(content, str) or not content.strip():
         return False
-    if _TARGET_CORRECTION.search(content):
+    if is_target_correction_question(content):
         return False
     if _INFEASIBLE_STATEMENT.search(content):
         return bool(_CONCESSION_FIELD.search(content)) or not _ENTITY_FIELD.search(content)
@@ -298,6 +307,7 @@ def missing_item_labels(content: str) -> tuple[str, ...]:
 __all__ = [
     "asks_for_confirmation",
     "is_concession_question",
+    "is_target_correction_question",
     "missing_item_labels",
     "ungrounded_answer_fields",
 ]
