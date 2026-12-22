@@ -1,7 +1,8 @@
 # AGENTS.md
 
-Instructions for AI coding agents working in this repository. `AGENTS.md` is the only
-hand-maintained document; design detail lives in the code named below.
+Instructions for AI coding agents working in this repository. `AGENTS.md` is the main
+hand-maintained document; the LangSmith trace contract is in `docs/langsmith-tracing.md`
+(Chinese: `docs/langsmith-tracing.zh-CN.md`). Design detail lives in the code named below.
 
 ## What this project is
 
@@ -66,7 +67,7 @@ test suites in the same workspace at once.
 | Core · Demo scenarios | `ossagent/scenarios/` | demo scenarios and the scenario catalog |
 | Shared data model | `data_model/` | messages, negotiation kinds, target grammar, models and process constants |
 | Shared infrastructure | `infra/` | config, tracing, model factory, metrics, SQLite and ADK sessions |
-| Observability | `console/tester/langfuse_export/` | vendored metrics-only Langfuse client for the tester report |
+| Observability | `infra/tracing/` · `console/tester/{langsmith,langfuse}_export/` | LangSmith default trace export (Langfuse legacy), tester trace-metrics readers |
 | RAN Agent | external | vendor EMS; no code in this repository |
 | Tests | `tests/` | pytest suite and test-only doubles (`tests/support/`) |
 | Launcher | `run_demo.py` | launcher for the Web UI |
@@ -93,7 +94,7 @@ test suites in the same workspace at once.
    "the only run".
 4. **Run lifecycle != stream lifecycle.** A timeout ends the synchronous observation window only.
    Do not cancel the remote Task or stop tracking because an HTTP/SSE stream ended.
-5. **Observability is best effort.** Trace, Langfuse and metric failures must not change a run
+5. **Observability is best effort.** Trace, LangSmith/Langfuse and metric failures must not change a run
    result.
 6. **Free text stays free text.** The sample's intent layer parses and displays; it must not
    rewrite the operator's original text or invent slot values. The SDK slot extraction is the
@@ -153,4 +154,5 @@ Sign off with `git commit -s`, and stage only the files you changed.
 | Run lifecycle, tracking and evidence | `ossagent/run/` |
 | Tester batches, reports and corpus | `console/tester/`; case contracts: `console/tester/corpus/AGENTS.md` |
 | Configuration, tracing and persistence | `infra/` |
+| LangSmith export, headers and per-run deep links | `docs/langsmith-tracing.md` / `docs/langsmith-tracing.zh-CN.md` |
 | Messages and protocol constants | `data_model/` |

@@ -14,6 +14,7 @@ def _config(**overrides: object) -> SimpleNamespace:
     """Build the subset of ``SampleConfig`` the switch reads."""
     values: dict[str, object] = {
         "trace_source": "local",
+        "trace_backend": "langfuse",
         "sdk_otlp_endpoint": "",
         "sdk_otlp_protocol": "http/protobuf",
         "langfuse_base_url": "https://lf.example",
@@ -58,6 +59,50 @@ def test_both_derives_the_langfuse_otlp_endpoint_and_auth_headers() -> None:
         "A2AT_SAMPLE_TRACE_SOURCE": "both",
         "OTEL_SERVICE_NAME": "ran-energy-saving-ui",
     }
+
+
+def test_both_derives_the_langsmith_otlp_endpoint_and_headers() -> None:
+    config = _config(
+        trace_source="both",
+        trace_backend="langsmith",
+        langsmith_api_key="lsv2-test",
+        langsmith_endpoint="https://api.smith.langchain.com",
+        langsmith_workspace_id="ws-1",
+        langsmith_agent_id="default",
+        langsmith_agent_environment="production",
+    )
+
+    sdk_config = sdk_observability.sdk_observability_config(config)
+
+    assert sdk_config is not None
+    # The SDK appends /v1/traces itself; LangSmith's base is <endpoint>/otel.
+    assert sdk_config.endpoint == "https://api.smith.langchain.com/otel"
+    assert dict(sdk_config.otlp_headers or {}) == {
+        "x-api-key": "lsv2-test",
+        "X-Tenant-Id": "ws-1",
+        "Langsmith-Agent-Id": "default",
+        "Langsmith-Agent-Environment": "production",
+    }
+    assert sdk_config.metric_enabled is False
+    assert sdk_config.log_enabled is False
+
+    env = sdk_observability.sdk_child_env(config, service_name="ran-energy-saving-ui")
+    assert env == {
+        "A2AT_SAMPLE_TRACE_SOURCE": "both",
+        "OTEL_SERVICE_NAME": "ran-energy-saving-ui",
+    }
+
+
+def test_langsmith_both_without_a_key_fails_loudly() -> None:
+    config = _config(
+        trace_source="both",
+        trace_backend="langsmith",
+        langsmith_api_key="",
+        langsmith_endpoint="",
+    )
+
+    with pytest.raises(ValueError, match="A2AT_SAMPLE_SDK_OTLP_ENDPOINT"):
+        sdk_observability.sdk_child_env(config, service_name="ui")
 
 
 def test_an_explicit_collector_endpoint_works_without_langfuse_keys() -> None:

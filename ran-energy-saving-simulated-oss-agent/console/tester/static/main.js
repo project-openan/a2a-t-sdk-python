@@ -1923,6 +1923,12 @@ function drawerPageLinkVisible(pageRun, preview, inDetailMode) {
   return Boolean(pageRun) && preview !== true && !inDetailMode;
 }
 
+function traceLinkLabel(item) {
+  if (item && item.traceBackend === "langsmith") return t(copy, "drawer.openInLangsmith");
+  if (item && item.traceBackend === "langfuse") return t(copy, "drawer.openInLangfuse");
+  return t(copy, "drawer.langfuse");
+}
+
 function renderDrawer() {
   const drawer = state.drawer;
   const item = drawer.item;
@@ -1936,6 +1942,9 @@ function renderDrawer() {
   $("drawer-title").textContent = `#${String(item.caseId).padStart(2, "0")} ${item.name} · ${protocol}${roundNote}`;
   const langfuseLink = $("drawer-langfuse");
   const langfuseUrl = typeof item.langfuseUrl === "string" ? item.langfuseUrl : "";
+  const traceLabel = traceLinkLabel(item);
+  langfuseLink.textContent = traceLabel;
+  langfuseLink.title = traceLabel;
   if (langfuseUrl) {
     langfuseLink.href = langfuseUrl;
     langfuseLink.hidden = false;

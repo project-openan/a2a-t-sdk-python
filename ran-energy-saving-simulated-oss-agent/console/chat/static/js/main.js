@@ -2433,16 +2433,21 @@ function renderIdentity() {
   link.hidden = !exporting;
   if (!exporting) return;
   const url = typeof langfuse.url === "string" ? langfuse.url : "";
+  const langsmith = langfuse.backend === "langsmith";
+  const openLabel = langsmith ? labels.openInLangsmith || labels.openInLangfuse : labels.openInLangfuse;
+  const preparingLabel = langsmith
+    ? labels.langsmithPreparing || labels.langfusePreparing
+    : labels.langfusePreparing;
   if (url) {
     link.href = url;
     link.removeAttribute("aria-disabled");
-    link.textContent = labels.openInLangfuse;
+    link.textContent = openLabel;
     link.title = url;
   } else {
     link.removeAttribute("href");
     link.setAttribute("aria-disabled", "true");
-    link.textContent = labels.langfusePreparing;
-    link.title = labels.langfusePreparing;
+    link.textContent = preparingLabel;
+    link.title = preparingLabel;
   }
 }
 

@@ -28,10 +28,10 @@ from infra.config import (
     SUPPORTED_INTENT_MODES,
     SampleConfig,
 )
-from infra.tracing.langfuse import (
-    LangfuseRunMetadata,
-    create_langfuse_exporter,
-    langfuse_export_active,
+from infra.tracing.factory import (
+    RunTraceMetadata,
+    create_trace_exporter,
+    trace_export_active,
 )
 from infra.logging_setup import log_context
 from infra.metrics import (
@@ -923,7 +923,7 @@ class RunManager:
             raise WorkflowTraceConflictError(candidate_trace_id, existing.chain_id)
         if existing.root_span_id:
             return existing.trace_id, existing.root_span_id, False
-        return existing.trace_id, "", langfuse_export_active(self._config)
+        return existing.trace_id, "", trace_export_active(self._config)
 
     async def start(
         self,
@@ -1167,9 +1167,9 @@ class RunManager:
             target_task_id=resolved_target_task or None,
             target_context_id=resolved_target_context or None,
         )
-        run.langfuse_exporter = create_langfuse_exporter(
+        run.langfuse_exporter = create_trace_exporter(
             self._config,
-            LangfuseRunMetadata(
+            RunTraceMetadata(
                 run_id=run.run_id,
                 scenario=run.scenario,
                 conversation_id=run.conversation_id,

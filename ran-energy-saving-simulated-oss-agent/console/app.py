@@ -20,9 +20,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Final
 
-from console.tester.langfuse_export.config import Config as LangfuseConfig
+from console.tester.langfuse_columns import TraceExportConfig
 from console.tester.langfuse_export.config import ConfigError as LangfuseConfigError
 from console.tester.langfuse_export.config import load_config as load_langfuse_config
+from console.tester.langsmith_export.config import LangSmithConfigError
+from console.tester.langsmith_export.config import load_langsmith_config
 from ossagent.run.spec import RunCatalog
 from ossagent.scenarios.scenario import PURE_PROTOCOL_SCENARIOS
 from ossagent.run import (
@@ -301,11 +303,18 @@ def create_app(
     # One catalog instance is shared by the tester console. The process language resolves each
     # case's bilingual ``name`` once, at snapshot build time.
     case_catalog = CaseCatalog(language=config.language)
-    # The tester report fetches Langfuse traces with the same credentials the client uses. The
-    # sample's `.env` is above the runs directory, so passing the loaded config avoids making it
-    # rediscover them (``langfuse_export`` only reads the cwd).
-    trace_config: LangfuseConfig | None = None
-    if config.langfuse_public_key and config.langfuse_secret_key:
+    # The tester report reads traces from the same backend the client exports to, with the same
+    # credentials. The sample's `.env` is above the runs directory, so passing the loaded config
+    # avoids making the vendored reader rediscover them.
+    trace_config: TraceExportConfig | None = None
+    if config.trace_backend == "langsmith":
+        if config.langsmith_configured:
+            try:
+                trace_config = load_langsmith_config(config)
+            except LangSmithConfigError as exc:
+                _LOGGER.warning("LangSmith trace fetch disabled: %s", exc)
+                trace_config = None
+    elif config.langfuse_public_key and config.langfuse_secret_key:
         try:
             trace_config = load_langfuse_config(
                 host=config.langfuse_base_url,
@@ -451,7 +460,7 @@ def create_app(
         )
         + [
             # An external caller that starts a run with a W3C ``traceparent`` makes that context
-            # current, so ``create_langfuse_exporter`` joins the caller's trace instead of opening
+            # current, so the configured trace exporter joins the caller's trace instead of opening
             # an unrelated one. Browser requests carry no traceparent and are unaffected.
             Middleware(TracePropagationMiddleware)
         ],

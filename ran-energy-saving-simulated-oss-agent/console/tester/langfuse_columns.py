@@ -25,8 +25,12 @@ from typing import Any, Final
 
 from console.tester.langfuse_export.config import Config
 from console.tester.langfuse_export.export import export_metrics
+from console.tester.langsmith_export.config import LangSmithConfig
+from console.tester.langsmith_export.export import export_metrics as export_langsmith_metrics
 
 from console.tester.messages import TesterMessages
+
+TraceExportConfig = Config | LangSmithConfig
 
 #: File name of the per-run metrics cache inside ``runs/<runId>/langfuse-export``.
 METRICS_CACHE_FILENAME: Final[str] = "metrics.json"
@@ -93,7 +97,9 @@ _TRACE_NOTE_KEYS: Final[tuple[str | None, ...]] = (
     "langfuse_note_decision_agent_latency",
 )
 
-_TRACE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{32}$")
+_TRACE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+)
 
 _EMPTY_ROW: Final[tuple[str, ...]] = ("",) * TRACE_COLUMN_COUNT
 
@@ -113,7 +119,7 @@ def trace_column_notes(messages: TesterMessages | None = None) -> tuple[str | No
 
 
 def build_trace_columns(
-    config: Config | None,
+    config: TraceExportConfig | None,
     *,
     run_id: str,
     trace_id: str,
@@ -149,12 +155,15 @@ def build_trace_columns(
         note = messages.get("langfuse_cooldown", seconds=remaining)
         return list(_EMPTY_ROW), _failure(note, messages)
     try:
-        result = export_metrics(
-            config,
-            trace_id,
-            run_id=run_id,
-            expand_metadata=["detail"],
-        )
+        if isinstance(config, LangSmithConfig):
+            result = export_langsmith_metrics(config, trace_id, run_id=run_id)
+        else:
+            result = export_metrics(
+                config,
+                trace_id,
+                run_id=run_id,
+                expand_metadata=["detail"],
+            )
     except Exception as exc:  # noqa: BLE001 - a report export must never fail on observability
         note = _failure(f"{type(exc).__name__}: {exc}", messages)
         _note_rate_limit(note)

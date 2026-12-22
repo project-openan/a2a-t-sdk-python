@@ -2026,6 +2026,8 @@ assert.deepEqual(parseIntent(processedFacts.intentText, processedFacts.businessI
 // Langfuse: the trace id arrives with run_started, the URL in a late langfuse frame.
 assert.equal(copy.result.openInLangfuse, "在 Langfuse 中打开");
 assert.equal(copyFor("en-US").result.openInLangfuse, "Open in Langfuse");
+assert.equal(copy.result.openInLangsmith, "在 LangSmith 中打开");
+assert.equal(copyFor("en-US").result.openInLangsmith, "Open in LangSmith");
 assert.equal(copyFor("zh-CN").result.runLabel, "Run");
 assert.equal(copyFor("zh-CN").result.traceLabel, "Trace");
 const langfuseState = createState();
@@ -2043,11 +2045,13 @@ applyFrame(langfuseState, {
   runId: "run-lf",
   langfuse: {
     enabled: true,
+    backend: "langsmith",
     traceId: "trace-1",
     url: "https://langfuse.example/project/p/traces/trace-1",
     status: "exported",
   },
 });
+assert.equal(langfuseState.langfuse.backend, "langsmith");
 assert.equal(langfuseState.langfuse.url, "https://langfuse.example/project/p/traces/trace-1");
 assert.equal(langfuseState.langfuse.status, "exported");
 // A late frame from another run must not overwrite this page's link.

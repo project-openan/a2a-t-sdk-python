@@ -298,6 +298,7 @@ def _child_env(
 #: here or the server-side exporter never starts.
 _OBSERVABILITY_ENV_PREFIXES: Final[tuple[str, ...]] = (
     "OTEL_",
+    "LANGSMITH_",
     "LANGFUSE_",
     "A2AT_OBSERVABILITY_",
     "A2AT_TRACE_",

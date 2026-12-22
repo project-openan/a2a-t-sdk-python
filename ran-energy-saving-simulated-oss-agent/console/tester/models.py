@@ -92,11 +92,14 @@ class CaseItem:
     attempts: list[dict[str, object]] = field(default_factory=list)
     #: Vendor-facing trace id of the run (``run.trace_id``, 32 lowercase hex digits).
     trace_id: str = ""
-    #: Clickable Langfuse trace URL of the run, empty when observability is off or unresolved.
+    #: Clickable trace URL of the run, empty when observability is off or unresolved.
     langfuse_url: str = ""
-    #: Why Langfuse rejected the run's export (project suspended, bad key), empty when healthy.
+    #: Trace export backend of the run (``langsmith`` or ``langfuse``); empty for an older row.
+    trace_backend: str = ""
+    #: Why the trace backend rejected the run's export (project suspended, bad key), empty when
+    #: healthy.
     langfuse_warning: str = ""
-    #: OTel/Langfuse trace id used to fetch this run's observations (``run.langfuse["traceId"]``),
+    #: OTel trace id used to fetch this run's observations (``run.langfuse["traceId"]``),
     #: distinct from the vendor-facing :attr:`trace_id` in the first report column.
     langfuse_trace_id: str = ""
     #: Corpus 11-key structured intent extracted by the tester's SDK ``intent`` stage.
@@ -195,6 +198,7 @@ class CaseItem:
             "attempts": [dict(attempt) for attempt in self.attempts],
             "traceId": self.trace_id,
             "langfuseUrl": self.langfuse_url,
+            "traceBackend": self.trace_backend,
             "langfuseWarning": self.langfuse_warning,
             "langfuseTraceId": self.langfuse_trace_id,
             "intent": self.intent,

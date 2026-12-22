@@ -1302,7 +1302,7 @@ async def test_run_publishes_langfuse_trace_state(
             }
 
     monkeypatch.setattr(
-        "ossagent.run.manager.create_langfuse_exporter",
+        "ossagent.run.manager.create_trace_exporter",
         lambda config, metadata, **_: _Exporter(),
     )
     manager, _store, _runtimes = _manager(tmp_path, offline_config)
@@ -1358,7 +1358,7 @@ async def test_the_run_task_binds_the_langfuse_trace(
             }
 
     monkeypatch.setattr(
-        "ossagent.run.manager.create_langfuse_exporter",
+        "ossagent.run.manager.create_trace_exporter",
         lambda config, metadata, **_: _Exporter(),
     )
     manager, _store, runtimes = _manager(tmp_path, offline_config)

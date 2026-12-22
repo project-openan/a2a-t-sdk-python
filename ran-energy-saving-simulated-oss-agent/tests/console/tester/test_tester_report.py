@@ -682,7 +682,7 @@ def test_the_arbitration_note_names_a_langfuse_export_failure() -> None:
 
     rows = _reference_sheet(batch)
 
-    assert "Langfuse 导出失败" in str(rows[1][28])
+    assert "Trace 导出失败" in str(rows[1][28])
     assert "HTTP 403" in str(rows[1][28])
 
 
@@ -903,9 +903,9 @@ def test_the_langfuse_columns_follow_the_note_column() -> None:
 
 def test_a_trace_failure_joins_the_note_cell() -> None:
     values: list[object] = [""] * TRACE_COLUMN_COUNT
-    rows, __ = _trace_sheet(_snapshot(), {"a" * 32: (values, "Langfuse 指标未取到：boom")})
+    rows, __ = _trace_sheet(_snapshot(), {"a" * 32: (values, "Trace 指标未取到：boom")})
 
-    assert rows[1][28] == "Langfuse 指标未取到：boom"
+    assert rows[1][28] == "Trace 指标未取到：boom"
     assert rows[1][-TRACE_COLUMN_COUNT:] == (None,) * TRACE_COLUMN_COUNT
 
 

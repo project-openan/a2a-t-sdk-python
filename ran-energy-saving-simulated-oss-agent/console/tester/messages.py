@@ -273,7 +273,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "export_scratch_item": "临时请求",
         "export_no_case_metadata": "本批次未采集用例元数据",
         "export_sdk_intent_missing": "SDK 抽取意图未采集",
-        "export_langfuse_warning": "Langfuse 导出失败：{warning}",
+        "export_langfuse_warning": "Trace 导出失败：{warning}",
         "export_note_separator": "；",
         "export_followup_skipped": "（未执行）{text}",
         "export_interception_stage_prefix": "拦截/",
@@ -334,28 +334,28 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_header_decision_agent_output_tokens": "决策agent输出token",
         "langfuse_header_decision_agent_latency": "决策agent耗时(ms)",
         "langfuse_note_input_tokens": (
-            "Langfuse tokens.input（总列 = 客户端 SDK + 服务端，不含决策 agent；"
+            "Trace tokens.input（总列 = 客户端 SDK + 服务端，不含决策 agent；"
             "客户端不含缓存，服务端 OTel 原始 input 为 Gross 含缓存）"
         ),
-        "langfuse_note_cached_input_tokens": "Langfuse tokens.cachedInput（输入 token 的子集，不重复相加）",
-        "langfuse_note_output_tokens": "Langfuse tokens.output（客户端与服务端合计）",
+        "langfuse_note_cached_input_tokens": "Trace tokens.cachedInput（输入 token 的子集，不重复相加）",
+        "langfuse_note_output_tokens": "Trace tokens.output（客户端与服务端合计）",
         "langfuse_note_client_input_tokens": (
-            "Langfuse tokens.bySide.client.input（客户端 SDK 侧，不含决策 agent）"
+            "Trace tokens.bySide.client.input（客户端 SDK 侧，不含决策 agent）"
         ),
         "langfuse_note_client_cached_input_tokens": (
-            "Langfuse tokens.bySide.client.cachedInput（输入 token 的子集）"
+            "Trace tokens.bySide.client.cachedInput（输入 token 的子集）"
         ),
-        "langfuse_note_client_output_tokens": "Langfuse tokens.bySide.client.output",
+        "langfuse_note_client_output_tokens": "Trace tokens.bySide.client.output",
         "langfuse_note_server_input_tokens": (
-            "Langfuse tokens.bySide.server.input（a2a-t-server 原始 OTel，含缓存）"
+            "Trace tokens.bySide.server.input（a2a-t-server 原始 OTel，含缓存）"
         ),
-        "langfuse_note_server_cached_input_tokens": "Langfuse tokens.bySide.server.cachedInput",
-        "langfuse_note_server_output_tokens": "Langfuse tokens.bySide.server.output",
+        "langfuse_note_server_cached_input_tokens": "Trace tokens.bySide.server.cachedInput",
+        "langfuse_note_server_output_tokens": "Trace tokens.bySide.server.output",
         "langfuse_note_decision_agent_input_tokens": (
-            "Langfuse tokens.excludedClient.input（客户端决策 agent，单列，不计入总列）"
+            "Trace tokens.excludedClient.input（客户端决策 agent，单列，不计入总列）"
         ),
-        "langfuse_note_decision_agent_cached_input_tokens": "Langfuse tokens.excludedClient.cachedInput",
-        "langfuse_note_decision_agent_output_tokens": "Langfuse tokens.excludedClient.output",
+        "langfuse_note_decision_agent_cached_input_tokens": "Trace tokens.excludedClient.cachedInput",
+        "langfuse_note_decision_agent_output_tokens": "Trace tokens.excludedClient.output",
         "langfuse_note_decision_agent_latency": (
             "Σ(LLM call · client_decision_agent 时长)，单列，不计入协商时延；"
             "逐轮与原始 span 见 negotiation.roundsDetail / decisionAgentSpans"
@@ -373,12 +373,12 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_note_client_interceptions": (
             "每个「Task-T validation blocked」span 计一次；同一 run 纠正后重试不合并"
         ),
-        "langfuse_unavailable": "Langfuse 指标未取到：{text}",
-        "langfuse_no_credentials": "未配置 Langfuse 凭据",
-        "langfuse_missing_trace_id": "缺少 Langfuse trace id",
-        "langfuse_invalid_trace_id": "Langfuse trace id 格式无效",
-        "langfuse_missing_run_id": "缺少 run id，无法定位 Langfuse 导出目录",
-        "langfuse_cooldown": "Langfuse 限流冷却中（剩余 {seconds} 秒）",
+        "langfuse_unavailable": "Trace 指标未取到：{text}",
+        "langfuse_no_credentials": "未配置 Trace 导出凭据",
+        "langfuse_missing_trace_id": "缺少 trace id",
+        "langfuse_invalid_trace_id": "trace id 格式无效",
+        "langfuse_missing_run_id": "缺少 run id，无法定位 trace 导出目录",
+        "langfuse_cooldown": "Trace 导出限流冷却中（剩余 {seconds} 秒）",
         "langfuse_no_metrics": "导出结果缺少 metrics",
         "langfuse_runs_dir_missing": "导出时未提供 run 目录",
         "langfuse_timeout": "单条 trace {seconds:g} 秒内未完成",
@@ -704,7 +704,7 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "export_scratch_item": "Ad-hoc request",
         "export_no_case_metadata": "This batch collected no case metadata",
         "export_sdk_intent_missing": "SDK-extracted intent was not collected",
-        "export_langfuse_warning": "Langfuse export failed: {warning}",
+        "export_langfuse_warning": "Trace export failed: {warning}",
         "export_note_separator": "; ",
         "export_followup_skipped": "(not executed) {text}",
         "export_interception_stage_prefix": "Interception/",
@@ -766,32 +766,32 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
         "langfuse_header_decision_agent_output_tokens": "decision agent output tokens",
         "langfuse_header_decision_agent_latency": "decision agent latency(ms)",
         "langfuse_note_input_tokens": (
-            "Langfuse tokens.input (total = client SDK + server, excluding the decision agent; "
+            "Trace tokens.input (total = client SDK + server, excluding the decision agent; "
             "client prompt input excludes cache; server OTel input is gross including cache)"
         ),
         "langfuse_note_cached_input_tokens": (
-            "Langfuse tokens.cachedInput (a subset of input tokens, not added again)"
+            "Trace tokens.cachedInput (a subset of input tokens, not added again)"
         ),
         "langfuse_note_output_tokens": (
-            "Langfuse tokens.output (client and server combined)"
+            "Trace tokens.output (client and server combined)"
         ),
         "langfuse_note_client_input_tokens": (
-            "Langfuse tokens.bySide.client.input (client SDK side, excluding the decision agent)"
+            "Trace tokens.bySide.client.input (client SDK side, excluding the decision agent)"
         ),
         "langfuse_note_client_cached_input_tokens": (
-            "Langfuse tokens.bySide.client.cachedInput (a subset of input tokens)"
+            "Trace tokens.bySide.client.cachedInput (a subset of input tokens)"
         ),
-        "langfuse_note_client_output_tokens": "Langfuse tokens.bySide.client.output",
+        "langfuse_note_client_output_tokens": "Trace tokens.bySide.client.output",
         "langfuse_note_server_input_tokens": (
-            "Langfuse tokens.bySide.server.input (a2a-t-server raw OTel, including cache)"
+            "Trace tokens.bySide.server.input (a2a-t-server raw OTel, including cache)"
         ),
-        "langfuse_note_server_cached_input_tokens": "Langfuse tokens.bySide.server.cachedInput",
-        "langfuse_note_server_output_tokens": "Langfuse tokens.bySide.server.output",
+        "langfuse_note_server_cached_input_tokens": "Trace tokens.bySide.server.cachedInput",
+        "langfuse_note_server_output_tokens": "Trace tokens.bySide.server.output",
         "langfuse_note_decision_agent_input_tokens": (
-            "Langfuse tokens.excludedClient.input (client decision agent, separate, not in total)"
+            "Trace tokens.excludedClient.input (client decision agent, separate, not in total)"
         ),
-        "langfuse_note_decision_agent_cached_input_tokens": "Langfuse tokens.excludedClient.cachedInput",
-        "langfuse_note_decision_agent_output_tokens": "Langfuse tokens.excludedClient.output",
+        "langfuse_note_decision_agent_cached_input_tokens": "Trace tokens.excludedClient.cachedInput",
+        "langfuse_note_decision_agent_output_tokens": "Trace tokens.excludedClient.output",
         "langfuse_note_decision_agent_latency": (
             "sum of LLM call · client_decision_agent durations, separate, not included in "
             "negotiation latency; per-round and raw spans in negotiation.roundsDetail / "
@@ -812,14 +812,14 @@ MESSAGE_CATALOG: Final[Mapping[str, Mapping[str, str]]] = {
             "one per 'Task-T validation blocked' span; a correction retry in the same run "
             "is not merged"
         ),
-        "langfuse_unavailable": "Langfuse metrics unavailable: {text}",
-        "langfuse_no_credentials": "Langfuse credentials are not configured",
-        "langfuse_missing_trace_id": "Missing Langfuse trace id",
-        "langfuse_invalid_trace_id": "Malformed Langfuse trace id",
+        "langfuse_unavailable": "Trace metrics unavailable: {text}",
+        "langfuse_no_credentials": "trace export credentials are not configured",
+        "langfuse_missing_trace_id": "missing trace id",
+        "langfuse_invalid_trace_id": "malformed trace id",
         "langfuse_missing_run_id": (
-            "Missing run id; cannot locate the Langfuse export directory"
+            "Missing run id; cannot locate the trace export directory"
         ),
-        "langfuse_cooldown": "Langfuse rate-limit cooldown active ({seconds}s remaining)",
+        "langfuse_cooldown": "trace export rate-limit cooldown active ({seconds}s remaining)",
         "langfuse_no_metrics": "The export result has no metrics",
         "langfuse_runs_dir_missing": "the export was called without a runs directory",
         "langfuse_timeout": "one trace did not finish within {seconds:g}s",

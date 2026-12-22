@@ -17,7 +17,6 @@ from html import escape
 from pathlib import Path
 from typing import Any, Final
 
-from console.tester.langfuse_export.config import Config as LangfuseConfig
 from ossagent.run import RunManager
 from ossagent.store.adapters import read_client_run_detail
 from data_model.run_constants import LANGUAGE_ZH
@@ -27,7 +26,7 @@ from starlette.routing import Route
 from console.shared.request_source import request_source
 
 from console.tester.corpus.catalog import PROTOCOL_A2A, PROTOCOL_A2A_T, CaseCatalog, CatalogReloadError
-from console.tester.langfuse_columns import TRACE_COLUMN_COUNT, build_trace_columns
+from console.tester.langfuse_columns import TRACE_COLUMN_COUNT, TraceExportConfig, build_trace_columns
 from console.tester.langfuse_export.normalize import parse_dt
 from console.tester.messages import TesterMessages
 from console.tester.report import write_report
@@ -85,7 +84,7 @@ def build_tester_routes(
     env_path: Path | None = None,
     scenarios_by_protocol: Mapping[str, Sequence[str]] | None = None,
     pure_hop: str = "",
-    trace_config: LangfuseConfig | None = None,
+    trace_config: TraceExportConfig | None = None,
 ) -> tuple[list[Route], EvalBatchManager]:
     """Build the tester routes and the process-level batch manager."""
     del scenarios_by_protocol
@@ -633,7 +632,7 @@ def _trace_settle_delay(
 
 def _trace_columns(
     snapshot: Mapping[str, Any],
-    config: LangfuseConfig | None,
+    config: TraceExportConfig | None,
     runs_dir: Path | None,
     messages: TesterMessages | None = None,
 ) -> dict[str, tuple[list[object], str]]:
@@ -695,7 +694,7 @@ def _trace_columns(
 
 
 def _trace_columns_with_timeout(
-    config: LangfuseConfig | None,
+    config: TraceExportConfig | None,
     run_id: str,
     trace_id: str,
     out_root: Path,

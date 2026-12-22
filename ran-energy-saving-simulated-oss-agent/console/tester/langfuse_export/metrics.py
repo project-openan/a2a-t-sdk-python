@@ -668,7 +668,7 @@ def _ms_between_dt(start: datetime | None, end: datetime | None) -> int | None:
     return int(round((end - start).total_seconds() * 1000))
 
 
-_CONTAINER_ROW_PREFIXES = ("run ·", "workflow ·", "creation ·", "phase ·")
+_CONTAINER_ROW_PREFIXES = ("trace ·", "run ·", "workflow ·", "creation ·", "phase ·")
 
 
 def _is_container_row(row: dict[str, Any]) -> bool:

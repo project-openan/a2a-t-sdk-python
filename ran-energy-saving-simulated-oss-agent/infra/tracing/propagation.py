@@ -60,6 +60,13 @@ OBSERVATION_METADATA_PREFIX: Final[str] = "langfuse.observation.metadata."
 SESSION_ID_ATTRIBUTE: Final[str] = "session.id"
 USER_ID_ATTRIBUTE: Final[str] = "user.id"
 
+#: LangSmith OTel attribute contract, written next to the Langfuse ones so a server span is
+#: searchable by run id and keeps its trace name/session on either backend.
+LANGSMITH_TRACE_NAME_ATTRIBUTE: Final[str] = "langsmith.trace.name"
+LANGSMITH_METADATA_PREFIX: Final[str] = "langsmith.metadata."
+LANGSMITH_SPAN_KIND_ATTRIBUTE: Final[str] = "langsmith.span.kind"
+LANGSMITH_SESSION_ID_ATTRIBUTE: Final[str] = "langsmith.trace.session_id"
+
 _TRACE_ID: ContextVar[str] = ContextVar("a2at_active_trace_id", default="")
 _PARENT_SPAN_ID: ContextVar[str] = ContextVar("a2at_active_parent_span_id", default="")
 _RUN_ID: ContextVar[str] = ContextVar("a2at_active_run_id", default="")
@@ -362,16 +369,22 @@ def annotate_run_id(
             # The client's workflow anchor owns the trace name/session; a per-run value written
             # here would overwrite it with the retry's new run/conversation.
             span.set_attribute(f"{OBSERVATION_METADATA_PREFIX}runId", json.dumps(run_id))
+            span.set_attribute(f"{LANGSMITH_METADATA_PREFIX}runId", json.dumps(run_id))
             if conversation_id:
                 span.set_attribute(
                     f"{OBSERVATION_METADATA_PREFIX}conversationId", json.dumps(conversation_id)
                 )
+                span.set_attribute(f"{LANGSMITH_METADATA_PREFIX}conversationId", json.dumps(conversation_id))
             return
         span.set_attribute(f"{TRACE_METADATA_PREFIX}runId", json.dumps(run_id))
+        span.set_attribute(f"{LANGSMITH_METADATA_PREFIX}runId", json.dumps(run_id))
         span.set_attribute(TRACE_NAME_ATTRIBUTE, json.dumps(f"server · {run_id[:8]}"))
+        span.set_attribute(LANGSMITH_TRACE_NAME_ATTRIBUTE, f"server · {run_id[:8]}")
         if conversation_id:
             span.set_attribute(SESSION_ID_ATTRIBUTE, conversation_id)
+            span.set_attribute(LANGSMITH_SESSION_ID_ATTRIBUTE, conversation_id)
             span.set_attribute(f"{TRACE_METADATA_PREFIX}conversationId", json.dumps(conversation_id))
+            span.set_attribute(f"{LANGSMITH_METADATA_PREFIX}conversationId", json.dumps(conversation_id))
         if user_id:
             span.set_attribute(USER_ID_ATTRIBUTE, user_id)
     except Exception:  # noqa: BLE001 - tracing must not break the request
@@ -539,6 +552,8 @@ def _attach_otel_context(headers: Mapping[str, str]) -> tuple[Any, Any, Any] | N
         workflow_trace = headers.get(WORKFLOW_TRACE_HEADER, "").strip() == "1"
         conversation_id = headers.get(CONVERSATION_ID_HEADER, "").strip()
         user_id = headers.get(USER_ID_HEADER, "").strip()
+        attributes[LANGSMITH_SPAN_KIND_ATTRIBUTE] = "chain"
+        attributes[f"{LANGSMITH_METADATA_PREFIX}runId"] = json.dumps(run_id)
         if workflow_trace:
             # The shared workflow trace is owned by the client's anchor; keep this hop's run
             # identity at observation level and never rewrite the trace name/session.
@@ -547,12 +562,16 @@ def _attach_otel_context(headers: Mapping[str, str]) -> tuple[Any, Any, Any] | N
                 attributes[f"{OBSERVATION_METADATA_PREFIX}conversationId"] = json.dumps(
                     conversation_id
                 )
+                attributes[f"{LANGSMITH_METADATA_PREFIX}conversationId"] = json.dumps(conversation_id)
         else:
             attributes[f"{TRACE_METADATA_PREFIX}runId"] = json.dumps(run_id)
             attributes[TRACE_NAME_ATTRIBUTE] = json.dumps(f"server · {run_id[:8]}")
+            attributes[LANGSMITH_TRACE_NAME_ATTRIBUTE] = f"server · {run_id[:8]}"
             if conversation_id:
                 attributes[SESSION_ID_ATTRIBUTE] = conversation_id
+                attributes[LANGSMITH_SESSION_ID_ATTRIBUTE] = conversation_id
                 attributes[f"{TRACE_METADATA_PREFIX}conversationId"] = json.dumps(conversation_id)
+                attributes[f"{LANGSMITH_METADATA_PREFIX}conversationId"] = json.dumps(conversation_id)
             if user_id:
                 attributes[USER_ID_ATTRIBUTE] = user_id
         for key, value in attributes.items():

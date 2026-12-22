@@ -54,6 +54,18 @@ from infra.config import (
     LANGFUSE_PUBLIC_KEY_ENV_KEY,
     LANGFUSE_SECRET_KEY_ENV_KEY,
     LANGFUSE_UI_BASE_URL_ENV_KEY,
+    LANGSMITH_AGENT_ENVIRONMENT_ENV_KEY,
+    LANGSMITH_AGENT_ID_ENV_KEY,
+    LANGSMITH_API_KEY_ENV_KEY,
+    LANGSMITH_CAPTURE_CONTENT_ENV_KEY,
+    LANGSMITH_ENABLED_ENV_KEY,
+    LANGSMITH_ENDPOINT_ENV_KEY,
+    LANGSMITH_FLUSH_AT_ENV_KEY,
+    LANGSMITH_PROJECT_ENV_KEY,
+    LANGSMITH_PROJECT_ID_ENV_KEY,
+    LANGSMITH_UI_BASE_URL_ENV_KEY,
+    LANGSMITH_WORKSPACE_ID_ENV_KEY,
+    TRACE_BACKEND_ENV_KEY,
     LLM_MAX_ATTEMPTS_ENV_KEY,
     LLM_TIMEOUT_ENV_KEY,
     LONG_TASK_TRACKING_ENV_KEY,
@@ -114,6 +126,18 @@ _ENV_KEYS = (
     LANGFUSE_PUBLIC_KEY_ENV_KEY,
     LANGFUSE_SECRET_KEY_ENV_KEY,
     LANGFUSE_UI_BASE_URL_ENV_KEY,
+    LANGSMITH_AGENT_ENVIRONMENT_ENV_KEY,
+    LANGSMITH_AGENT_ID_ENV_KEY,
+    LANGSMITH_API_KEY_ENV_KEY,
+    LANGSMITH_CAPTURE_CONTENT_ENV_KEY,
+    LANGSMITH_ENABLED_ENV_KEY,
+    LANGSMITH_ENDPOINT_ENV_KEY,
+    LANGSMITH_FLUSH_AT_ENV_KEY,
+    LANGSMITH_PROJECT_ENV_KEY,
+    LANGSMITH_PROJECT_ID_ENV_KEY,
+    LANGSMITH_UI_BASE_URL_ENV_KEY,
+    LANGSMITH_WORKSPACE_ID_ENV_KEY,
+    TRACE_BACKEND_ENV_KEY,
     RUNS_DIR_ENV_KEY,
     PURE_MESSAGE_MODE_ENV_KEY,
     CA_BUNDLE_ENV_KEY,
@@ -732,6 +756,74 @@ def test_unsupported_decision_instruction_mode_is_rejected(tmp_path: Path) -> No
 
     with pytest.raises(ValueError, match="DECISION_INSTRUCTION_MODE"):
         load_config(env_path=env_file)
+
+
+def test_trace_backend_defaults_to_langsmith_and_keeps_langfuse_selectable(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("", encoding="utf-8")
+
+    config = load_config(env_path=env_file)
+    assert config.trace_backend == "langsmith"
+    assert config.langsmith_configured is False
+    assert config.langsmith_endpoint == "https://api.smith.langchain.com"
+    assert config.langsmith_project == "default"
+    assert config.langsmith_capture_content is True
+    assert config.langsmith_flush_at == 4
+
+    env_file.write_text(f"{TRACE_BACKEND_ENV_KEY}=langfuse\n", encoding="utf-8")
+    assert load_config(env_path=env_file).trace_backend == "langfuse"
+
+
+def test_langsmith_config_resolves_agent_addressing(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                f"{LANGSMITH_API_KEY_ENV_KEY}=lsv2-test",
+                f"{LANGSMITH_ENDPOINT_ENV_KEY}=https://ls.internal/",
+                f"{LANGSMITH_WORKSPACE_ID_ENV_KEY}=ws-1",
+                f"{LANGSMITH_AGENT_ID_ENV_KEY}=default",
+                f"{LANGSMITH_AGENT_ENVIRONMENT_ENV_KEY}=PRODUCTION",
+                f"{LANGSMITH_PROJECT_ENV_KEY}=default",
+                f"{LANGSMITH_PROJECT_ID_ENV_KEY}=project-1",
+                f"{LANGSMITH_CAPTURE_CONTENT_ENV_KEY}=0",
+                f"{LANGSMITH_FLUSH_AT_ENV_KEY}=2",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    config = load_config(env_path=env_file)
+
+    assert config.langsmith_configured is True
+    assert config.langsmith_endpoint == "https://ls.internal"
+    assert config.langsmith_workspace_id == "ws-1"
+    assert config.langsmith_agent_id == "default"
+    assert config.langsmith_agent_environment == "production"
+    assert config.langsmith_uses_agent_addressing is True
+    assert config.langsmith_project == "default"
+    assert config.langsmith_project_id == "project-1"
+    assert config.langsmith_capture_content is False
+    assert config.langsmith_flush_at == 2
+
+
+def test_langsmith_agent_addressing_requires_both_fields(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"{LANGSMITH_AGENT_ID_ENV_KEY}=default\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=LANGSMITH_AGENT_ENVIRONMENT_ENV_KEY):
+        load_config(env_path=env_file)
+
+
+def test_langsmith_can_be_forced_off(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"{LANGSMITH_API_KEY_ENV_KEY}=lsv2-test\n{LANGSMITH_ENABLED_ENV_KEY}=0\n",
+        encoding="utf-8",
+    )
+
+    config = load_config(env_path=env_file)
+    assert config.langsmith_configured is False
 
 
 def test_langfuse_defaults_are_disabled_and_capture_content(tmp_path: Path) -> None:

@@ -52,6 +52,15 @@ assert.ok(
   "the cross-language batch notice interpolates the batch language",
 );
 assert.equal(t(en, "missing.key"), "missing.key", "an unknown key stays visible");
+assert.equal(t(zh, "drawer.langfuse"), "查看轨迹");
+assert.equal(t(zh, "drawer.openInLangfuse"), "在 Langfuse 中打开");
+assert.equal(t(zh, "drawer.openInLangsmith"), "在 LangSmith 中打开");
+assert.equal(t(en, "drawer.langfuse"), "View trace");
+assert.equal(t(en, "drawer.openInLangfuse"), "Open in Langfuse");
+assert.equal(t(en, "drawer.openInLangsmith"), "Open in LangSmith");
+assert.ok(!zh["export.generating"].includes("Langfuse"), "the report progress copy is backend-neutral");
+assert.ok(!en["export.generating"].includes("Langfuse"), "the English report progress copy is backend-neutral");
+assert.ok(!shell.includes("View in Langfuse"), "the tester shell does not hardcode the Langfuse label");
 
 assert.equal(localizeValidateLabel(en, "拦截"), "blocked");
 assert.equal(localizeValidateLabel(en, "不拦截，携带术语上下文信息"), "not blocked (terminology context carried)");

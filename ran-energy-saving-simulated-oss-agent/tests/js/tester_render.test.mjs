@@ -133,6 +133,18 @@ const structure = {
   diffs: [{ path: "a", kind: "value", expected: 1, actual: 2 }],
 };
 
+// The trace link label follows the backend the run exported to; the shell keeps a neutral
+// fallback when an older snapshot carries no backend.
+assert.equal(
+  context.traceLinkLabel({ traceBackend: "langsmith" }),
+  "在 LangSmith 中打开",
+);
+assert.equal(
+  context.traceLinkLabel({ traceBackend: "langfuse" }),
+  "在 Langfuse 中打开",
+);
+assert.equal(context.traceLinkLabel({}), "查看轨迹");
+
 // The standalone run-detail page already shows the run: it must not offer a link that opens
 // the same page in a new tab. The console drawer keeps the link unless it is a preview.
 assert.equal(

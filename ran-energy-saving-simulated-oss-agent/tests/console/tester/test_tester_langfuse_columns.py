@@ -122,7 +122,7 @@ def test_an_english_catalog_renders_yes_no_and_failure_notes(
 
     assert values[3] == "no"
     __, note = build_trace_columns(None, run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path, messages=messages)
-    assert note.startswith("Langfuse metrics unavailable: ")
+    assert note.startswith("Trace metrics unavailable: ")
 
 
 def test_an_untouched_run_reports_no_negotiation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -143,7 +143,7 @@ def test_no_config_skips_the_fetch(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     monkeypatch.setattr(langfuse_columns, "export_metrics", fail)
     values, note = build_trace_columns(None, run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path)
     assert values == [""] * TRACE_COLUMN_COUNT
-    assert note == "Langfuse 指标未取到：未配置 Langfuse 凭据"
+    assert note == "Trace 指标未取到：未配置 Trace 导出凭据"
 
 
 def test_a_missing_or_malformed_trace_id_is_reported(
@@ -159,8 +159,8 @@ def test_a_missing_or_malformed_trace_id_is_reported(
     _values, malformed = build_trace_columns(
         _config(), run_id=RUN_ID, trace_id="not-a-trace", out_root=tmp_path
     )
-    assert missing == "Langfuse 指标未取到：缺少 Langfuse trace id"
-    assert malformed == "Langfuse 指标未取到：Langfuse trace id 格式无效"
+    assert missing == "Trace 指标未取到：缺少 trace id"
+    assert malformed == "Trace 指标未取到：trace id 格式无效"
 
 
 def test_an_export_exception_leaves_blank_cells(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -172,7 +172,7 @@ def test_an_export_exception_leaves_blank_cells(monkeypatch: pytest.MonkeyPatch,
         _config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path
     )
     assert values == [""] * TRACE_COLUMN_COUNT
-    assert note == "Langfuse 指标未取到：RuntimeError: boom"
+    assert note == "Trace 指标未取到：RuntimeError: boom"
 
 
 def test_an_empty_export_reports_its_warnings(
@@ -187,7 +187,7 @@ def test_an_empty_export_reports_its_warnings(
         _config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path
     )
     assert values == [""] * TRACE_COLUMN_COUNT
-    assert note == "Langfuse 指标未取到：trace not found"
+    assert note == "Trace 指标未取到：trace not found"
 
 
 def test_each_run_is_fetched_once_per_batch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -224,7 +224,7 @@ def test_a_missing_runs_dir_becomes_a_note_not_a_crash(tmp_path: Path) -> None:
     assert columns == {
         "run-1": (
             [""] * TRACE_COLUMN_COUNT,
-            "Langfuse 指标未取到：导出时未提供 run 目录",
+            "Trace 指标未取到：导出时未提供 run 目录",
         )
     }
 
