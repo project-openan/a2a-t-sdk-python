@@ -45,7 +45,7 @@ The A2A-T SDK exposes only two entry points: the client entry `A2ATClient` (prom
    | Field | Type | Description                                                                                                                       |
    | ---- | ---- |--------------------------------------------------------------------------------------------------------------------------|
    | slot_name | str | Name of the slot that failed                                                                                                                    |
-   | code | str | Slot-level error code from the 1.4 error code list, such as `slot.not_provided`, `content.param_missing`, `content.entry_field_missing`, `content.format_error` |
+   | code | str | Slot-level error code from the 1.5 error code list, such as `slot.not_provided`, `content.param_missing`, `content.entry_field_missing`, `content.format_error` |
    | message | str | Human-readable error description rendered by the SDK from the code's message template; the language follows `A2AT_LANGUAGE`                                                                         |
    | facts | dict[str, str] \| None | Structured fact values the message is based on (such as `section_label`, `index`, `field_label`); may be None                                                          |
 
@@ -1930,7 +1930,279 @@ result.failure =
 PromptComplianceFailure(code='slot.not_provided', message='\'Task Object\' is not provided in the input.', stage='slot_validation')
 ```
 
-## 1.4 Error Code List
+## 1.4 Observability API
+
+The observability API (package `a2a_t.observability`, 45 public exports (this section documents the core integration APIs; span attribute constants are documented in the developer guide)) records A2A interactions as OpenTelemetry traces, metrics, and logs, with span naming kept at parity with a2a-java. The OpenTelemetry components it relies on at runtime are optional dependencies installed via `pip install a2a-t-sdk[observability]`; when they are missing or the master switch is off, every API below degrades to a no-op, and observability failures never break the business flow. For integration steps and data-destination configuration see the observability integration section of the developer guide; this section is the per-API reference.
+
+### 1.4.1 Configuration — A2ATObservabilityConfig
+
+**API definition**
+
+```python
+@dataclass
+class A2ATObservabilityConfig: ...
+```
+
+Field values follow the resolution order **explicit argument > environment variable > default**: unset fields resolve their environment fallback at construction, so attribute access always yields a concrete value. Instances are passed to the integration entry points through their `config` parameter (`register_client_factory` / `A2ATRequestHandlerDecorator` / `wrap_client` / `a2at_client_call`).
+
+| Field | Type | Default (environment variable) | Description |
+| ---- | ---- | ---- | ---- |
+| enabled | bool \| None | `true` (`A2AT_OBSERVABILITY_ENABLED`) | Master switch; `false` makes the module fully transparent |
+| trace_enabled | bool \| None | `true` (`A2AT_TRACE_ENABLED`) | Trace switch; with traces off, metrics and logs keep working |
+| metric_enabled | bool \| None | `true` (`A2AT_METRIC_ENABLED`) | Metric switch |
+| log_enabled | bool \| None | `true` (`A2AT_LOG_ENABLED`) | Log switch |
+| endpoint | str \| None | `None` (`OTEL_EXPORTER_OTLP_ENDPOINT`) | OTLP collector endpoint; `None` falls back to Console exporters (dev mode) |
+| protocol | str \| None | `"grpc"` (`A2AT_EXPORTER_PROTOCOL` > `OTEL_EXPORTER_OTLP_PROTOCOL`) | OTLP export protocol; `"http"` is an alias for `"http/protobuf"`; invalid values fall back to `"grpc"` with a warning |
+| service_name | str \| None | `None` → `"a2a-t-agent"` at use site (`OTEL_SERVICE_NAME`) | Service name written into the OTel resource |
+| task_type_regex | str \| None | `None` → built-in pattern at use site | Regex extracting the `task.type` attribute from message text; an empty string opts out |
+| notification_topic_regex | str \| None | `None` → built-in pattern at use site | Regex extracting the `notification.topic` attribute; an empty string opts out |
+| authorization_policy_operation_type_regex | str \| None | `None` → built-in pattern at use site | Regex extracting the `authorization.policy.operation.type` attribute; an empty string opts out |
+| extract_request | bool \| None | `false` (`A2AT_EXTRACT_REQUEST`) | Whether to write the request payload into span attributes (JSON, truncated by the same rule as payload logs) |
+| extract_response | bool \| None | `false` (`A2AT_EXTRACT_RESPONSE`) | Whether to write the response payload into span attributes |
+| payload_log_enabled | bool \| None | `false` (`A2AT_LOGS_PAYLOAD_ENABLED`) | Whether to include the message payload in structured logs |
+| payload_log_max_length | int \| None | `4096` (`A2AT_LOGS_PAYLOAD_MAX_LENGTH`) | Maximum length of one payload entry in characters; the excess is truncated and marked `[truncated]` |
+| otlp_headers | Mapping[str, str] \| None | `None` (`OTEL_EXPORTER_OTLP_HEADERS`) | OTLP exporter authentication headers (such as Bearer tokens) for authenticated collectors; excluded from `repr` so secrets never leak into logs or exception traces |
+| parent_context_provider | Callable[[Any], Any] \| None | `None` | Server-side parent-resolution callback, called per request, returning `Context \| SpanContext \| str \| None` (a plain traceparent string is accepted); must be fast and non-blocking; exceptions are swallowed with a WARN and the next resolution tier applies |
+| payload_redactor | Callable[[str], str] \| None | `None` | Redaction callback for payloads; redaction runs before truncation |
+| event_span_enabled | bool \| None | `true` (`A2AT_EVENT_SPAN_ENABLED`) | Gates ONLY per-event spans (`*-event`); entry / negotiation / push spans and event logs stay on |
+| span_filter | Callable[[str, Mapping[str, Any]], bool] \| None | `None` | Creation-time gate over SDK-created spans: `False` skips the span; a raising filter is swallowed with a WARN and defaults to creating the span; third-party spans are never routed here |
+| scope_allowlist | tuple[str, ...] \| None | `None` | Instrumentation-scope allowlist: spans started by scopes outside it are dropped; effective only for the SDK auto-installed TracerProvider |
+| sampler | Any \| None | `None` | Pass-through OTel `Sampler` for the SDK auto-installed TracerProvider; user-installed providers are never touched |
+| attribute_provider | Callable[[str, Mapping[str, Any]], Mapping[str, Any]] \| None | `None` | Extra server entry-span attributes: called with the span name and an attribute snapshot, and the returned mapping's items are written onto the span; the raw span object is never handed out; a raising provider only loses the extra attributes |
+
+### 1.4.2 Setup & Lifecycle
+
+**API definition**
+
+```python
+def setup(endpoint: str | None = None, service_name: str | None = None,
+          protocol: str | None = None) -> None
+def is_otel_configured() -> bool
+
+@dataclass
+class OtelStatus:
+    configured: bool
+    reason: str
+    provider_owner: str  # "sdk" | "user" | "none"
+
+def otel_status() -> OtelStatus
+```
+
+| API | Description |
+| ---- | ---- |
+| `setup(endpoint, service_name, protocol)` | Explicit OTel auto-config entry: installs the Tracer / Meter / Logger providers, OTLP (or Console) exporters, and the resource for all three signals. The arguments override the environment variables; `protocol` accepts `grpc` / `http/protobuf` (alias `http`), invalid values fall back to `grpc` with a warning. Skips when already configured or when the process already has a user-installed provider (never overridden) |
+| `is_otel_configured()` | Returns `True` once the SDK auto-config has completed in this process |
+| `flush(timeout_seconds=5)` | Listed in the developer guide; importable from `a2a_t.observability`; OTel's own atexit flush exports buffered records automatically at process exit |
+| `shutdown()` | Listed in the developer guide; importable from `a2a_t.observability`; OTel's own atexit shutdown ends the SDK-installed providers automatically at process exit |
+| `otel_status()` | Returns auto-config diagnostics answering "why is my telemetry not flowing": `provider_owner` is `"none"` (OpenTelemetry not installed, or nothing configured yet), `"user"` (a user-installed provider made the auto-config skip), or `"sdk"` (auto-configured by this SDK) |
+
+**Request sample**
+
+```python
+from a2a_t.observability import otel_status, setup
+
+setup(endpoint="http://collector:4318", service_name="my-agent", protocol="http/protobuf")
+print(otel_status())  # OtelStatus(configured=True, reason='sdk auto-configured', provider_owner='sdk')
+```
+
+### 1.4.3 Integration
+
+**API definition**
+
+```python
+def register_client_factory(factory: Any, *, config: A2ATObservabilityConfig | None = None) -> None
+
+class A2ATRequestHandlerDecorator:
+    def __init__(self, inner: Any, *, config: A2ATObservabilityConfig | None = None) -> None: ...
+
+def wrap_client(client: Any, *, config: A2ATObservabilityConfig | None = None) -> Any
+def instrument_httpx(client: Any, *, header_name: str = "traceparent") -> Any
+```
+
+| API | Description |
+| ---- | ---- |
+| `register_client_factory(factory, config=None)` | Wraps the factory instance's `create` (an instance attribute, not the class) so every client produced afterwards carries the observability transport decorator — client spans, metrics, logs, and traceparent injection happen automatically. Idempotent: a client whose transport is already wrapped is returned as-is |
+| `A2ATRequestHandlerDecorator(inner, config=None)` | Structural wrapper around a `RequestHandler` (`DefaultRequestHandler` / `LegacyRequestHandler`): creates the server entry spans (`SendMessage` / `SendStreamingMessage` / `GetTask` / ...), per-event spans, push-notification spans, and the server-side duration metric. Parent resolution order: `traceparent` from the request headers → the `state["a2at.parent_traceparent"]` carrier → `parent_context_provider` → the ambient context |
+| `wrap_client(client, config=None)` | One-line retrofit for an already-constructed client: replaces its `_transport` in place with the observability decorator and returns the client (chainable onto a construction expression); a client without `_transport`, or an already-wrapped transport, is returned as-is |
+| `instrument_httpx(client, header_name="traceparent")` | Appends a request event hook to an httpx `AsyncClient`-shaped object that injects the current span's W3C `traceparent` into every outbound request (A2A and non-A2A alike); existing headers are never overwritten, prior event hooks are preserved; idempotent; returns the client |
+
+**Request sample**
+
+```python
+import httpx
+from a2a_t.observability import instrument_httpx, register_client_factory, wrap_client
+
+register_client_factory(factory)                      # clients created afterwards are observed
+a2a_client = wrap_client(factory.create(agent_card))  # retrofit an already-built client
+http = instrument_httpx(httpx.AsyncClient())          # outbound traceparent for all its requests
+```
+
+### 1.4.4 Transport-Agnostic Client Call — a2at_client_call
+
+**API definition**
+
+```python
+@dataclass
+class A2ATClientCall:
+    span: Any | None                    # this call's span; None when observability is off
+    headers: MutableMapping[str, str]   # the headers dict, now carrying "traceparent"
+
+def a2at_client_call(
+    operation: str,
+    *,
+    headers: MutableMapping[str, str] | None = None,
+    task_id: str | None = None,
+    context_id: str | None = None,
+    message_id: str | None = None,
+    role: str | None = None,
+    message_metadata: Mapping[str, Any] | None = None,
+    extensions: tuple[str, ...] = (),
+    parts_count: int | None = None,
+    protocol: str | None = None,
+    attributes: Mapping[str, Any] | None = None,
+    config: A2ATObservabilityConfig | None = None,
+) -> AbstractContextManager[A2ATClientCall]
+```
+
+**Function description**: context manager for client protocol calls that do NOT travel through the official a2a-sdk client (custom httpx transports, vendor SDKs, message queues). It creates the same client entry span as the official client, injects `traceparent` into the outgoing headers, and yields `A2ATClientCall(span, headers)`.
+
+**Input description**
+
+| Parameter | Type | Required | Description |
+| ---- | ---- | ---- | ---- |
+| operation | str | Yes | Span / operation name (such as `SendMessage`) |
+| headers | MutableMapping[str, str] | No | Request headers dict, injected in place; pass a FRESH dict per call — reusing a dict leaves the previous call's `traceparent` inside, and the next call silently becomes its child |
+| task_id / context_id / message_id | str | No | Identifiers written onto the span |
+| role | str | No | Message role written onto the span |
+| message_metadata | Mapping[str, Any] | No | Message metadata mapping; `extension.name`, `negotiation.*`, and the regex business attributes (`task.type` etc.) are extracted from it |
+| extensions | tuple[str, ...] | No | A2A-T extension URIs |
+| parts_count | int | No | Message part count |
+| protocol | str | No | Transport protocol name |
+| attributes | Mapping[str, Any] | No | Extra attributes merged onto the span |
+| config | A2ATObservabilityConfig | No | Config override for this call |
+
+**Output description**
+
+The context manager yields `A2ATClientCall(span, headers)`: `span` is this call's span (`None` when observability is off), and `headers` is the headers mapping now carrying `traceparent`.
+
+| Aspect | Behavior |
+| ---- | ---- |
+| Parent resolution order | An existing `traceparent` in `headers` (the call joins that trace) → the current ambient context → a new root |
+| Activation | Inside the `with` block the span is the current span (leak-proof activation); propagation across async task boundaries is not guaranteed |
+| Exit semantics | On exit the status is set by outcome — `OK` on success; the exception is recorded and the status set to `ERROR` when the block raises; `CancelledError` → `ERROR("cancelled")`; `GeneratorExit` keeps the status unset — then the span ends and the dual duration metrics `gen_ai.client.operation.duration` / `a2at.task.request.duration` (`a2at.span.side=client`) are recorded; the metrics record even when the trace signal is off |
+| Degradation | OpenTelemetry missing, master switch off, or trace off → no-op: `call.span` is `None` and `headers` is unchanged |
+
+**Request sample**
+
+```python
+import httpx
+from a2a_t.observability import a2at_client_call
+
+with a2at_client_call(
+    "SendMessage",
+    headers={"Authorization": "Bearer ..."},   # a FRESH dict per call
+    task_id="task-42",
+    context_id="ctx-7",
+    protocol="http/json",
+) as call:
+    resp = httpx.post(url, json=payload, headers=call.headers)
+```
+
+### 1.4.5 Manual Spans — A2ATSpan / current_span
+
+**A2ATSpan**
+
+**API definition**
+
+```python
+class A2ATSpan:
+    def __init__(
+        self,
+        name: str,
+        *,
+        kind: str = "INTERNAL",  # INTERNAL / CLIENT / SERVER / PRODUCER / CONSUMER
+        attributes: Mapping[str, str | int | bool] | None = None,
+        context: Any | None = None,
+        parent_traceparent: str | None = None,
+        link_traceparents: tuple[str, ...] = (),
+    ) -> None
+    def set_attribute(self, key: str, value: str | int | bool) -> None
+    def add_link(self, other: A2ATSpan) -> None
+    def add_link_traceparent(self, traceparent: str) -> None
+    @property
+    def traceparent(self) -> str | None
+```
+
+**Function description**: context manager for user-created spans; when OpenTelemetry is unavailable it absorbs all calls (`traceparent` yields `None`). The instance is single-use — one `with` block per instance (re-entering raises `RuntimeError`).
+
+| Parameter | Type | Required | Description |
+| ---- | ---- | ---- | ---- |
+| name | str | Yes | Span name |
+| kind | str | No | Span kind, one of `INTERNAL` / `CLIENT` / `SERVER` / `PRODUCER` / `CONSUMER` (default `INTERNAL`); an invalid value raises `ValueError` |
+| attributes | Mapping[str, str \| int \| bool] | No | Attributes written onto the span at creation |
+| context | Any | No | OTel `Context` used as the explicit parent; mutually exclusive with `parent_traceparent` (both given raises `ValueError`) |
+| parent_traceparent | str | No | W3C traceparent string used as the parent (see the continuation convention below) |
+| link_traceparents | tuple[str, ...] | No | W3C traceparent strings linked to the span (invalid entries silently ignored) |
+
+Members: `set_attribute(key, value)` appends an attribute; `add_link(other)` links another `A2ATSpan`; `add_link_traceparent(traceparent)` links by traceparent string (invalid input silently ignored, never raised); the `traceparent` property returns the span's W3C traceparent string (`None` before enter or when invalid).
+
+Continuation convention (sync vs async): a synchronous continuation passes `parent_traceparent` (the new span is a CHILD of the original); an async / late / cross-process continuation passes `link_traceparents` (the new span is an independent branch LINKed to the original — correlated without reparenting unrelated work).
+
+**current_span / A2ATCurrentSpan**
+
+**API definition**
+
+```python
+def current_span() -> A2ATCurrentSpan | None
+```
+
+Returns a read/append view of the active span (usable inside `AgentExecutor.execute` etc.), or `None` when no valid recording span is active — the caller just checks for `None`. `A2ATCurrentSpan` members: `set_attribute(key, value)`; properties `traceparent`, `trace_id`, `span_id` (hex strings, `None` when invalid), and `is_valid`. It is a view, not a span factory — it cannot end the span.
+
+**Request sample**
+
+```python
+from a2a_t.observability import A2ATSpan, current_span
+
+span = current_span()
+if span is not None:                        # append attributes to the current step
+    span.set_attribute("biz.order_id", order_id)
+
+with A2ATSpan("query-ne-config") as s:      # manual business-processing span
+    s.set_attribute("ne.name", ne_name)
+    query_ne_config(ne_name)
+```
+
+### 1.4.6 Traceparent Interop
+
+**API definition**
+
+```python
+def inject_traceparent(headers: MutableMapping[str, str], *, context: Any | None = None) -> None
+def extract_trace_context(headers: Mapping[str, str]) -> Context | None
+
+TRACEPARENT_HEADER = "traceparent"
+```
+
+W3C traceparent header propagation; the functions never raise, and `extract_trace_context` yields `None` on absent or invalid input.
+
+| API | Description |
+| ---- | ---- |
+| `inject_traceparent(headers, context=None)` | Injects the traceparent of the current (or the given) context into a headers mapping; no-op when disabled |
+| `extract_trace_context(headers)` | Extracts an OTel `Context` from headers (header lookup is case-insensitive); `None` when absent or invalid |
+| `TRACEPARENT_HEADER` | The traceparent header name constant (`"traceparent"`) |
+| `span_context_from_traceparent(traceparent)` | Listed in the developer guide; importable from `a2a_t.observability`; use `A2ATSpan(parent_traceparent=...)` instead |
+| `traceparent_from_span_context(span_context)` | Listed in the developer guide; importable from `a2a_t.observability`; use the `A2ATSpan.traceparent` / `A2ATCurrentSpan.traceparent` property instead |
+| `context_from_traceparent(traceparent)` | Listed in the developer guide; importable from `a2a_t.observability`; use `A2ATSpan(parent_traceparent=...)` instead |
+
+### 1.4.7 Facade Tracing
+
+`trace_facade` is an available for advanced use — not exported; wrap individual methods with `A2ATSpan` for manual method timing instead.
+
+### 1.4.8 Span Attribute Constants
+
+Attribute key names are internal constants documented in the Developer Guide §1.7.
+
+## 1.5 Error Code List
 
 **Error code categories**: BUSINESS = expected business failures the caller can act on, carried by `A2ATBusinessError` subclasses; INFRA = infrastructure failures, carried by plain `A2ATError`.
 
