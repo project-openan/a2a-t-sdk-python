@@ -11,73 +11,55 @@ raises to the caller (which turns it into an empty cell plus a report note).
 from __future__ import annotations
 
 import json
-import random
 import re
-import time
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import unquote, urlsplit
-
-import requests
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from console.tester.langfuse_export.metrics import build_metrics
 from console.tester.langfuse_export.models import TraceSummary
 from console.tester.langfuse_export.normalize import build_tree, derive_summary, parse_dt
-from console.tester.langsmith_export.config import LangSmithConfig
-
-TRACE_ID_RE = re.compile(
-    r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+from console.tester.langsmith_export.backend import fetch_root_run, find_trace_by_otel_id
+from console.tester.langsmith_export.client import (
+    TRACE_ID_RE,
+    ApiError,
+    AuthError,
+    ExportError,
+    LangSmithClient,
+    NetworkError,
+    NotFoundError,
+    find_project_id_by_name,
 )
-RETRY_STATUS = {429, 500, 502, 503, 504}
-MAX_PAGES = 50
-RUN_SELECTS = (
-    "ID",
-    "NAME",
-    "RUN_TYPE",
-    "STATUS",
-    "START_TIME",
-    "END_TIME",
-    "ERROR",
-    "EXTRA",
-    "METADATA",
-    "INPUTS",
-    "OUTPUTS",
-    "PARENT_RUN_IDS",
-    "PROJECT_ID",
-    "TRACE_ID",
-    "DOTTED_ORDER",
-    "IS_ROOT",
-    "PROMPT_TOKENS",
-    "COMPLETION_TOKENS",
-    "TOTAL_TOKENS",
-    "PROMPT_TOKEN_DETAILS",
-    "COMPLETION_TOKEN_DETAILS",
-    "TAGS",
-    "THREAD_ID",
-)
-
-
-class ExportError(RuntimeError):
-    """Base error of the LangSmith read-back."""
-
-
-class AuthError(ExportError):
-    """Authentication or workspace permission failure."""
-
-
-class NotFoundError(ExportError):
-    """Trace or project not found."""
-
-
-class NetworkError(ExportError):
-    """Transport failure after retries."""
+from console.tester.langsmith_export.config import LangSmithConfig, canonical_uuid
 
 
 @dataclass
 class _Collected:
+    trace_id: str
     rows: list[dict[str, Any]]
     summary: TraceSummary | None
     warnings: list[str]
+
+
+_TRACE_MARKERS = {"traces", "trace", "t", "runs", "run", "r"}
+_PROJECT_MARKERS = {"projects", "project"}
+
+
+def _canonical_trace_id(value: str) -> str | None:
+    text = (value or "").strip()
+    if not TRACE_ID_RE.match(text):
+        return None
+    return canonical_uuid(text)
+
+
+def _query_value(query: dict[str, list[str]], names: set[str]) -> str | None:
+    for key, values in query.items():
+        if key.lower() not in names:
+            continue
+        for value in values:
+            if value and value.strip():
+                return value.strip()
+    return None
 
 
 def parse_trace_input(value: str) -> tuple[str, str | None]:
@@ -87,149 +69,51 @@ def parse_trace_input(value: str) -> tuple[str, str | None]:
         raise ExportError("empty trace id")
     if text.startswith("http://") or text.startswith("https://"):
         parts = urlsplit(text)
+        query = parse_qs(parts.query, keep_blank_values=False)
+        query_trace = _query_value(query, {"traceid", "trace_id", "trace"})
+        trace_id = _canonical_trace_id(query_trace) if query_trace else None
         segments = [unquote(segment) for segment in parts.path.split("/") if segment]
-        trace_id = None
-        for index, segment in enumerate(segments):
-            if segment in ("trace", "r", "runs") and index + 1 < len(segments):
-                candidate = segments[index + 1]
-                if TRACE_ID_RE.match(candidate):
+        if trace_id is None:
+            for index, segment in enumerate(segments):
+                if segment.lower() not in _TRACE_MARKERS or index + 1 >= len(segments):
+                    continue
+                candidate = _canonical_trace_id(segments[index + 1])
+                if candidate:
                     trace_id = candidate
                     break
-        if trace_id is None:
-            for segment in reversed(segments):
-                if TRACE_ID_RE.match(segment):
-                    trace_id = segment
-                    break
+        if trace_id is None and not any(segment.lower() in _PROJECT_MARKERS for segment in segments):
+            if segments:
+                trace_id = _canonical_trace_id(segments[-1])
         if trace_id is None:
             raise ExportError(f"cannot parse trace id from URL: {value}")
         return trace_id, f"{parts.scheme}://{parts.netloc}"
-    if not TRACE_ID_RE.match(text):
+    trace_id = _canonical_trace_id(text)
+    if trace_id is None:
         raise ExportError(f"invalid trace id: {value!r} (expected UUID or 32 hex characters)")
-    return text, None
+    return trace_id, None
 
 
-class LangSmithClient:
-    """Bounded-retry JSON client of the LangSmith public API."""
-
-    def __init__(self, config: LangSmithConfig) -> None:
-        self.config = config
-        self.session = requests.Session()
-        if config.no_proxy:
-            self.session.trust_env = False
-        if config.proxy:
-            self.session.proxies.update({"http": config.proxy, "https": config.proxy})
-        if config.insecure:
-            self.session.verify = False
-        elif config.cacert:
-            self.session.verify = config.cacert
-        self.session.headers.update(config.headers())
-        self._project_id = config.project_id
-        self._project_id_resolved = bool(config.project_id)
-
-    def close(self) -> None:
-        self.session.close()
-
-    def _sleep(self, attempt: int, retry_after: str | None) -> None:
-        if retry_after:
-            try:
-                delay = min(float(retry_after), 60.0)
-            except ValueError:
-                delay = 0.0
-        else:
-            delay = (2 ** (attempt - 1)) * random.uniform(0.8, 1.2)
-        if delay > 0:
-            time.sleep(delay)
-
-    def get_json(self, path: str, params: Any = None) -> Any:
-        url = f"{self.config.host}{path}"
-        timeout = (self.config.connect_timeout, self.config.read_timeout)
-        last_exc: Exception | None = None
-        for attempt in range(1, self.config.max_attempts + 1):
-            try:
-                response = self.session.get(url, params=params, timeout=timeout)
-                status = response.status_code
-                if status in RETRY_STATUS and attempt < self.config.max_attempts:
-                    self._sleep(attempt, response.headers.get("Retry-After"))
-                    continue
-                if status in RETRY_STATUS:
-                    raise NetworkError(
-                        f"retry exhausted for {path}: last HTTP status {status} after "
-                        f"{self.config.max_attempts} attempts"
-                    )
-                if status in (401, 403):
-                    raise AuthError(
-                        f"authentication failed (HTTP {status}) for {self.config.host}; "
-                        "check the LangSmith key and workspace"
-                    )
-                if status == 404:
-                    raise NotFoundError(f"not found: {path}")
-                if status >= 400:
-                    snippet = response.text[:300].replace("\n", " ")
-                    raise ExportError(f"HTTP {status} for {path}: {snippet}")
-                return response.json()
-            except (requests.Timeout, requests.ConnectionError) as exc:
-                last_exc = exc
-                if attempt < self.config.max_attempts:
-                    self._sleep(attempt, None)
-                    continue
-                raise NetworkError(
-                    f"network error for {self.config.host}{path}: {type(exc).__name__}"
-                ) from exc
-        if last_exc is not None:
-            raise NetworkError(f"network error for {self.config.host}{path}: {type(last_exc).__name__}")
-        raise NetworkError(f"request failed for {self.config.host}{path}")
-
-    def resolve_project_id(self) -> str:
-        if self._project_id_resolved:
-            return self._project_id
-        self._project_id_resolved = True
-        if self.config.uses_agent_addressing:
-            agents = self.get_json("/api/v1/agents")
-            items = agents.get("items") if isinstance(agents, dict) else agents
-            for agent in items or []:
-                if not isinstance(agent, dict) or agent.get("id") != self.config.agent_id:
-                    continue
-                for environment in agent.get("environments") or []:
-                    if not isinstance(environment, dict):
-                        continue
-                    if str(environment.get("environment") or "").lower() == self.config.agent_environment.lower():
-                        project_id = str(environment.get("tracer_session_id") or "")
-                        if project_id:
-                            self._project_id = project_id
-                            return project_id
-            raise NotFoundError(
-                f"LangSmith agent {self.config.agent_id!r} has no environment "
-                f"{self.config.agent_environment!r}"
-            )
-        sessions = self.get_json("/api/v1/sessions", {"name": self.config.project, "limit": 1})
-        if isinstance(sessions, list) and sessions and isinstance(sessions[0], dict):
-            self._project_id = str(sessions[0].get("id") or "")
-        if not self._project_id:
-            raise NotFoundError(f"LangSmith project not found: {self.config.project!r}")
-        return self._project_id
-
-    def fetch_trace_runs(self, trace_id: str) -> list[dict[str, Any]]:
-        project_id = self.resolve_project_id()
-        rows: list[dict[str, Any]] = []
-        cursor: str | None = None
-        for _ in range(MAX_PAGES):
-            params: list[tuple[str, Any]] = [
-                ("project_id", project_id),
-                ("page_size", 100),
-                *[("selects", select) for select in RUN_SELECTS],
-            ]
-            if cursor:
-                params.append(("cursor", cursor))
-            body = self.get_json(f"/api/v2/traces/{trace_id}/runs", params)
-            items = body.get("items") if isinstance(body, dict) else None
-            if isinstance(items, list):
-                rows.extend(item for item in items if isinstance(item, dict))
-            cursor = body.get("next_cursor") if isinstance(body, dict) else None
-            if not cursor:
-                break
-        if not rows:
-            raise NotFoundError(f"trace not found or no runs yet: {trace_id}")
-        return rows
+def parse_project_hint(value: str) -> str | None:
+    """Return the project id/name hinted by a LangSmith UI URL, or ``None``."""
+    text = (value or "").strip()
+    if not (text.startswith("http://") or text.startswith("https://")):
+        return None
+    parts = urlsplit(text)
+    query = parse_qs(parts.query, keep_blank_values=False)
+    query_project = _query_value(query, {"projectid", "project_id", "project"})
+    if query_project:
+        return query_project
+    segments = [unquote(segment) for segment in parts.path.split("/") if segment]
+    for index, segment in enumerate(segments):
+        if segment.lower() not in _PROJECT_MARKERS or index + 1 >= len(segments):
+            continue
+        candidate = segments[index + 1]
+        if candidate.lower() == "p":
+            if index + 2 < len(segments):
+                return segments[index + 2]
+            continue
+        return candidate
+    return None
 
 
 def _int(value: Any) -> int | None:
@@ -332,14 +216,42 @@ def _scope_of(metadata: dict[str, Any]) -> str:
     ).lower()
 
 
+_UUID_SEGMENT_RE = re.compile(
+    r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$"
+)
+
+
+def _uuid_from_segment(segment: str) -> str | None:
+    match = _UUID_SEGMENT_RE.search(segment or "")
+    if not match:
+        return None
+    return canonical_uuid(match.group(1))
+
+
+def _parent_from_dotted_order(dotted_order: Any) -> str | None:
+    if not isinstance(dotted_order, str) or not dotted_order.strip():
+        return None
+    parts = [part for part in dotted_order.strip().split(".") if part]
+    if len(parts) < 2:
+        return None
+    return _uuid_from_segment(parts[-2])
+
+
+def _trace_from_dotted_order(dotted_order: Any) -> str | None:
+    if not isinstance(dotted_order, str) or not dotted_order.strip():
+        return None
+    parts = [part for part in dotted_order.strip().split(".") if part]
+    return _uuid_from_segment(parts[0]) if parts else None
+
+
 def _run_row(run: dict[str, Any], trace_id: str) -> dict[str, Any]:
     parent_id = _parent_id(run)
-    parent_run_ids = run.get("parent_run_ids")
-    if not isinstance(parent_run_ids, list):
-        parent_run_ids = [parent_id] if parent_id else []
     raw_meta = run.get("extra") if isinstance(run.get("extra"), dict) else {}
     metadata_source = raw_meta.get("metadata") if isinstance(raw_meta.get("metadata"), dict) else {}
-    metadata = _flatten(dict(metadata_source))
+    top_meta = run.get("metadata") if isinstance(run.get("metadata"), dict) else {}
+    merged_meta = dict(metadata_source)
+    merged_meta.update(top_meta)
+    metadata = _flatten(merged_meta)
     # LangSmith OTel ingestion names the resource service attribute
     # ``otel.resource.service.name``; the metrics module reads the Langfuse spelling.
     service_name = metadata.get("otel.resource.service.name") or metadata.get("service.name")
@@ -443,7 +355,9 @@ def _run_row(run: dict[str, Any], trace_id: str) -> dict[str, Any]:
     )
     return {
         "id": str(run.get("id") or ""),
-        "traceId": str(run.get("trace_id") or trace_id),
+        "traceId": str(
+            run.get("trace_id") or _trace_from_dotted_order(run.get("dotted_order")) or trace_id
+        ),
         "parentObservationId": parent_id,
         "type": row_type,
         "name": name,
@@ -459,7 +373,7 @@ def _run_row(run: dict[str, Any], trace_id: str) -> dict[str, Any]:
         "output": run.get("outputs"),
         "level": "ERROR" if run.get("error") else "DEFAULT",
         "statusMessage": run.get("error"),
-        "isRootObservation": len(parent_run_ids) == 0,
+        "isRootObservation": parent_id is None,
         "traceName": metadata.get("traceName"),
         "userId": metadata.get("userId"),
         "sessionId": run.get("session_id") or metadata.get("sessionId") or metadata.get("session_id"),
@@ -472,28 +386,103 @@ def _parent_id(run: dict[str, Any]) -> str | None:
     if isinstance(parent_ids, list) and parent_ids:
         return str(parent_ids[-1])
     parent_id = run.get("parent_run_id")
-    return str(parent_id) if parent_id else None
+    if parent_id:
+        return str(parent_id)
+    return _parent_from_dotted_order(run.get("dotted_order"))
 
 
-def _collect(config: LangSmithConfig, trace_id: str, url_host: str | None) -> _Collected:
+def _lookup_project_ids(
+    client: LangSmithClient, project_hint: str | None
+) -> list[str] | None:
+    """Return the project IDs to scope an OTel metadata lookup, when known."""
+    if project_hint:
+        candidate = canonical_uuid(project_hint)
+        if TRACE_ID_RE.match(candidate):
+            return [candidate]
+        try:
+            found = find_project_id_by_name(client, project_hint)
+        except ExportError:
+            found = None
+        if found:
+            return [found]
+    try:
+        return [client.resolve_project_id()]
+    except ExportError:
+        return None
+
+
+def _collect(
+    config: LangSmithConfig,
+    trace_id: str,
+    url_host: str | None,
+    project_hint: str | None = None,
+) -> _Collected:
     warnings: list[str] = []
     if url_host and url_host.rstrip("/") != config.host.rstrip("/"):
         warnings.append(
             f"URL host {url_host} differs from configured host {config.host}; using configured host"
         )
     client = LangSmithClient(config)
+    resolved_trace_id = trace_id
     try:
-        runs = client.fetch_trace_runs(trace_id)
+        try:
+            runs = client.fetch_trace_runs(trace_id)
+        except NotFoundError as not_found:
+            runs = None
+            effective_hint = project_hint or config.project_id or config.project or None
+            try:
+                bootstrap = fetch_root_run(
+                    client, trace_id, project_hint=effective_hint, warnings=warnings
+                )
+            except NotFoundError:
+                bootstrap = None
+            if bootstrap is not None:
+                candidate_trace = str(
+                    bootstrap.get("trace_id")
+                    or _trace_from_dotted_order(bootstrap.get("dotted_order"))
+                    or trace_id
+                )
+                candidate_project = bootstrap.get("project_id") or bootstrap.get("session_id")
+                if candidate_trace != trace_id or candidate_project:
+                    try:
+                        runs = client.fetch_trace_runs(
+                            candidate_trace,
+                            project_id=str(candidate_project) if candidate_project else None,
+                        )
+                        resolved_trace_id = candidate_trace
+                    except NotFoundError:
+                        runs = None
+            if runs is None:
+                resolved = find_trace_by_otel_id(
+                    client,
+                    trace_id,
+                    warnings=warnings,
+                    project_ids=_lookup_project_ids(client, project_hint),
+                )
+                if resolved is None:
+                    raise not_found
+                resolved_trace_id = str(resolved["trace_id"])
+                project_id = resolved.get("project_id")
+                runs = client.fetch_trace_runs(
+                    resolved_trace_id,
+                    project_id=str(project_id) if project_id else None,
+                )
+        warnings.extend(client.warnings)
     finally:
         client.close()
-    rows = [_run_row(run, trace_id) for run in runs]
+    rows = [_run_row(run, resolved_trace_id) for run in runs]
     rows.sort(key=lambda row: (row.get("startTime") or "", row.get("id") or ""))
-    roots, tree_warnings = build_tree(rows, trace_id)
+    roots, tree_warnings = build_tree(rows, resolved_trace_id)
     warnings.extend(tree_warnings)
     observations = [obs for root in roots for obs in _walk(root)]
-    summary, summary_warnings = derive_summary(observations, roots, 0, trace_id)
+    summary, summary_warnings = derive_summary(observations, roots, 0, resolved_trace_id)
     warnings.extend(summary_warnings)
-    return _Collected(rows=rows, summary=summary, warnings=warnings)
+    return _Collected(
+        trace_id=resolved_trace_id,
+        rows=rows,
+        summary=summary,
+        warnings=warnings,
+    )
 
 
 def _walk(obs: Any) -> list[Any]:
@@ -512,15 +501,27 @@ def export_metrics(
 ) -> dict[str, Any]:
     """Return ``{"metrics": ..., "warnings": [...]}`` for one LangSmith trace."""
     del expand_metadata
-    trace_id, url_host = parse_trace_input(trace_id)
-    collected = _collect(config, trace_id, url_host)
+    raw_input = trace_id
+    trace_id, url_host = parse_trace_input(raw_input)
+    project_hint = parse_project_hint(raw_input)
+    collected = _collect(config, trace_id, url_host, project_hint)
     metrics = build_metrics(
         collected.rows,
-        trace_id=trace_id,
+        trace_id=collected.trace_id,
         summary=collected.summary,
         run_id=run_id,
     )
     return {"metrics": metrics, "warnings": collected.warnings + list(metrics.get("warnings") or [])}
 
 
-__all__ = ["LangSmithClient", "export_metrics", "parse_trace_input"]
+__all__ = [
+    "ApiError",
+    "AuthError",
+    "ExportError",
+    "LangSmithClient",
+    "NetworkError",
+    "NotFoundError",
+    "export_metrics",
+    "parse_project_hint",
+    "parse_trace_input",
+]

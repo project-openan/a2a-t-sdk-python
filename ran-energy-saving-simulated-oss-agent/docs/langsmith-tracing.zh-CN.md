@@ -210,10 +210,38 @@ LangSmith 的分支发送的是 Langfuse 属性（`langfuse.trace.name`、`langf
 - run snapshot 字段：`langfuse.backend`、`langfuse.traceId`、`langfuse.workflowRootSpanId`、
   `langfuse.url`、`langfuse.status`、`langfuse.warning`、`langfuse.exportedSpans`、
   `langfuse.deliveredSpans`、`langfuse.lostSpans`。
-- tester 读回调 `GET /api/v2/traces/<trace_id>/runs`；缓存为兼容旧实现仍放在
-  `runs/<runId>/langfuse-export/metrics.json`。
+- tester 读回调 `GET /api/v2/traces/<trace_id>/runs`（不可用时回退 legacy v1）；缓存为兼容
+  旧实现仍放在 `runs/<runId>/langfuse-export/metrics.json`，并记录 `backend`，LangSmith 与
+  Langfuse 缓存不共用。
 - 单元测试：`tests/infra/tracing/test_langsmith_tracing.py`、
   `tests/infra/tracing/test_trace_factory.py`、`tests/console/tester/test_langsmith_export.py`。
 - 2026-12-22 只读实测确认：在已配置 project 上 `/api/v1/runs/query` 和
   `/api/v2/runs/<id>/url` 均可正常调用；项目里同时存在 `run · …` / `night · …` span 和旧
   Langfuse 硬发方案留下的 ASCII id 记录。
+
+## 7. tester 报表 trace 指标列
+
+tester 报表只保留一种导出：`GET /api/tester/batches/<batch_id>/export.xlsx`（已移除
+`export.json`）。其中的 17 个 trace 指标列按配置的 trace 后端读取；列布局和 fail-open 行为与
+后端无关。
+
+- `A2AT_SAMPLE_TRACE_BACKEND=langsmith`（默认）走 `console/tester/langsmith_export/`。
+  Langfuse 路径（`console/tester/langfuse_export/`）仍可选择，但绝不与 LangSmith 的凭据、
+  端点或属性混用。
+- LangSmith 读回优先请求 v2 trace 端点并带自动 400 天时间窗，按 run id 去重、5000 行封顶
+  （截断时记 warning）；遇到 `400/404/405/422/501` 回退 legacy `POST /api/v1/runs/query`。
+  鉴权与网络错误不会被回退隐藏。
+- project 解析顺序：`A2AT_SAMPLE_LANGSMITH_PROJECT_ID` → agent addressing（`/api/v1/agents`）
+  → project 名（`/api/v2/sessions`，不可用回退 `/api/v1/sessions`，只接受精确名称；UUID
+  直接使用）。
+- 若 snapshot 里的 trace id 是 OpenTelemetry 32 位十六进制 id 而不是 LangSmith trace id，
+  读回会通过一次 `POST /api/v2/runs/query`（过滤 `metadata.OTEL_TRACE_ID`，已知项目时限定
+  在该项目）解析出真正的 LangSmith trace 后再拉取。若给的是子 run id，则先经
+  `GET /api/v1/runs/<id>`（可回退 `/api/v2/runs/<id>?project_id=...`）拿到其 trace id。
+  也支持 UI URL（含 `?traceId=` 与 project hint）。
+- 原始 LangSmith run（v1/v2 形态）先映射为 vendored observation 行，再由
+  `console/tester/langfuse_export/metrics.build_metrics` 计算 A2A token/协商指标。metadata
+  合并 `extra.metadata` 与顶层 `metadata`；父节点/trace id 支持
+  `parent_run_id`/`parent_run_ids`/`dotted_order` 回退。
+- 已结算缓存只有在 `cacheVersion` 和 `backend` 都匹配时才会命中；切换后端会重新抓取，不会
+  误用另一后端的指标。

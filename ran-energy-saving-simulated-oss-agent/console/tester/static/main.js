@@ -539,10 +539,9 @@ async function exportBatch(format) {
   const button = $(`export-${format}`);
   const originalLabel = button.textContent;
   const startedAt = Date.now();
-  // The XLSX report fetches Langfuse metrics per run, so a click can stay silent for seconds.
-  // Keep both buttons disabled and a live toast on screen until the download is handed over.
+  // The XLSX report fetches trace metrics per run, so a click can stay silent for seconds.
+  // Keep the button disabled and a live toast on screen until the download is handed over.
   state.exporting = true;
-  $("export-json").disabled = true;
   $("export-xlsx").disabled = true;
   button.textContent = t(copy, "export.running");
   button.setAttribute("aria-busy", "true");
@@ -570,7 +569,6 @@ async function exportBatch(format) {
     button.textContent = originalLabel;
     button.removeAttribute("aria-busy");
     const enabled = Boolean(state.batch);
-    $("export-json").disabled = !enabled;
     $("export-xlsx").disabled = !enabled;
   }
 }
@@ -859,7 +857,6 @@ function renderResults() {
     $("start-button").hidden = false;
     $("cancel-button").hidden = true;
     $("retry-button").hidden = true;
-    $("export-json").disabled = true;
     $("export-xlsx").disabled = true;
     $("progress").hidden = true;
     return;
@@ -1020,7 +1017,6 @@ function renderResults() {
     copy,
     state.pendingRetry ? "action.retryQueueing" : "action.retryFailed",
   );
-  $("export-json").disabled = state.exporting;
   $("export-xlsx").disabled = state.exporting;
   $("progress").hidden = !running && batch.status !== "finished" && batch.status !== "cancelled";
   const total = summary.total || 0;
@@ -2329,7 +2325,6 @@ function wireEvents() {
   $("start-button").addEventListener("click", startBatch);
   $("cancel-button").addEventListener("click", cancelBatch);
   $("retry-button").addEventListener("click", () => retryBatch($("retry-button")));
-  $("export-json").addEventListener("click", () => exportBatch("json"));
   $("export-xlsx").addEventListener("click", () => exportBatch("xlsx"));
   $("scratch-run").addEventListener("click", startScratch);
   $("scratch-case").addEventListener("change", () => void loadScratchCase());

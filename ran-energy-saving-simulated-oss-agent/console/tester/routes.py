@@ -387,24 +387,12 @@ def build_tester_routes(
             return JSONResponse({"error": str(exc), "code": "batch_not_rerunnable"}, status_code=409)
         return JSONResponse(snapshot, status_code=202)
 
-    async def export_json(request: Request) -> Response:
-        """Download the batch as JSON."""
-        batch_id = request.path_params["batch_id"]
-        snapshot = batches.get(batch_id, owner=_client_id(request))
-        if snapshot is None:
-            return JSONResponse({"error": messages.get("unknown_batch"), "code": "unknown_batch"}, status_code=404)
-        return Response(
-            json.dumps(snapshot, ensure_ascii=False, indent=2),
-            media_type="application/json",
-            headers={"Content-Disposition": f'attachment; filename="tester-report-{batch_id}.json"'},
-        )
-
     async def export_xlsx(request: Request) -> Response:
         """Download the batch as an XLSX report.
 
-        ``langfuseColumns`` is ``auto`` (fetch when a project is configured), ``0`` (never fetch)
-        or ``1`` (fetch and report per-run failures); any other value is a 400, never a silent
-        fallback.
+        ``langfuseColumns`` (legacy query name for the trace metric columns) is ``auto`` (fetch
+        when a trace backend is configured), ``0`` (never fetch) or ``1`` (fetch and report
+        per-run failures); any other value is a 400, never a silent fallback.
         """
         batch_id = request.path_params["batch_id"]
         snapshot = batches.get(batch_id, owner=_client_id(request))
@@ -478,7 +466,6 @@ def build_tester_routes(
             rerun_item,
             methods=["POST"],
         ),
-        Route("/api/tester/batches/{batch_id}/export.json", export_json),
         Route("/api/tester/batches/{batch_id}/export.xlsx", export_xlsx),
     ]
     return routes, batches

@@ -2,14 +2,49 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
 DEFAULT_LANGSMITH_ENDPOINT = "https://api.smith.langchain.com"
 
+_HEX32_RE = re.compile(r"^[0-9a-fA-F]{32}$")
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+_ENDPOINT_SUFFIXES = ("/otel/v1/traces", "/otel", "/api/v1", "/api/v2")
+
 
 class LangSmithConfigError(ValueError):
     """Raised when the LangSmith read-back cannot be configured."""
+
+
+def canonical_uuid(value: str) -> str:
+    """Return a 32-hex id as a hyphenated UUID; other values are returned stripped."""
+    text = (value or "").strip()
+    if _HEX32_RE.fullmatch(text):
+        return f"{text[0:8]}-{text[8:12]}-{text[12:16]}-{text[16:20]}-{text[20:32]}"
+    return text
+
+
+def is_uuid(value: str) -> bool:
+    """Return whether a value is a UUID (hyphenated or 32-hex)."""
+    return bool(_UUID_RE.fullmatch(canonical_uuid(value)))
+
+
+def normalise_endpoint(value: str) -> str:
+    """Strip trailing slashes and OTLP/API path suffixes from a configured endpoint."""
+    host = (value or DEFAULT_LANGSMITH_ENDPOINT).strip().rstrip("/")
+    changed = True
+    while changed:
+        changed = False
+        lowered = host.lower()
+        for suffix in _ENDPOINT_SUFFIXES:
+            if lowered.endswith(suffix):
+                host = host[: -len(suffix)].rstrip("/")
+                changed = True
+                break
+    return host
 
 
 @dataclass
@@ -32,14 +67,11 @@ class LangSmithConfig:
     max_attempts: int = 3
 
     def __post_init__(self) -> None:
-        self.host = (self.host or DEFAULT_LANGSMITH_ENDPOINT).strip().rstrip("/")
+        self.host = normalise_endpoint(self.host)
         self.api_key = (self.api_key or "").strip()
         if not self.api_key:
             raise LangSmithConfigError("missing LangSmith API key (LANGSMITH_API_KEY)")
-        for suffix in ("/otel/v1/traces", "/otel"):
-            if self.host.endswith(suffix):
-                self.host = self.host[: -len(suffix)].rstrip("/")
-                break
+        self.project_id = canonical_uuid(self.project_id)
 
     @property
     def uses_agent_addressing(self) -> bool:
@@ -49,7 +81,7 @@ class LangSmithConfig:
     def headers(self) -> dict[str, str]:
         """Return the authenticated API headers of this destination."""
         headers = {
-            "x-api-key": self.api_key,
+            "X-Api-Key": self.api_key,
             "Accept": "application/json",
             "User-Agent": "langsmith-export/1.0",
         }

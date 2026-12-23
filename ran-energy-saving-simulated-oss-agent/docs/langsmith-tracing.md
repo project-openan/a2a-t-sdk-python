@@ -218,10 +218,41 @@ cannot land as a LangSmith trace. After syncing this branch:
 - Run snapshot fields: `langfuse.backend`, `langfuse.traceId`, `langfuse.workflowRootSpanId`,
   `langfuse.url`, `langfuse.status`, `langfuse.warning`, `langfuse.exportedSpans`,
   `langfuse.deliveredSpans`, `langfuse.lostSpans`.
-- Tester read-back calls `GET /api/v2/traces/<trace_id>/runs`; its cache is kept at
-  `runs/<runId>/langfuse-export/metrics.json` for compatibility.
+- Tester read-back calls `GET /api/v2/traces/<trace_id>/runs` (with legacy v1 fallback); its
+  cache is kept at `runs/<runId>/langfuse-export/metrics.json` for compatibility and records the
+  `backend` so LangSmith and Langfuse caches are never shared.
 - Unit coverage: `tests/infra/tracing/test_langsmith_tracing.py`,
   `tests/infra/tracing/test_trace_factory.py`, `tests/console/tester/test_langsmith_export.py`.
 - Live read-only checks on 2026-12-22 confirmed `/api/v1/runs/query` and
   `/api/v2/runs/<id>/url` against the configured project; the project contained both
   `run · …` / `night · …` spans and the ASCII-id artifacts from the old Langfuse workaround.
+
+## 7. Tester report trace columns
+
+The tester report has one export format: `GET /api/tester/batches/<batch_id>/export.xlsx`
+(`export.json` was removed). Its 17 trace metric columns are filled from the configured trace
+backend; the column layout and fail-open behavior do not depend on the backend.
+
+- `A2AT_SAMPLE_TRACE_BACKEND=langsmith` (default) reads through
+  `console/tester/langsmith_export/`. The Langfuse path
+  (`console/tester/langfuse_export/`) remains selectable but is never used with LangSmith
+  credentials, endpoint or attributes.
+- The LangSmith read-back tries the v2 trace endpoint first with the automatic 400-day window,
+  deduplicates runs, caps at 5,000 rows (truncation warning) and falls back to the legacy
+  `POST /api/v1/runs/query` endpoint on `400/404/405/422/501`. Authentication and network errors
+  are never hidden by the fallback.
+- The project is resolved from `A2AT_SAMPLE_LANGSMITH_PROJECT_ID`, then agent addressing
+  (`/api/v1/agents`), then the project name via `/api/v2/sessions` with `/api/v1/sessions`
+  fallback (exact name only; UUIDs are accepted).
+- If the snapshot trace id is an OpenTelemetry 32-hex id rather than a LangSmith trace id, the
+  read-back resolves it with one `POST /api/v2/runs/query` filtered on
+  `metadata.OTEL_TRACE_ID` (scoped to the known project when available) and fetches the resolved
+  LangSmith trace. A child run id is bootstrapped through `GET /api/v1/runs/<id>` (with a
+  `/api/v2/runs/<id>?project_id=...` fallback) to learn its trace id. UI URLs are also accepted,
+  including `?traceId=` and project hints.
+- Raw LangSmith runs (v1 or v2 shapes) are mapped to the vendored observation-row shape, then
+  `console/tester/langfuse_export/metrics.build_metrics` computes the A2A token/negotiation
+  metrics. Metadata is merged from `extra.metadata` and top-level `metadata`; parent/trace ids
+  fall back to `parent_run_id`/`parent_run_ids`/`dotted_order`.
+- A settled cache is served only when its `cacheVersion` and `backend` match; switching backends
+  refetches instead of serving the other backend's metrics.

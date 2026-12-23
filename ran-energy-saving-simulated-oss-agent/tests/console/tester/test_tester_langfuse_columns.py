@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from console.tester.langfuse_export.config import Config
+from console.tester.langsmith_export.config import LangSmithConfig
 from data_model.run_constants import LANGUAGE_EN
 from console.tester import langfuse_columns
 from console.tester import routes as tester_routes
@@ -362,6 +363,97 @@ def test_a_version_3_cache_is_refetched_after_the_latency_semantics_change(
     build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
 
     assert len(calls) == 1
+
+
+def test_a_version_4_cache_without_a_backend_is_refetched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+    out_root.mkdir(parents=True)
+    (out_root / "metrics.json").write_text(
+        json.dumps(
+            {
+                "cacheVersion": 4,
+                "traceId": TRACE_ID,
+                "runId": RUN_ID,
+                "settled": True,
+                "metrics": _metrics(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert len(calls) == 1
+
+
+def _langsmith_config() -> LangSmithConfig:
+    return LangSmithConfig(
+        host="http://langsmith",
+        api_key="lsv2-test",
+        project_id="project-1",
+    )
+
+
+def test_a_langfuse_cache_is_not_served_for_langsmith(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    langfuse_calls: list[object] = []
+    langsmith_calls: list[object] = []
+
+    def fake_langfuse(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        langfuse_calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    def fake_langsmith(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        langsmith_calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_langfuse)
+    monkeypatch.setattr(langfuse_columns, "export_langsmith_metrics", fake_langsmith)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+    cells, note = build_trace_columns(
+        _langsmith_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root
+    )
+
+    assert len(langfuse_calls) == 1
+    assert len(langsmith_calls) == 1
+    assert note == ""
+    assert len(cells) == TRACE_COLUMN_COUNT
+    document = json.loads((out_root / "metrics.json").read_text(encoding="utf-8"))
+    assert document["backend"] == "langsmith"
+
+
+def test_a_langsmith_cache_is_not_served_for_langfuse(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        langfuse_columns,
+        "export_metrics",
+        lambda *args, **kwargs: (calls.append("langfuse"), {"metrics": _metrics()})[1],
+    )
+    monkeypatch.setattr(
+        langfuse_columns,
+        "export_langsmith_metrics",
+        lambda *args, **kwargs: (calls.append("langsmith"), {"metrics": _metrics()})[1],
+    )
+    out_root = tmp_path / "run-1" / "langfuse-export"
+
+    build_trace_columns(_langsmith_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert calls == ["langsmith", "langfuse"]
 
 
 def test_an_unsettled_cache_is_refetched_and_upgraded(
