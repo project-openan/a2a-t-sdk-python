@@ -8,10 +8,12 @@ vendor negotiates in prose. The answer is built in two tiers:
 2. the ADK decision agent for everything else, normalized and annotated by
    :func:`ossagent.negotiation.domain.pure_guard.normalize_pure_decision` and rendered as free text.
 
-The decision model owns the negotiation content. Grounding is advisory: the guard may normalise a
-value's shape and record that no source states it, but it never removes the model's reply. The
-tester and the vendor judge the answer. The deterministic ask/reject fallback is reached only when
-the decision carries no text at all.
+The decision model owns the negotiation content. A normal counter or accept is sent as the model
+wrote it: no deterministic progress or repeat heuristic rewrites it. Grounding is advisory: the
+guard may normalise a value's shape and record that no source states it, but it never removes the
+model's reply. Only a refusal while a deterministic concession step remains, or a decision with no
+usable content, gets one corrective turn and then the deterministic step; the deterministic
+ask/reject fallback is reached only when the decision carries no text at all.
 """
 
 from __future__ import annotations
@@ -123,10 +125,11 @@ class AutoPureAnswer:
             max_rounds: Round budget of the flow, used when the vendor does not number its
                 rounds. The decision prompt must state the real budget: the client keeps
                 conceding one step per round until it is spent.
-            enforce_planned_step: Give a rejecting model one corrective turn when a concession
-                step is still available, then send the deterministic step if it rejects again.
-                This is a business-rule guard, not the client floor, so it stays on in the
-                tester's agent mode; pass ``False`` only to measure the bare model.
+            enforce_planned_step: Give a model that rejects or returns no usable answer one
+                corrective turn when a concession step is still available, then send the
+                deterministic step if it still cannot answer. This is a business-rule guard, not
+                the client floor, so it stays on in the tester's agent mode; pass ``False`` only
+                to measure the bare model.
         """
         self._provider = provider
         self._policy = policy
@@ -269,37 +272,24 @@ class AutoPureAnswer:
         propose: Any,
         session: Any,
     ) -> NegotiationDecision:
-        """Keep a plan-less concession moving when the model rejects or does not advance.
+        """Keep a plan-less concession moving when the model rejects or returns no usable answer.
 
-        The principles forbid rejecting while a step remains and forbid repeating a value the
-        server already rejected, but the model can misread them (yellow-zone run 04754fb3 and the
-        repeated case-28 answer). The step is derived deterministically from this request and the
-        previous answer; the model gets one corrective turn, then that step is sent.
-        ``enforce_planned_step=False`` keeps the bare model decision and records the fact.
+        The principles forbid rejecting while a step remains, but the model can misread them
+        (yellow-zone run 04754fb3). The step is derived deterministically from this request and
+        the previous answer; the model gets one corrective turn, then that step is sent.
+        A normal counter or accept is never rewritten: the decision model owns the content, and
+        there is no deterministic progress or repeat heuristic over it. ``enforce_planned_step``
+        set to ``False`` keeps the bare model decision and records the fact.
         """
         if not is_concession_question(propose.content):
+            return decision
+        rejected = decision.action in ("reject", "abort")
+        placeholder = not _has_sendable_content(decision)
+        if not (rejected or placeholder):
             return decision
         request_text = self._request_text or _provider_text(self._provider)
         previous_answer = self._last_offered_answer()
         baseline_rates = client_known_rates(request_text, previous_answer)
-        rejected = decision.action in ("reject", "abort")
-        placeholder = not _has_sendable_content(decision)
-        repeated = (
-            not rejected
-            and not placeholder
-            and (
-                # With an earlier answer, any reply that does not lower the highest rate is a
-                # repeated answer. On the first round only a reply that does state rates and
-                # fails to move below the requested/derived rate counts; a non-rate answer to
-                # another kind of question keeps the model's own content.
-                not _answer_advances(decision, baseline_rates)
-                if previous_answer is not None
-                else bool(_decision_rates(decision))
-                and not _answer_advances(decision, baseline_rates)
-            )
-        )
-        if not (rejected or placeholder or repeated):
-            return decision
         if server_alternative_rates(propose, client_rates=baseline_rates):
             return decision
         if conditions_define_custom_ladder(self._conditions_text):
@@ -326,7 +316,7 @@ class AutoPureAnswer:
                 f"planned-step retry: model rejected while a step remained: {step.text}"
             )
             correction = planned_step_retry_prompt(step.text)
-        elif placeholder:
+        else:
             self.last_guard_notes.append(
                 f"placeholder retry: model returned no usable answer while a step remained: "
                 f"{step.text}"
@@ -335,32 +325,19 @@ class AutoPureAnswer:
                 step.text,
                 reason="returned no usable answer (a placeholder or empty field was removed),",
             )
-        else:
-            self.last_guard_notes.append(
-                f"concession progress guard: model did not advance its previous answer; a step "
-                f"remained: {step.text}"
-            )
-            correction = planned_step_retry_prompt(
-                step.text,
-                reason="repeated the value this client already sent,",
-            )
         reconsider = getattr(self._provider, "reconsider", None)
         retried = await self._reconsider_once(propose, session, correction)
         if retried is not None:
             retried, retry_notes = _sanitize_decision(retried)
             self.last_guard_notes.extend(retry_notes)
-            if _retry_advances(retried, baseline_rates):
+            if _retry_advances(retried, baseline_rates, step.text):
                 if rejected:
                     self.last_guard_notes.append(
                         "planned-step retry: model corrected after the retry"
                     )
-                elif placeholder:
-                    self.last_guard_notes.append(
-                        "placeholder retry: model corrected after the retry"
-                    )
                 else:
                     self.last_guard_notes.append(
-                        "concession progress guard: retry corrected the answer"
+                        "placeholder retry: model corrected after the retry"
                     )
                 return retried
         if rejected:
@@ -372,7 +349,7 @@ class AutoPureAnswer:
             self.last_guard_notes.append(
                 f"planned-step retry: {note}; sent the deterministic step: {step.text}"
             )
-        elif placeholder:
+        else:
             note = (
                 "model still returned no usable answer"
                 if callable(reconsider)
@@ -380,11 +357,6 @@ class AutoPureAnswer:
             )
             self.last_guard_notes.append(
                 f"placeholder retry: {note}; sent the deterministic step: {step.text}"
-            )
-        else:
-            note = "model still did not advance" if callable(reconsider) else "no reconsider support"
-            self.last_guard_notes.append(
-                f"concession progress guard: {note}; sent the deterministic step: {step.text}"
             )
         return NegotiationDecision(
             action="counter",
@@ -786,9 +758,13 @@ def _flatten_text(value: object) -> list[str]:
 
 
 def _decision_texts(decision: NegotiationDecision) -> list[str]:
-    """Return every text/structured fragment of one decision."""
+    """Return the sendable text/structured fragments of one decision.
+
+    ``rationale`` is deliberately excluded: it explains the decision and often echoes a rate the
+    server rejected or the previous answer. Those are not offers this client sends, so including
+    them makes a legitimate concession look like a repeated value (yellow-zone 4c553944/2e387ef9).
+    """
     parts = [
-        decision.rationale or "",
         decision.counter_proposal or "",
         decision.confirmed_intent or "",
         decision.feasibility_summary or "",
@@ -799,33 +775,31 @@ def _decision_texts(decision: NegotiationDecision) -> list[str]:
 
 
 def _decision_rates(decision: NegotiationDecision) -> list[float]:
-    """Return every throughput rate stated by one decision."""
+    """Return every throughput rate stated by the sendable part of one decision."""
     return parse_rates(" ".join(_decision_texts(decision)))
-
-
-def _answer_advances(
-    decision: NegotiationDecision,
-    baseline_rates: set[float],
-) -> bool:
-    """Return whether one answer lowers the highest rate the client currently offers."""
-    current_rates = _decision_rates(decision)
-    if not current_rates:
-        return False
-    if not baseline_rates:
-        return True
-    return max(current_rates) < max(baseline_rates)
 
 
 def _retry_advances(
     decision: NegotiationDecision,
     baseline_rates: set[float],
+    step_text: str,
 ) -> bool:
-    """Return whether a corrective retry is a concrete answer that moves the target down."""
+    """Return whether a corrective retry names exactly the deterministic step.
+
+    A retry that moves below the step (for example 2Mbps when the step is 5Mbps) must not be
+    sent: the prompt asked for the one step and over-conceding is not a valid correction.
+    """
     if decision.action in ("reject", "abort"):
         return False
     if not _has_sendable_content(decision):
         return False
-    return bool(_decision_rates(decision)) and _answer_advances(decision, baseline_rates)
+    current = set(_decision_rates(decision))
+    expected = set(parse_rates(step_text))
+    if not current or current != expected:
+        return False
+    if baseline_rates and max(current) >= max(baseline_rates):
+        return False
+    return True
 
 
 def _retry_corrects_target(

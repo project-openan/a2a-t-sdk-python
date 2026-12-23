@@ -38,6 +38,11 @@ The object has these fields:
 `filled_params` and `counter_params` are JSON **objects** mapping exact Task-T parameter names to
 strings. Never put an object in a string field: `confirmed_intent` is the agreed target text, not a
 copy of `filled_params`. Include only the fields that apply to the action; **omit** the others.
+`action="reject"` and `action="abort"` carry only `rationale`: never put `filled_params`,
+`counter_proposal`, `counter_params`, `confirmed_intent` or `feasibility_summary` on a refusal.
+Supplying or correcting a parameter is never a rejection: on A2A-T use `action="accept"` with
+`filled_params`; on standard A2A use `action="counter"` with `counter_params`/`counter_proposal`
+(or `accept` for missing information).
 Never pass the string `"None"` for an object or list field — omit it instead. A field whose value
 would be a placeholder is omitted, not sent as a placeholder.
 

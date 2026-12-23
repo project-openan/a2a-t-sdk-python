@@ -34,11 +34,11 @@ from ossagent.negotiation.domain.manual_answer import asks_for_confirmation
 from ossagent.negotiation.domain.policy import ClientPolicy
 from ossagent.negotiation.adapters.prompts import (
     _STRING_DECISION_FIELDS,
-    DECISION_CONSISTENCY_PROMPT,
     _decision_retry_prompt,
     build_decision_instruction,
     build_decision_prompt,
     build_manual_answer_prompt,
+    decision_consistency_prompt,
 )
 from infra.adk_sessions import (
     CLIENT_APP_NAME,
@@ -401,7 +401,7 @@ class AdkDecisionProvider:
             retry_prompt = _decision_retry_prompt(parsed.problem)
         else:
             _LOGGER.warning("decision model returned a self-contradictory decision: %s", problem)
-            retry_prompt = DECISION_CONSISTENCY_PROMPT
+            retry_prompt = decision_consistency_prompt(self._protocol)
 
         # One corrective turn in the same ADK session is much cheaper than failing the run: a live
         # gateway may drop ``response_format``, and a model can slip between action and fields after

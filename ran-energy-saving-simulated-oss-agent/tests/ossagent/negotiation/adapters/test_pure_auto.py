@@ -1368,35 +1368,9 @@ async def test_a_contentless_accept_is_not_rendered_as_an_affirmative() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_repeated_feasibility_answer_is_retried_with_the_next_step() -> None:
-    """Issue 2: R2 restated R1's 10/5 target instead of conceding to 5Mbps."""
-    provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
-
-    answer = build_auto_pure_answer(
-        provider, ClientPolicy(), request_text=CASE_28_REQUEST, apply_client_policy=False
-    )
-    provider.decision = CASE_28_R1
-    await answer(_event(CASE_28_R1_QUESTION))
-    provider.decision = NegotiationDecision(
-        action="counter", rationale="restated", counter_proposal=CASE_28_REPEAT
-    )
-    provider.retried = NegotiationDecision(
-        action="counter", rationale="concede", counter_proposal=CASE_28_PLAN
-    )
-
-    text = await answer(_event("Not feasible, please confirm."))
-
-    assert text == CASE_28_PLAN
-    assert len(provider.corrections) == 1
-    assert "5Mbps" in provider.corrections[0]
-    assert any(
-        "concession progress guard: retry corrected" in note for note in answer.last_guard_notes
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_repeated_feasibility_answer_falls_back_to_the_deterministic_step() -> None:
-    provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
+async def test_a_repeated_feasibility_answer_is_sent_unchanged_without_a_progress_guard() -> None:
+    """The decision model owns a normal counter; no repeat heuristic rewrites it."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_RETRY)
 
     answer = build_auto_pure_answer(
         provider, ClientPolicy(), request_text=CASE_28_REQUEST, apply_client_policy=False
@@ -1407,15 +1381,122 @@ async def test_a_repeated_feasibility_answer_falls_back_to_the_deterministic_ste
         action="counter", rationale="restated", counter_proposal=CASE_28_REPEAT
     )
     provider.decision = repeated
-    provider.retried = repeated
+
+    text = await answer(_event("Not feasible, please confirm."))
+
+    assert text == CASE_28_REPEAT
+    assert provider.corrections == []
+    assert not any("progress guard" in note for note in answer.last_guard_notes)
+
+
+@pytest.mark.asyncio
+async def test_a_correct_concession_with_an_old_rate_in_its_rationale_is_sent_unchanged() -> None:
+    """Yellow-zone 4c553944: a rationale restating the rejected 15Mbps is not the answer."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_RETRY)
+    answer = build_auto_pure_answer(
+        provider, ClientPolicy(), request_text=CASE_30_REQUEST, apply_client_policy=False
+    )
+    conceded = NegotiationDecision(
+        action="counter",
+        rationale="The server rejects the 15 Mbps target, so lower the target to 10 Mbps.",
+        counter_proposal=(
+            "Set the guaranteed throughput targets: "
+            "08:00-10:00→10Mbps,15:00-18:00→10Mbps."
+        ),
+        counter_params={
+            "guaranteedThroughputTarget": "{08:00-10:00,10Mbps},{15:00-18:00,10Mbps}"
+        },
+    )
+    provider.decision = conceded
+
+    text = await answer(_event("Not feasible, please lower the guaranteed throughput target."))
+
+    assert text == conceded.counter_proposal
+    assert provider.corrections == []
+
+
+@pytest.mark.asyncio
+async def test_a_correct_split_concession_with_previous_rates_in_rationale_is_sent_unchanged() -> None:
+    """Yellow-zone 2e387ef9: a rationale echoing 10/5Mbps must not mark 5/5Mbps as repeated."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_RETRY)
+    answer = build_auto_pure_answer(
+        provider, ClientPolicy(), request_text=CASE_28_REQUEST, apply_client_policy=False
+    )
+    provider.decision = CASE_28_R1
+    await answer(_event(CASE_28_R1_QUESTION))
+    conceded = NegotiationDecision(
+        action="counter",
+        rationale=(
+            "The previously sent 08:00-12:00→10Mbps,12:00-18:00→5Mbps was too high; "
+            "lower both windows to 5Mbps."
+        ),
+        counter_proposal=(
+            "Set the guaranteed throughput targets: 08:00-12:00→5Mbps,12:00-18:00→5Mbps."
+        ),
+        counter_params={
+            "guaranteedThroughputTarget": "{08:00-12:00,5Mbps},{12:00-18:00,5Mbps}"
+        },
+    )
+    provider.decision = conceded
+
+    text = await answer(_event("Not feasible, please lower the guaranteed throughput target."))
+
+    assert text == conceded.counter_proposal
+    assert provider.corrections == []
+
+
+@pytest.mark.asyncio
+async def test_a_retry_that_concedes_past_the_step_falls_back_to_the_deterministic_step() -> None:
+    """A corrective retry must name the step, not a lower rung the guard did not request."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
+
+    answer = build_auto_pure_answer(
+        provider, ClientPolicy(), request_text=CASE_28_REQUEST, apply_client_policy=False
+    )
+    provider.decision = CASE_28_R1
+    await answer(_event(CASE_28_R1_QUESTION))
+    provider.decision = CASE_28_REJECT
+    provider.retried = NegotiationDecision(
+        action="counter",
+        rationale="concede further",
+        counter_proposal="Lower the guaranteed throughput target to 2Mbps during the outage.",
+        counter_params={"guaranteedThroughputTarget": "{08:00-18:00,2Mbps}"},
+    )
 
     text = await answer(_event("Not feasible, please confirm."))
 
     assert text == CASE_28_PLAN
+    assert "2Mbps" not in text
     assert len(provider.corrections) == 1
     assert any(
-        "concession progress guard: model still did not advance; sent the deterministic step"
-        in note
+        "planned-step retry: model still rejected; sent the deterministic step" in note
+        for note in answer.last_guard_notes
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_retry_rationale_echoing_the_rejected_rate_still_matches_the_step() -> None:
+    """Only the retry's sendable fields are compared with the step, not its rationale."""
+    provider = _RetryProvider(CASE_28_REJECT, CASE_28_REJECT)
+
+    answer = build_auto_pure_answer(
+        provider, ClientPolicy(), request_text=CASE_28_REQUEST, apply_client_policy=False
+    )
+    provider.decision = CASE_28_R1
+    await answer(_event(CASE_28_R1_QUESTION))
+    provider.decision = CASE_28_REJECT
+    provider.retried = NegotiationDecision(
+        action="counter",
+        rationale="The server rejected the 10Mbps target; the step is 5Mbps.",
+        counter_proposal=CASE_28_PLAN,
+        counter_params={"guaranteedThroughputTarget": "{08:00-18:00,5Mbps}"},
+    )
+
+    text = await answer(_event("Not feasible, please confirm."))
+
+    assert text == CASE_28_PLAN
+    assert any(
+        "planned-step retry: model corrected after the retry" in note
         for note in answer.last_guard_notes
     )
 
