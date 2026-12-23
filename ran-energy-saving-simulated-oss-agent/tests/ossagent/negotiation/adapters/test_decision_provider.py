@@ -161,6 +161,14 @@ def test_the_static_instruction_states_the_string_and_object_fields() -> None:
     assert "Never put an object in a string field" in DECISION_INSTRUCTION
 
 
+def test_the_output_contract_has_no_placeholder_example() -> None:
+    """The live model copied a literal JSON example with ``rationale: '...'``."""
+    assert '"rationale": "..."' not in DECISION_INSTRUCTION
+    assert "```json" not in DECISION_INSTRUCTION
+    assert "never write `...`" in DECISION_INSTRUCTION.lower()
+    assert "placeholder" in DECISION_INSTRUCTION.lower()
+
+
 def test_the_retry_prompt_names_the_invalid_field_and_expected_type() -> None:
     prompt = _decision_retry_prompt(
         "field 'confirmed_intent': Input should be a valid string (got dict)"
@@ -769,6 +777,73 @@ async def test_an_inconsistent_decision_that_stays_inconsistent_fails() -> None:
 
     with pytest.raises(DecisionProviderError, match="self-contradictory"):
         await provider.respond(_view("feasibility"), _session())
+
+
+async def test_the_consistency_retry_prompt_names_the_a2a_t_accept_action() -> None:
+    """Case 51: an A2A-T retry must not suggest a counter action the channel does not have."""
+    inconsistent = json.dumps(
+        {
+            "action": "reject",
+            "rationale": "The correct region name is A2ATestRegion.",
+            "filled_params": {"region": "A2ATestRegion"},
+        }
+    )
+    consistent = json.dumps(
+        {
+            "action": "accept",
+            "rationale": "The correct region name is A2ATestRegion.",
+            "filled_params": {"region": "A2ATestRegion"},
+        }
+    )
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=_scripted_model(inconsistent, consistent),
+    )
+    recorder = _PromptRecordingRunner(provider.runner)
+    provider._runner = cast(Any, recorder)
+
+    decision = await provider.respond(_view("information"), _session())
+
+    assert decision.action == "accept"
+    assert len(recorder.prompts) == 2
+    retry_prompt = recorder.prompts[1]
+    assert "no counter action" in retry_prompt
+    assert "action=accept" in retry_prompt
+    assert "action=counter" not in retry_prompt
+
+
+async def test_the_consistency_retry_prompt_names_the_standard_a2a_counter_action() -> None:
+    """Standard A2A has no accept-only limit: correcting a value is a counter."""
+    inconsistent = json.dumps(
+        {
+            "action": "reject",
+            "rationale": "The correct region name is A2ATestRegion.",
+            "filled_params": {"region": "A2ATestRegion"},
+        }
+    )
+    consistent = json.dumps(
+        {
+            "action": "counter",
+            "rationale": "The correct region name is A2ATestRegion.",
+            "counter_proposal": "The region is A2ATestRegion.",
+            "counter_params": {"region": "A2ATestRegion"},
+        }
+    )
+    provider = AdkDecisionProvider(
+        agent_factory=build_decision_model,
+        model=_scripted_model(inconsistent, consistent),
+        protocol=PROTOCOL_PURE,
+    )
+    recorder = _PromptRecordingRunner(provider.runner)
+    provider._runner = cast(Any, recorder)
+
+    decision = await provider.respond(_view("information"), _session())
+
+    assert decision.action == "counter"
+    assert len(recorder.prompts) == 2
+    retry_prompt = recorder.prompts[1]
+    assert "action=counter" in retry_prompt
+    assert "counter_params" in retry_prompt
 
 
 def _scripted_model(*texts: str) -> FakeLlm:

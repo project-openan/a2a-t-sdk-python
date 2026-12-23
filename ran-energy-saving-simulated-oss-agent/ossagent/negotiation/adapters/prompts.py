@@ -44,27 +44,92 @@ def _decision_retry_prompt(problem: str = "") -> str:
 
 #: Corrective user turn sent once when a decision contradicts itself (for example ``reject`` with
 #: a filled plan). The model must choose one action; the provider never guesses which field it meant.
-DECISION_CONSISTENCY_PROMPT: Final[str] = (
+_A2A_T_CONSISTENCY_PROMPT: Final[str] = (
     "Your previous decision is self-contradictory: it returned action reject or abort together "
     "with fields that state an agreed plan (filled_params, counter_proposal, counter_params, "
     "confirmed_intent or feasibility_summary). Return one consistent NegotiationDecision JSON "
-    "object and nothing else. Either use accept/counter and keep the fields that state the plan, "
-    "or use reject/abort and omit every field that states a plan."
+    "object and nothing else. On this A2A-T reply channel there is no counter action: to accept "
+    "or correct a parameter, use action=accept and keep filled_params (plus confirmed_intent or "
+    "feasibility_summary when the negotiation asks for one); to refuse, use action=reject with "
+    "only rationale and omit every plan field. Supplying or correcting a parameter is never a "
+    "rejection."
+)
+
+#: Standard A2A has a free-text channel: a corrected value is a counter, missing information an
+#: accept.
+_A2A_CONSISTENCY_PROMPT: Final[str] = (
+    "Your previous decision is self-contradictory: it returned action reject or abort together "
+    "with fields that state an agreed plan (filled_params, counter_proposal, counter_params, "
+    "confirmed_intent or feasibility_summary). Return one consistent NegotiationDecision JSON "
+    "object and nothing else. On this standard A2A reply channel, correct a value with "
+    "action=counter plus counter_proposal and counter_params, or supply missing information with "
+    "action=accept plus filled_params; to refuse, use action=reject with only rationale and omit "
+    "every plan field. A parameter correction is never a rejection."
 )
 
 
-def planned_step_retry_prompt(step_text: str) -> str:
-    """Build the corrective turn sent when a reject still has a concession step available.
+def decision_consistency_prompt(protocol: str = PROTOCOL_A2A_T) -> str:
+    """Build the consistency retry turn for the reply channel this run actually uses."""
+    if protocol == PROTOCOL_PURE:
+        return _A2A_CONSISTENCY_PROMPT
+    return _A2A_T_CONSISTENCY_PROMPT
+
+
+#: Default A2A-T consistency prompt kept for callers that do not know the protocol.
+DECISION_CONSISTENCY_PROMPT: Final[str] = decision_consistency_prompt(PROTOCOL_A2A_T)
+
+
+def planned_step_retry_prompt(step_text: str, *, reason: str = "") -> str:
+    """Build the corrective turn sent when a decision still has a concession step available.
 
     The step is derived deterministically by the caller from the operator request and the previous
-    answer, so the model is not asked to invent a value. The turn keeps the output contract of the
-    agent: one JSON decision, action counter, naming the step.
+    answer, so the model is not asked to invent a value. ``reason`` describes a non-reject trigger
+    (a repeated answer or a placeholder); an empty reason keeps the historical reject wording.
+    The turn keeps the output contract of the agent: one JSON decision, action counter, naming the
+    step.
     """
+    if reason:
+        lead = f"Your previous decision {reason} and a concession step is still available: "
+    else:
+        lead = "Your previous decision was a rejection, but a concession step is still available: "
     return (
-        "Your previous decision was a rejection, but a concession step is still available: "
-        f"{step_text} Return one NegotiationDecision JSON object with action=counter and "
-        "counter_proposal naming exactly this step; do not reject while a step remains."
+        f"{lead}{step_text} Return one NegotiationDecision JSON object with action=counter and "
+        "counter_proposal naming exactly this step; do not reject while a step remains and do "
+        "not concede further than this step."
     )
+
+
+def target_correction_retry_prompt(corrected_target: str = "") -> str:
+    """Build the corrective turn sent when the model rejected a correctable target question.
+
+    ``corrected_target`` is the deterministic non-overlapping target derived from the request;
+    when it is empty the model must still look for a grounded correction before rejecting.
+    """
+    if corrected_target:
+        target = (
+            "the request states overlapping windows and rates from which a non-overlapping "
+            f"target can be corrected: {corrected_target} "
+        )
+    else:
+        target = (
+            "if the request states overlapping windows with rates, derive a non-overlapping "
+            "corrected target from those stated values. "
+        )
+    return (
+        "Your previous decision rejected a target-correction question, but "
+        f"{target}Return one NegotiationDecision JSON object with action=counter and "
+        "counter_proposal naming the corrected target; do not reject an overlap that can be "
+        "corrected from the request."
+    )
+
+
+#: Corrective turn for a decision whose content was a placeholder or empty after cleanup.
+PLACEHOLDER_DECISION_RETRY_PROMPT: Final[str] = (
+    "Your previous decision contained no concrete answer: a placeholder or empty field was "
+    "removed. Answer the actual proposal with a concrete NegotiationDecision JSON object and "
+    "nothing else. Fill every applicable field with concrete content from this proposal; never "
+    "write `...`, `…`, `N/A`, `null`, an empty string, or any other placeholder."
+)
 
 #: Reply grammar of one A2A-T hop: the protocol has no counter performative.
 _A2A_T_REPLY_BLOCK: Final[str] = (

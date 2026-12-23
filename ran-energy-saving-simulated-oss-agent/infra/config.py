@@ -181,6 +181,31 @@ PROTOCOL_MODE_ENV_KEY = "A2AT_SAMPLE_PROTOCOL_MODE"
 #: Recovery window for a run left ``running`` by a dead process; an older snapshot is not resumed.
 TASK_RETENTION_DAYS_ENV_KEY = "A2AT_SAMPLE_TASK_RETENTION_DAYS"
 
+#: Trace export backend of a client run. ``langsmith`` is the default; ``langfuse`` keeps the
+#: legacy exporter selectable. See :mod:`infra.tracing.langsmith` / :mod:`infra.tracing.langfuse`.
+TRACE_BACKEND_ENV_KEY = "A2AT_SAMPLE_TRACE_BACKEND"
+TRACE_BACKEND_LANGSMITH = "langsmith"
+TRACE_BACKEND_LANGFUSE = "langfuse"
+SUPPORTED_TRACE_BACKENDS = (TRACE_BACKEND_LANGSMITH, TRACE_BACKEND_LANGFUSE)
+DEFAULT_TRACE_BACKEND = TRACE_BACKEND_LANGSMITH
+
+#: LangSmith observability of the client run (see :mod:`infra.tracing.langsmith`).
+LANGSMITH_API_KEY_ENV_KEY = "LANGSMITH_API_KEY"
+LANGSMITH_ENDPOINT_ENV_KEY = "LANGSMITH_ENDPOINT"
+LANGSMITH_WORKSPACE_ID_ENV_KEY = "LANGSMITH_WORKSPACE_ID"
+LANGSMITH_AGENT_ID_ENV_KEY = "LANGSMITH_AGENT_ID"
+LANGSMITH_AGENT_ENVIRONMENT_ENV_KEY = "LANGSMITH_AGENT_ENVIRONMENT"
+LANGSMITH_PROJECT_ENV_KEY = "LANGSMITH_PROJECT"
+#: Sample-owned project id used by the tester read-back and the trace URL lookup; LangSmith has no
+#: standard variable for the numeric project id.
+LANGSMITH_PROJECT_ID_ENV_KEY = "A2AT_SAMPLE_LANGSMITH_PROJECT_ID"
+LANGSMITH_UI_BASE_URL_ENV_KEY = "A2AT_SAMPLE_LANGSMITH_UI_BASE_URL"
+LANGSMITH_ENABLED_ENV_KEY = "A2AT_SAMPLE_LANGSMITH_ENABLED"
+LANGSMITH_CAPTURE_CONTENT_ENV_KEY = "A2AT_SAMPLE_LANGSMITH_CAPTURE_CONTENT"
+LANGSMITH_FLUSH_AT_ENV_KEY = "LANGSMITH_FLUSH_AT"
+LANGSMITH_FLUSH_AT_LOWER_BOUND = 1
+LANGSMITH_FLUSH_AT_UPPER_BOUND = 32
+
 #: Langfuse observability of the client run (see :mod:`infra.tracing.langfuse`).
 LANGFUSE_PUBLIC_KEY_ENV_KEY = "LANGFUSE_PUBLIC_KEY"
 LANGFUSE_SECRET_KEY_ENV_KEY = "LANGFUSE_SECRET_KEY"
@@ -313,6 +338,11 @@ SUPPORTED_ADK_OUTPUT_SCHEMA_WITH_TOOLS = (
     ADK_OUTPUT_SCHEMA_WITH_TOOLS_FALSE,
 )
 DEFAULT_ADK_OUTPUT_SCHEMA_WITH_TOOLS = ADK_OUTPUT_SCHEMA_WITH_TOOLS_AUTO
+
+#: LangSmith endpoint and defaults of the client observability export.
+DEFAULT_LANGSMITH_ENDPOINT = "https://api.smith.langchain.com"
+DEFAULT_LANGSMITH_PROJECT = "default"
+DEFAULT_LANGSMITH_FLUSH_AT = 4
 
 #: Langfuse Cloud endpoint and environment label of the client observability export.
 DEFAULT_LANGFUSE_BASE_URL = "https://us.cloud.langfuse.com"
@@ -524,6 +554,17 @@ def _langfuse_flush_at(values: dict[str, str | None]) -> int:
     return value
 
 
+def _langsmith_flush_at(values: dict[str, str | None]) -> int:
+    """Resolve the LangSmith OTLP batch size, validated against the exporter bounds."""
+    value = _env_int(values, LANGSMITH_FLUSH_AT_ENV_KEY, DEFAULT_LANGSMITH_FLUSH_AT)
+    if not LANGSMITH_FLUSH_AT_LOWER_BOUND <= value <= LANGSMITH_FLUSH_AT_UPPER_BOUND:
+        raise ValueError(
+            f"Invalid value for {LANGSMITH_FLUSH_AT_ENV_KEY}: {value}; expected "
+            f"{LANGSMITH_FLUSH_AT_LOWER_BOUND}..{LANGSMITH_FLUSH_AT_UPPER_BOUND}"
+        )
+    return value
+
+
 def _env_bool(values: dict[str, str | None], key: str, default: bool) -> bool:
     """Resolve one boolean key (``1/true/yes/on`` and ``0/false/no/off``)."""
     raw_value = _env_value(values, key, "true" if default else "false").lower()
@@ -722,6 +763,7 @@ class SampleConfig:
     intent_mode: str = INTENT_MODE_PROCESSED
     decision_instruction_mode: str = DEFAULT_DECISION_INSTRUCTION_MODE
     trace_span_level: str = DEFAULT_TRACE_SPAN_LEVEL
+    trace_backend: str = DEFAULT_TRACE_BACKEND
     trace_source: str = TRACE_SOURCE_LOCAL
     sdk_otlp_endpoint: str = ""
     sdk_otlp_protocol: str = DEFAULT_SDK_OTLP_PROTOCOL
@@ -764,6 +806,17 @@ class SampleConfig:
     ems_poll_interval: float = DEFAULT_EMS_POLL_INTERVAL_SECONDS
     ems_region: str = ""
     ems_wire_log: bool = True
+    langsmith_api_key: str = ""
+    langsmith_endpoint: str = DEFAULT_LANGSMITH_ENDPOINT
+    langsmith_workspace_id: str = ""
+    langsmith_agent_id: str = ""
+    langsmith_agent_environment: str = ""
+    langsmith_project: str = DEFAULT_LANGSMITH_PROJECT
+    langsmith_project_id: str = ""
+    langsmith_ui_base_url: str = ""
+    langsmith_enabled: bool | None = None
+    langsmith_capture_content: bool = True
+    langsmith_flush_at: int = DEFAULT_LANGSMITH_FLUSH_AT
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
     langfuse_base_url: str = DEFAULT_LANGFUSE_BASE_URL
@@ -772,6 +825,18 @@ class SampleConfig:
     langfuse_capture_content: bool = True
     langfuse_environment: str = DEFAULT_LANGFUSE_ENVIRONMENT
     langfuse_flush_at: int = DEFAULT_LANGFUSE_FLUSH_AT
+
+    @property
+    def langsmith_configured(self) -> bool:
+        """Return whether the LangSmith export is enabled and has an API key."""
+        if self.langsmith_enabled is False:
+            return False
+        return bool(self.langsmith_api_key)
+
+    @property
+    def langsmith_uses_agent_addressing(self) -> bool:
+        """Return whether the destination is addressed by LangSmith agent id and environment."""
+        return bool(self.langsmith_agent_id or self.langsmith_agent_environment)
 
     @property
     def langfuse_configured(self) -> bool:
@@ -844,6 +909,21 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         values, TRACE_SPAN_LEVEL_ENV_KEY, DEFAULT_TRACE_SPAN_LEVEL, SUPPORTED_TRACE_SPAN_LEVELS, lower=True
     )
 
+    trace_backend = _env_choice(
+        values, TRACE_BACKEND_ENV_KEY, DEFAULT_TRACE_BACKEND, SUPPORTED_TRACE_BACKENDS, lower=True
+    )
+
+    langsmith_agent_id = _env_value(values, LANGSMITH_AGENT_ID_ENV_KEY, "").strip()
+    langsmith_agent_environment = _env_value(values, LANGSMITH_AGENT_ENVIRONMENT_ENV_KEY, "").strip().lower()
+    if bool(langsmith_agent_id) != bool(langsmith_agent_environment):
+        missing = (
+            LANGSMITH_AGENT_ENVIRONMENT_ENV_KEY if langsmith_agent_id else LANGSMITH_AGENT_ID_ENV_KEY
+        )
+        raise ValueError(
+            f"LangSmith agent addressing needs both {LANGSMITH_AGENT_ID_ENV_KEY} and "
+            f"{LANGSMITH_AGENT_ENVIRONMENT_ENV_KEY}; missing {missing}"
+        )
+
     trace_source = _env_choice(
         values, TRACE_SOURCE_ENV_KEY, TRACE_SOURCE_LOCAL, TRACE_SOURCES, lower=True
     )
@@ -912,6 +992,7 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         intent_mode=intent_mode,
         decision_instruction_mode=decision_instruction_mode,
         trace_span_level=trace_span_level,
+        trace_backend=trace_backend,
         trace_source=trace_source,
         sdk_otlp_endpoint=sdk_otlp_endpoint,
         sdk_otlp_protocol=sdk_otlp_protocol,
@@ -956,6 +1037,21 @@ def load_config(*, env_path: Path | None = None) -> SampleConfig:
         ems_send_timeout=_positive_seconds(values, EMS_SEND_TIMEOUT_ENV_KEY, DEFAULT_EMS_SEND_TIMEOUT_SECONDS),
         ems_region=_env_value(values, EMS_REGION_ENV_KEY, "").strip(),
         ems_wire_log=_env_bool(values, EMS_WIRE_LOG_ENV_KEY, True),
+        langsmith_api_key=_langfuse_key(values, LANGSMITH_API_KEY_ENV_KEY),
+        langsmith_endpoint=_env_value(
+            values, LANGSMITH_ENDPOINT_ENV_KEY, DEFAULT_LANGSMITH_ENDPOINT
+        ).rstrip("/"),
+        langsmith_workspace_id=_env_value(values, LANGSMITH_WORKSPACE_ID_ENV_KEY, "").strip(),
+        langsmith_agent_id=langsmith_agent_id,
+        langsmith_agent_environment=langsmith_agent_environment,
+        langsmith_project=_env_value(
+            values, LANGSMITH_PROJECT_ENV_KEY, DEFAULT_LANGSMITH_PROJECT
+        ).strip(),
+        langsmith_project_id=_env_value(values, LANGSMITH_PROJECT_ID_ENV_KEY, "").strip(),
+        langsmith_ui_base_url=_env_value(values, LANGSMITH_UI_BASE_URL_ENV_KEY, "").strip().rstrip("/"),
+        langsmith_enabled=_env_optional_bool(values, LANGSMITH_ENABLED_ENV_KEY),
+        langsmith_capture_content=_env_bool(values, LANGSMITH_CAPTURE_CONTENT_ENV_KEY, True),
+        langsmith_flush_at=_langsmith_flush_at(values),
         langfuse_public_key=_langfuse_key(values, LANGFUSE_PUBLIC_KEY_ENV_KEY),
         langfuse_secret_key=_langfuse_key(values, LANGFUSE_SECRET_KEY_ENV_KEY),
         langfuse_base_url=_env_value(values, LANGFUSE_BASE_URL_ENV_KEY, DEFAULT_LANGFUSE_BASE_URL).rstrip("/"),

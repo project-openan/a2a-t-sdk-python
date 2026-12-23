@@ -29,6 +29,10 @@ from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
 
+# Local copies keep this module import-cycle free: ``infra.config`` imports it at module load.
+TRACE_BACKEND_LANGSMITH = "langsmith"
+DEFAULT_LANGSMITH_ENDPOINT = "https://api.smith.langchain.com"
+
 TRACE_SOURCE_ENV_KEY = "A2AT_SAMPLE_TRACE_SOURCE"
 TRACE_SOURCE_LOCAL = "local"
 TRACE_SOURCE_BOTH = "both"
@@ -44,11 +48,57 @@ def sdk_trace_enabled(config: Any) -> bool:
     return str(getattr(config, "trace_source", TRACE_SOURCE_LOCAL)) == TRACE_SOURCE_BOTH
 
 
+def _trace_backend(config: Any) -> str:
+    """Return the configured trace backend (``langsmith`` when unset)."""
+    return str(getattr(config, "trace_backend", TRACE_BACKEND_LANGSMITH) or TRACE_BACKEND_LANGSMITH)
+
+
+def _langsmith_sdk_base(config: Any) -> str:
+    """Return the LangSmith OTLP base (``.../otel``); the SDK appends ``/v1/traces``."""
+    endpoint = str(getattr(config, "langsmith_endpoint", "") or DEFAULT_LANGSMITH_ENDPOINT).strip().rstrip("/")
+    for suffix in ("/otel/v1/traces", "/v1/traces"):
+        if endpoint.endswith(suffix):
+            endpoint = endpoint[: -len(suffix)].rstrip("/")
+            break
+    if endpoint.endswith("/otel"):
+        return endpoint
+    return f"{endpoint}/otel"
+
+
+def _langsmith_otlp_headers(config: Any) -> dict[str, str]:
+    """Return the LangSmith OTLP headers; agent addressing wins over project addressing."""
+    api_key = str(getattr(config, "langsmith_api_key", "") or "")
+    if not api_key:
+        return {}
+    headers: dict[str, str] = {"x-api-key": api_key}
+    workspace_id = str(getattr(config, "langsmith_workspace_id", "") or "").strip()
+    if workspace_id:
+        headers["X-Tenant-Id"] = workspace_id
+    agent_id = str(getattr(config, "langsmith_agent_id", "") or "").strip()
+    agent_environment = str(getattr(config, "langsmith_agent_environment", "") or "").strip().lower()
+    if agent_id and agent_environment:
+        headers["Langsmith-Agent-Id"] = agent_id
+        headers["Langsmith-Agent-Environment"] = agent_environment
+    else:
+        project = str(getattr(config, "langsmith_project", "") or "default").strip() or "default"
+        headers["Langsmith-Project"] = project
+    return headers
+
+
 def sdk_otlp_endpoint(config: Any) -> str:
-    """Return the OTLP base URL: an explicit override, else the Langfuse ingestion base."""
+    """Return the OTLP base URL of the selected backend, or ``""`` when unconfigured.
+
+    An explicit ``A2AT_SAMPLE_SDK_OTLP_ENDPOINT`` always wins. Otherwise the backend's own
+    endpoint is derived: LangSmith ``<endpoint>/otel`` (requires the key) or the legacy
+    Langfuse ``<base>/api/public/otel``.
+    """
     override = str(getattr(config, "sdk_otlp_endpoint", "") or "").strip()
     if override:
         return override.rstrip("/")
+    if _trace_backend(config) == TRACE_BACKEND_LANGSMITH:
+        if not str(getattr(config, "langsmith_api_key", "") or ""):
+            return ""
+        return _langsmith_sdk_base(config)
     base = str(getattr(config, "langfuse_base_url", "") or "").strip().rstrip("/")
     return f"{base}{LANGFUSE_OTLP_PATH}" if base else ""
 
@@ -85,9 +135,11 @@ def sample_attributes() -> dict[str, str]:
     run_id = current_run_id()
     if run_id:
         attributes["sample.run.id"] = run_id
+        attributes["langsmith.metadata.sample.run.id"] = run_id
     conversation_id = current_conversation_id()
     if conversation_id:
         attributes["sample.conversation.id"] = conversation_id
+        attributes["langsmith.metadata.sample.conversation.id"] = conversation_id
     return attributes
 
 
@@ -108,11 +160,16 @@ def sdk_observability_config(config: Any) -> Any | None:
         return None
     from a2a_t.observability import A2ATObservabilityConfig
 
+    headers = (
+        _langsmith_otlp_headers(config)
+        if _trace_backend(config) == TRACE_BACKEND_LANGSMITH
+        else langfuse_otlp_headers(config)
+    )
     return A2ATObservabilityConfig(
         endpoint=sdk_otlp_endpoint(config) or None,
         protocol=str(getattr(config, "sdk_otlp_protocol", "") or DEFAULT_SDK_OTLP_PROTOCOL),
         service_name=os.getenv("OTEL_SERVICE_NAME") or None,
-        otlp_headers=langfuse_otlp_headers(config) or None,
+        otlp_headers=headers or None,
         metric_enabled=False,
         log_enabled=False,
         attribute_provider=_sample_attribute_provider,
@@ -131,8 +188,13 @@ def sdk_child_env(config: Any, *, service_name: str) -> dict[str, str]:
         return {}
     endpoint = sdk_otlp_endpoint(config)
     if not endpoint:
+        needs = (
+            "LANGSMITH_API_KEY / LANGSMITH_ENDPOINT"
+            if _trace_backend(config) == TRACE_BACKEND_LANGSMITH
+            else "LANGFUSE_BASE_URL"
+        )
         raise ValueError(
-            f"{TRACE_SOURCE_ENV_KEY}=both needs LANGFUSE_BASE_URL or A2AT_SAMPLE_SDK_OTLP_ENDPOINT"
+            f"{TRACE_SOURCE_ENV_KEY}=both needs {needs} or A2AT_SAMPLE_SDK_OTLP_ENDPOINT"
         )
     return {
         TRACE_SOURCE_ENV_KEY: TRACE_SOURCE_BOTH,

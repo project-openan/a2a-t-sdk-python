@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from console.tester.langfuse_export.config import Config
+from console.tester.langsmith_export.config import LangSmithConfig
 from data_model.run_constants import LANGUAGE_EN
 from console.tester import langfuse_columns
 from console.tester import routes as tester_routes
@@ -122,7 +123,7 @@ def test_an_english_catalog_renders_yes_no_and_failure_notes(
 
     assert values[3] == "no"
     __, note = build_trace_columns(None, run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path, messages=messages)
-    assert note.startswith("Langfuse metrics unavailable: ")
+    assert note.startswith("Trace metrics unavailable: ")
 
 
 def test_an_untouched_run_reports_no_negotiation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -143,7 +144,7 @@ def test_no_config_skips_the_fetch(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
     monkeypatch.setattr(langfuse_columns, "export_metrics", fail)
     values, note = build_trace_columns(None, run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path)
     assert values == [""] * TRACE_COLUMN_COUNT
-    assert note == "Langfuse 指标未取到：未配置 Langfuse 凭据"
+    assert note == "Trace 指标未取到：未配置 Trace 导出凭据"
 
 
 def test_a_missing_or_malformed_trace_id_is_reported(
@@ -159,8 +160,8 @@ def test_a_missing_or_malformed_trace_id_is_reported(
     _values, malformed = build_trace_columns(
         _config(), run_id=RUN_ID, trace_id="not-a-trace", out_root=tmp_path
     )
-    assert missing == "Langfuse 指标未取到：缺少 Langfuse trace id"
-    assert malformed == "Langfuse 指标未取到：Langfuse trace id 格式无效"
+    assert missing == "Trace 指标未取到：缺少 trace id"
+    assert malformed == "Trace 指标未取到：trace id 格式无效"
 
 
 def test_an_export_exception_leaves_blank_cells(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -172,7 +173,7 @@ def test_an_export_exception_leaves_blank_cells(monkeypatch: pytest.MonkeyPatch,
         _config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path
     )
     assert values == [""] * TRACE_COLUMN_COUNT
-    assert note == "Langfuse 指标未取到：RuntimeError: boom"
+    assert note == "Trace 指标未取到：RuntimeError: boom"
 
 
 def test_an_empty_export_reports_its_warnings(
@@ -187,7 +188,7 @@ def test_an_empty_export_reports_its_warnings(
         _config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=tmp_path
     )
     assert values == [""] * TRACE_COLUMN_COUNT
-    assert note == "Langfuse 指标未取到：trace not found"
+    assert note == "Trace 指标未取到：trace not found"
 
 
 def test_each_run_is_fetched_once_per_batch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -224,7 +225,7 @@ def test_a_missing_runs_dir_becomes_a_note_not_a_crash(tmp_path: Path) -> None:
     assert columns == {
         "run-1": (
             [""] * TRACE_COLUMN_COUNT,
-            "Langfuse 指标未取到：导出时未提供 run 目录",
+            "Trace 指标未取到：导出时未提供 run 目录",
         )
     }
 
@@ -362,6 +363,97 @@ def test_a_version_3_cache_is_refetched_after_the_latency_semantics_change(
     build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
 
     assert len(calls) == 1
+
+
+def test_a_version_4_cache_without_a_backend_is_refetched(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[object] = []
+
+    def fake_export(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_export)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+    out_root.mkdir(parents=True)
+    (out_root / "metrics.json").write_text(
+        json.dumps(
+            {
+                "cacheVersion": 4,
+                "traceId": TRACE_ID,
+                "runId": RUN_ID,
+                "settled": True,
+                "metrics": _metrics(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert len(calls) == 1
+
+
+def _langsmith_config() -> LangSmithConfig:
+    return LangSmithConfig(
+        host="http://langsmith",
+        api_key="lsv2-test",
+        project_id="project-1",
+    )
+
+
+def test_a_langfuse_cache_is_not_served_for_langsmith(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    langfuse_calls: list[object] = []
+    langsmith_calls: list[object] = []
+
+    def fake_langfuse(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        langfuse_calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    def fake_langsmith(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        langsmith_calls.append((args, kwargs))
+        return {"metrics": _metrics()}
+
+    monkeypatch.setattr(langfuse_columns, "export_metrics", fake_langfuse)
+    monkeypatch.setattr(langfuse_columns, "export_langsmith_metrics", fake_langsmith)
+    out_root = tmp_path / "run-1" / "langfuse-export"
+
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+    cells, note = build_trace_columns(
+        _langsmith_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root
+    )
+
+    assert len(langfuse_calls) == 1
+    assert len(langsmith_calls) == 1
+    assert note == ""
+    assert len(cells) == TRACE_COLUMN_COUNT
+    document = json.loads((out_root / "metrics.json").read_text(encoding="utf-8"))
+    assert document["backend"] == "langsmith"
+
+
+def test_a_langsmith_cache_is_not_served_for_langfuse(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        langfuse_columns,
+        "export_metrics",
+        lambda *args, **kwargs: (calls.append("langfuse"), {"metrics": _metrics()})[1],
+    )
+    monkeypatch.setattr(
+        langfuse_columns,
+        "export_langsmith_metrics",
+        lambda *args, **kwargs: (calls.append("langsmith"), {"metrics": _metrics()})[1],
+    )
+    out_root = tmp_path / "run-1" / "langfuse-export"
+
+    build_trace_columns(_langsmith_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+    build_trace_columns(_config(), run_id=RUN_ID, trace_id=TRACE_ID, out_root=out_root)
+
+    assert calls == ["langsmith", "langfuse"]
 
 
 def test_an_unsettled_cache_is_refetched_and_upgraded(

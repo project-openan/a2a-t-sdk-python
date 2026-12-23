@@ -1,15 +1,18 @@
-"""Langfuse-derived columns of the tester arbitration sheet.
+"""Trace metric columns of the tester arbitration sheet.
 
-Each run's cells come from the vendored ``langfuse_export`` package: ``export_metrics``
-fetches the trace observations and derives the token and cache metrics. The
-export is fail-open — a missing trace id, an unavailable project, a network error or an
-unreadable metrics document yields empty cells plus one note on the report row, never an
-exception that would abort the workbook.
+Each run's cells come from the configured trace backend: ``console.tester.langsmith_export``
+for LangSmith (default) or the vendored ``langfuse_export`` package for Langfuse. The reader
+fetches the trace observations and derives the A2A token/negotiation metrics. The export is
+fail-open — a missing trace id, an unavailable project, a network error or an unreadable
+metrics document yields empty cells plus one note on the report row, never an exception that
+would abort the workbook.
 
-A settled result is cached under ``runs/<runId>/langfuse-export/metrics.json`` so a second
-export (and the tester's background prefetch) never re-spends Langfuse quota on the same run.
-A fetch taken too soon after the run finished is cached as *unsettled* and refreshed on the
-next export; a 429 starts a process-wide cooldown instead of burning the per-trace budget.
+A settled result is cached under ``runs/<runId>/langfuse-export/metrics.json`` (the directory
+name is kept for compatibility) so a second export (and the tester's background prefetch) never
+re-spends quota on the same run. The cache records its backend, so LangSmith and Langfuse
+entries are never shared. A fetch taken too soon after the run finished is cached as
+*unsettled* and refreshed on the next export; a 429 starts a process-wide cooldown instead of
+burning the per-trace budget.
 """
 
 from __future__ import annotations
@@ -25,15 +28,19 @@ from typing import Any, Final
 
 from console.tester.langfuse_export.config import Config
 from console.tester.langfuse_export.export import export_metrics
+from console.tester.langsmith_export.config import LangSmithConfig
+from console.tester.langsmith_export.export import export_metrics as export_langsmith_metrics
 
 from console.tester.messages import TesterMessages
+
+TraceExportConfig = Config | LangSmithConfig
 
 #: File name of the per-run metrics cache inside ``runs/<runId>/langfuse-export``.
 METRICS_CACHE_FILENAME: Final[str] = "metrics.json"
 
 #: Cache document layout. Bumped when the token/settle semantics change so an older settled
 #: entry (for example one captured before the terminal span arrived) is refetched instead of served.
-METRICS_CACHE_VERSION: Final[int] = 4
+METRICS_CACHE_VERSION: Final[int] = 5
 
 #: Seconds a Langfuse 429 pauses every fetch (the public API admits 30 requests/minute).
 RATE_LIMIT_COOLDOWN_SECONDS: Final[float] = 60.0
@@ -93,7 +100,9 @@ _TRACE_NOTE_KEYS: Final[tuple[str | None, ...]] = (
     "langfuse_note_decision_agent_latency",
 )
 
-_TRACE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-fA-F]{32}$")
+_TRACE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+)
 
 _EMPTY_ROW: Final[tuple[str, ...]] = ("",) * TRACE_COLUMN_COUNT
 
@@ -113,7 +122,7 @@ def trace_column_notes(messages: TesterMessages | None = None) -> tuple[str | No
 
 
 def build_trace_columns(
-    config: Config | None,
+    config: TraceExportConfig | None,
     *,
     run_id: str,
     trace_id: str,
@@ -121,15 +130,16 @@ def build_trace_columns(
     settled: bool = True,
     messages: TesterMessages | None = None,
 ) -> tuple[list[object], str]:
-    """Return the Langfuse cells of one run plus an explanatory note.
+    """Return the trace-metric cells of one run plus an explanatory note.
 
-    ``trace_id`` is the OTel/Langfuse trace id (``run.langfuse["traceId"]``), not the
-    vendor-facing trace id of the first report column. A failure returns empty cells and
-    the reason to append to the row's notes cell; this function never raises.
+    ``trace_id`` is the trace id recorded in the run snapshot (``run.langfuse["traceId"]``),
+    not the vendor-facing trace id of the first report column. A failure returns empty cells
+    and the reason to append to the row's notes cell; this function never raises.
 
-    A settled cache under ``out_root`` is served without a request. ``settled`` marks whether
-    the fetch happened long enough after the run finished for Langfuse to hold every span; an
-    unsettled result is cached but never served, so the next export refreshes it.
+    A settled cache under ``out_root`` is served without a request when it belongs to the same
+    backend and trace. ``settled`` marks whether the fetch happened long enough after the run
+    finished for the backend to hold every span; an unsettled result is cached but never served,
+    so the next export refreshes it.
     """
     if messages is None:
         messages = TesterMessages()
@@ -141,7 +151,8 @@ def build_trace_columns(
         return list(_EMPTY_ROW), _failure(messages.get("langfuse_invalid_trace_id"), messages)
     if not run_id:
         return list(_EMPTY_ROW), _failure(messages.get("langfuse_missing_run_id"), messages)
-    cached = _read_cache(out_root, trace_id, messages)
+    backend = "langsmith" if isinstance(config, LangSmithConfig) else "langfuse"
+    cached = _read_cache(out_root, trace_id, messages, backend)
     if cached is not None:
         return cached
     remaining = _cooldown_remaining()
@@ -149,12 +160,15 @@ def build_trace_columns(
         note = messages.get("langfuse_cooldown", seconds=remaining)
         return list(_EMPTY_ROW), _failure(note, messages)
     try:
-        result = export_metrics(
-            config,
-            trace_id,
-            run_id=run_id,
-            expand_metadata=["detail"],
-        )
+        if isinstance(config, LangSmithConfig):
+            result = export_langsmith_metrics(config, trace_id, run_id=run_id)
+        else:
+            result = export_metrics(
+                config,
+                trace_id,
+                run_id=run_id,
+                expand_metadata=["detail"],
+            )
     except Exception as exc:  # noqa: BLE001 - a report export must never fail on observability
         note = _failure(f"{type(exc).__name__}: {exc}", messages)
         _note_rate_limit(note)
@@ -172,7 +186,7 @@ def build_trace_columns(
         _note_rate_limit(note)
         return list(_EMPTY_ROW), note
     settled = bool(settled and metrics.get("terminal") is True)
-    _write_cache(out_root, trace_id, run_id, metrics, settled=settled)
+    _write_cache(out_root, trace_id, run_id, metrics, settled=settled, backend=backend)
     return _values(metrics, messages), ""
 
 
@@ -182,9 +196,9 @@ def _cache_path(out_root: Path) -> Path:
 
 
 def _read_cache(
-    out_root: Path, trace_id: str, messages: TesterMessages
+    out_root: Path, trace_id: str, messages: TesterMessages, backend: str
 ) -> tuple[list[object], str] | None:
-    """Return the cached cells when a settled cache belongs to this trace, else ``None``."""
+    """Return the cached cells when a settled cache belongs to this trace/backend, else ``None``."""
     path = _cache_path(out_root)
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
@@ -193,6 +207,8 @@ def _read_cache(
     if not isinstance(document, Mapping):
         return None
     if document.get("cacheVersion") != METRICS_CACHE_VERSION:
+        return None
+    if document.get("backend") != backend:
         return None
     if str(document.get("traceId") or "") != trace_id or document.get("settled") is not True:
         return None
@@ -209,10 +225,12 @@ def _write_cache(
     metrics: Mapping[str, Any],
     *,
     settled: bool,
+    backend: str,
 ) -> None:
     """Write one run's metrics cache atomically; a cache failure never fails the export."""
     document = {
         "cacheVersion": METRICS_CACHE_VERSION,
+        "backend": backend,
         "traceId": trace_id,
         "runId": run_id,
         "settled": settled,

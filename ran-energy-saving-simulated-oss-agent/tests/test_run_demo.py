@@ -745,6 +745,7 @@ def _sdk_trace_config(**overrides: Any) -> SimpleNamespace:
     """Build the subset of ``SampleConfig`` the SDK observability switch reads."""
     values: dict[str, Any] = {
         "trace_source": "local",
+        "trace_backend": "langfuse",
         "sdk_otlp_endpoint": "",
         "sdk_otlp_protocol": "http/protobuf",
         "langfuse_base_url": "https://lf.example",

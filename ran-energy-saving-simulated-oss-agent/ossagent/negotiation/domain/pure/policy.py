@@ -8,10 +8,50 @@ operator value.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Final
 
 from data_model.models import NegotiationDecision
+
+#: Whole-value placeholders a model may copy from a prompt example or emit instead of an answer.
+_PLACEHOLDER_TEXTS: Final[frozenset[str]] = frozenset(
+    {
+        "...",
+        "…",
+        ". . .",
+        "n/a",
+        "na",
+        "null",
+        "none",
+        "tbd",
+        "placeholder",
+    }
+)
+
+#: Angle-bracket template text such as ``<short reason>`` is a placeholder too.
+_ANGLE_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"^<[^<>]+>$")
+
+
+def is_degenerate_text(value: object) -> bool:
+    """Return whether one decision text is empty or only a placeholder.
+
+    A prompt example or a response-format template can leak into a decision field. Such text is
+    never a vendor answer: the pure renderer drops it instead of sending ``...`` or turning it into
+    a default affirmative. Only the whole value is judged, so a real sentence that mentions a
+    placeholder word is kept.
+    """
+    if not isinstance(value, str):
+        return True
+    stripped = " ".join(value.split())
+    if not stripped:
+        return True
+    if not any(character.isalnum() for character in stripped):
+        return True
+    if stripped.casefold() in _PLACEHOLDER_TEXTS:
+        return True
+    return _ANGLE_PLACEHOLDER.match(stripped) is not None
+
 
 #: One deterministic sentence per Task-T parameter, in reading order. The wording follows the
 #: answers the case corpus records for the vendor's plain-A2A dialogue ("The region is X.",
@@ -93,4 +133,4 @@ def render_pure_answer(decision: NegotiationDecision) -> str:
     return decision.rationale or ("Rejected." if decision.action == "reject" else "Aborted.")
 
 
-__all__ = ["render_pure_answer"]
+__all__ = ["is_degenerate_text", "render_pure_answer"]

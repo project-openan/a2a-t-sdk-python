@@ -708,7 +708,7 @@ async def test_a_task_t_mismatch_makes_the_row_partial_and_is_not_retried(
         assert retried.status_code == 409
 
 
-async def test_the_batch_exports_json_and_xlsx(client: httpx.AsyncClient) -> None:
+async def test_the_batch_exports_xlsx_only(client: httpx.AsyncClient) -> None:
     created = await client.post(
         "/api/tester/batches",
         json={
@@ -720,8 +720,7 @@ async def test_the_batch_exports_json_and_xlsx(client: httpx.AsyncClient) -> Non
     )
     batch_id = created.json()["batchId"]
     exported = await client.get(f"/api/tester/batches/{batch_id}/export.json")
-    assert exported.status_code == 200
-    assert exported.json()["batchId"] == batch_id
+    assert exported.status_code == 404
     workbook = await client.get(f"/api/tester/batches/{batch_id}/export.xlsx")
     assert workbook.status_code == 200
     assert workbook.content.startswith(b"PK")
@@ -1005,9 +1004,6 @@ async def test_another_browser_cannot_open_start_retry_or_export_a_batch(
     assert (await client.post(f"/api/tester/batches/{batch_id}/start")).status_code == 404
     assert (await client.post(f"/api/tester/batches/{batch_id}/cancel")).status_code == 404
     assert (await client.post(f"/api/tester/batches/{batch_id}/retry")).status_code == 404
-    assert (
-        await client.get(f"/api/tester/batches/{batch_id}/export.json")
-    ).status_code == 404
     assert (
         await client.get(f"/api/tester/batches/{batch_id}/export.xlsx")
     ).status_code == 404

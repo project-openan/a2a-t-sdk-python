@@ -826,6 +826,103 @@ async def test_evidence_reports_a_planned_step_retry_or_guard(tmp_path: Path) ->
     } <= codes
 
 
+async def test_evidence_reports_placeholder_repeat_and_target_correction_guards(
+    tmp_path: Path,
+) -> None:
+    """The new pure guards must be distinguishable from a model that corrected itself."""
+    case_plan = "Lower the guaranteed throughput target to 5Mbps during the outage."
+    case_target = (
+        "Set the guaranteed throughput targets: 08:00-12:00→10Mbps,12:00-18:00→5Mbps."
+    )
+    db_path = tmp_path / "client-state.sqlite3"
+    await _seed_run(db_path)
+    transcript = _base_transcript(
+        events=[
+            {
+                "seq": 20,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": ["placeholder retry: model corrected after the retry"],
+                    "question": "Not feasible, please confirm",
+                    "answer": case_plan,
+                },
+            },
+            {
+                "seq": 21,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": [
+                        "placeholder retry: model still returned no usable answer; sent the "
+                        f"deterministic step: {case_plan}"
+                    ],
+                    "question": "Not feasible, please confirm",
+                    "answer": case_plan,
+                },
+            },
+            {
+                "seq": 22,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": ["concession progress guard: retry corrected the answer"],
+                    "question": "Not feasible, please confirm",
+                    "answer": case_plan,
+                },
+            },
+            {
+                "seq": 23,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": [
+                        "concession progress guard: model still did not advance; sent the "
+                        f"deterministic step: {case_plan}"
+                    ],
+                    "question": "Not feasible, please confirm",
+                    "answer": case_plan,
+                },
+            },
+            {
+                "seq": 24,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": ["target-correction retry: model corrected after the retry"],
+                    "question": "Overlapping time periods in the rate guarantee target",
+                    "answer": case_target,
+                },
+            },
+            {
+                "seq": 25,
+                "kind": "decision_annotated",
+                "summary": "Pure A2A reply carries grounding annotations",
+                "detail": {
+                    "notes": [
+                        "target-correction retry: model still rejected; sent the deterministic "
+                        f"correction: {case_target}"
+                    ],
+                    "question": "Overlapping time periods in the rate guarantee target",
+                    "answer": case_target,
+                },
+            },
+        ]
+    )
+    document = await _build(tmp_path, db_path, transcript=transcript)
+
+    assert document is not None
+    codes = {item["code"] for item in document["observations"]}
+    assert {
+        "placeholder_retry_succeeded",
+        "placeholder_enforced",
+        "repeated_answer_retry_succeeded",
+        "repeated_answer_enforced",
+        "target_correction_retry_succeeded",
+        "target_correction_enforced",
+    } <= codes
+
+
 async def test_evidence_reports_client_conditions_empty_as_a_fact(tmp_path: Path) -> None:
     """The report's key question (was the condition basis empty?) is answerable from the trace."""
     db_path = tmp_path / "client-state.sqlite3"

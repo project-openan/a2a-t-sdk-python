@@ -47,10 +47,18 @@ The deployment is Langfuse 5.x, i.e. the observations-first public API, so only
 
 - Usage is read per generation row; `cachedInput` is a subset of the input tokens, reported
   separately and never added to the total.
-- A server `SendMessage` parent aggregates the usage of its nested
-  `SendMessage-pushNotification` / `SendMessage-negotiation` generations. Count the parent once,
-  and only when the parent itself reports usage; a nested generation under any other parent is
-  counted normally.
+- Prompt input is resolved once (OTel `input_tokens` → `usageDetails.input` when `inputUsage`
+  is the `input + input_cached` aggregate → `inputUsage` → `input + input_cached`), so the cache
+  is never added twice (Issue #16).
+- A server `SendMessage` parent is an estimate; when its nested
+  `SendMessage-pushNotification` / `SendMessage-negotiation` generation reports usage, count the
+  generation and skip the parent (child-first, based on live trace `af289498` where the parent
+  differed from the real LLM call and parent-first undercounted). Identical sibling usage under
+  one parent is still counted once; a nested generation under any other parent is counted
+  normally.
+- Server rows are recognized when any of `scope.name`, `resourceAttributes.service.name` or
+  `otel.resource.service.name` contains `a2a-t-server` or `ran-energy-saving-agent*` (Issue #17);
+  missing this would classify new RAN agent deployments as client rows.
 - Rows are deduplicated by observation id, so a re-sent observation does not double-count.
 
 ## Negotiation timing

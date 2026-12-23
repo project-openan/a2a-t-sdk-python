@@ -349,10 +349,19 @@ def _langfuse_warning(run: RunState) -> str:
 
 
 def _langfuse_url(run: RunState) -> str:
-    """Return the clickable Langfuse trace URL of one run, empty when it is unresolved."""
+    """Return the clickable trace URL of one run, empty when it is unresolved."""
     snapshot = run.langfuse if isinstance(run.langfuse, Mapping) else {}
     url = snapshot.get("url")
     return url if isinstance(url, str) else ""
+
+
+def _trace_backend(run: RunState) -> str:
+    """Return the trace export backend of one run, empty when there is no trace."""
+    snapshot = run.langfuse if isinstance(run.langfuse, Mapping) else {}
+    backend = snapshot.get("backend")
+    if isinstance(backend, str) and backend.strip():
+        return backend.strip()
+    return "langfuse" if snapshot.get("enabled") else ""
 
 
 def _langfuse_trace_id(run: RunState) -> str:
@@ -537,6 +546,7 @@ __all__ = [
     "_langfuse_trace_id",
     "_langfuse_url",
     "_langfuse_warning",
+    "_trace_backend",
     "_last_failed_status_text",
     "_mark_item_cancelled",
     "_message_diffs",

@@ -178,6 +178,105 @@ def test_metrics_reads_server_tokens_from_otel_attributes_only():
     assert metrics["tokens"]["total"] == 140210
 
 
+def test_metrics_recognizes_ran_energy_saving_agent_services_as_server():
+    for key in ("scope.name", "resourceAttributes.service.name", "otel.resource.service.name"):
+        server = make_row(
+            id=f"send_message_{key}",
+            name="SendMessage",
+            type="AGENT",
+            metadata={
+                key: "ran-energy-saving-agent-prod",
+                "attributes.gen_ai.usage.input_tokens": "241706",
+                "attributes.gen_ai.usage.cache_read.input_tokens": "227584",
+                "attributes.gen_ai.usage.output_tokens": "909",
+            },
+        )
+        server["startTime"] = "2026-11-08T06:55:00.000Z"
+        metrics = build_metrics([_opened(), server], trace_id=TRACE)
+        assert metrics["tokens"]["bySide"]["server"] == {
+            "input": 241706,
+            "cachedInput": 227584,
+            "output": 909,
+            "total": 242615,
+        }, key
+        assert metrics["tokens"]["bySide"]["client"] == {
+            "input": 0,
+            "cachedInput": 0,
+            "output": 0,
+            "total": 0,
+        }, key
+
+
+def test_metrics_pure_negotiation_latency_uses_wildcard_agent_sendmessage_durations():
+    def server_send(row_id, start, end, input_tokens):
+        row = make_row(
+            id=row_id,
+            name="SendMessage",
+            type="AGENT",
+            metadata={
+                "scope.name": "ran-energy-saving-agent-prod",
+                "attributes.gen_ai.usage.input_tokens": str(input_tokens),
+                "attributes.gen_ai.usage.output_tokens": "10",
+                "attributes.gen_ai.agent.a2a.response": {"status": {"state": "TASK_STATE_WORKING"}},
+            },
+        )
+        row["startTime"] = start
+        row["endTime"] = end
+        return row
+
+    rows = [
+        _opened(protocol="pure", negotiated="true", rounds="1"),
+        server_send("send_1", "2026-11-08T07:00:03.000Z", "2026-11-08T07:00:05.000Z", 1000),
+        server_send("send_2", "2026-11-08T07:00:06.000Z", "2026-11-08T07:00:09.000Z", 2000),
+    ]
+    metrics = build_metrics(rows, trace_id=TRACE)
+
+    assert metrics["protocol"] == "pure"
+    assert metrics["tokens"]["bySide"]["server"] == {
+        "input": 3000,
+        "cachedInput": 0,
+        "output": 20,
+        "total": 3020,
+    }
+    assert metrics["negotiation"]["latencyMs"] == 5000
+    assert metrics["negotiation"]["latencySource"] == "pure:sum(SendMessage durations)"
+    assert metrics["negotiation"]["sendMessageDurationsMs"] == [2000, 3000]
+
+
+def test_metrics_prefers_the_nested_generation_over_a_differing_sendmessage_parent():
+    parent = make_row(
+        id="send_message",
+        name="SendMessage",
+        type="AGENT",
+        metadata={
+            "scope.name": "a2a-t-server",
+            "attributes.gen_ai.usage.input_tokens": "137065",
+            "attributes.gen_ai.usage.cache_read.input_tokens": "135680",
+            "attributes.gen_ai.usage.output_tokens": "501",
+        },
+    )
+    child = make_row(
+        id="push_notification",
+        name="SendMessage-pushNotification",
+        type="GENERATION",
+        inputUsage=143887,
+        outputUsage=585,
+        usageDetails={"input": 143887, "input_cached": 136320, "output": 585, "total": 144472},
+        metadata={"scope.name": "a2a-t-server"},
+    )
+    child["parentObservationId"] = "send_message"
+    metrics = build_metrics([_opened(), parent, child], trace_id=TRACE)
+
+    assert metrics["tokens"]["bySide"]["server"] == {
+        "input": 143887,
+        "cachedInput": 136320,
+        "output": 585,
+        "total": 144472,
+    }
+    assert metrics["tokens"]["input"] == 143887
+    assert metrics["tokens"]["output"] == 585
+
+
 def test_metrics_missing_values_are_null_with_warnings():
     rows = [_generation("LLM call · adk_agent", "2026-11-08T07:00:01.000Z", 10, 0, 5)]
     rows[0]["runId"] = TRACE

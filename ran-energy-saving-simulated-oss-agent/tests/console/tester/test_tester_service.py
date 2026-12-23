@@ -2635,7 +2635,38 @@ async def test_the_item_snapshot_carries_the_langfuse_trace_url(tmp_path: Path) 
 
     item = manager.get(batch_id)["items"][0]
     assert item["langfuseUrl"] == url
+    assert item["traceBackend"] == "langfuse"
     assert manager._batches[batch_id].items[0].to_dict()["langfuseUrl"] == url
+
+
+async def test_the_item_snapshot_carries_the_langsmith_trace_backend(tmp_path: Path) -> None:
+    url = "https://smith.langchain.com/o/ws/projects/p/p1/trace/t1/run/r1"
+
+    def builder(run: RunState) -> None:
+        _finish(run)
+        run.langfuse = {
+            "enabled": True,
+            "backend": "langsmith",
+            "traceId": "trace-1",
+            "url": url,
+        }
+
+    runs = _FakeRuns(builder)
+    manager = _manager(tmp_path, runs)
+    created = manager.create(
+        case_ids=[1],
+        protocols=[PROTOCOL_A2A_T],
+        stop_after="final",
+        timeout_seconds=None,
+    )
+    batch_id = str(created["batchId"])
+    await manager.start(batch_id)
+    await _wait_status(manager, batch_id, "finished")
+
+    item = manager.get(batch_id)["items"][0]
+    assert item["langfuseUrl"] == url
+    assert item["traceBackend"] == "langsmith"
+    assert manager._batches[batch_id].items[0].to_dict()["traceBackend"] == "langsmith"
 
 
 async def test_the_langfuse_url_is_recovered_from_the_live_run_after_the_evidence(

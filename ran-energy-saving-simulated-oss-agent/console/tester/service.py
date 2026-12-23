@@ -27,7 +27,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from console.tester.langfuse_export.config import Config as LangfuseConfig
+from console.tester.langfuse_columns import TraceExportConfig
 from ossagent.negotiation.domain.principles import NegotiationPrinciples, load_principles
 from ossagent.run.metrics import build_run_metrics
 from ossagent.run import STATUS_FAILED, RunManager, RunState
@@ -115,7 +115,7 @@ class EvalBatchManager:
         prompt_client: Any | None = None,
         env_path: Path | None = None,
         pure_hop: str = "",
-        trace_config: LangfuseConfig | None = None,
+        trace_config: TraceExportConfig | None = None,
     ) -> None:
         self._runs = runs
         self._catalog = catalog
@@ -724,6 +724,7 @@ class EvalBatchManager:
         # The arbitration evidence belongs to the attempt that produced it; a rerun must not
         # export the previous run's intent/trace/answer when the new attempt fails early.
         item.trace_id = ""
+        item.trace_backend = ""
         item.langfuse_warning = ""
         item.langfuse_trace_id = ""
         item.intent = None
@@ -2322,6 +2323,9 @@ class EvalBatchManager:
             langfuse_url = verdicts._langfuse_url(run)
             if langfuse_url:
                 item.langfuse_url = langfuse_url
+            trace_backend = verdicts._trace_backend(run)
+            if trace_backend:
+                item.trace_backend = trace_backend
             langfuse_warning = verdicts._langfuse_warning(run)
             if langfuse_warning:
                 item.langfuse_warning = langfuse_warning
@@ -3066,6 +3070,9 @@ class EvalBatchManager:
                 langfuse_url=(
                     item.get("langfuseUrl") if isinstance(item.get("langfuseUrl"), str) else ""
                 ),
+                trace_backend=(
+                    item.get("traceBackend") if isinstance(item.get("traceBackend"), str) else ""
+                ),
                 langfuse_warning=(
                     item.get("langfuseWarning")
                     if isinstance(item.get("langfuseWarning"), str)
@@ -3165,6 +3172,10 @@ class EvalBatchManager:
         if url and url != item.langfuse_url:
             item.langfuse_url = url
             data["langfuseUrl"] = url
+        trace_backend = verdicts._trace_backend(run)
+        if trace_backend and trace_backend != item.trace_backend:
+            item.trace_backend = trace_backend
+            data["traceBackend"] = trace_backend
         warning = verdicts._langfuse_warning(run)
         if warning and warning != item.langfuse_warning:
             item.langfuse_warning = warning
