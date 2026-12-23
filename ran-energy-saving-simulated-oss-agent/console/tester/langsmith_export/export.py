@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from console.tester.langfuse_export.metrics import build_metrics
+from console.tester.langfuse_export.metrics import build_metrics, is_server_service
 from console.tester.langfuse_export.models import TraceSummary
 from console.tester.langfuse_export.normalize import build_tree, derive_summary, parse_dt
 from console.tester.langsmith_export.backend import fetch_root_run, find_trace_by_otel_id
@@ -285,17 +285,18 @@ def _run_row(run: dict[str, Any], trace_id: str) -> dict[str, Any]:
     name = str(run.get("name") or "")
     run_type = str(run.get("run_type") or "").lower()
     scope = _scope_of(metadata)
+    server_span = is_server_service(scope)
     if run_type == "llm":
         row_type = "GENERATION"
     elif run_type == "tool":
         row_type = "TOOL"
-    elif "a2a-t-server" in scope and name == "SendMessage":
+    elif server_span and name.startswith("SendMessage"):
         row_type = "AGENT"
     elif name in {"SendMessage-pushNotification", "SendMessage-negotiation"}:
         row_type = "GENERATION"
     else:
         row_type = "SPAN"
-    if "a2a-t-server" in scope and not metadata.get("side"):
+    if server_span and not metadata.get("side"):
         metadata["side"] = "server"
 
     prompt = _int(run.get("prompt_tokens"))
@@ -304,19 +305,32 @@ def _run_row(run: dict[str, Any], trace_id: str) -> dict[str, Any]:
     prompt_details = _token_details(run.get("prompt_token_details"))
     cached = _cached_from_details(prompt_details)
     if cached is None:
-        cached = _int(metadata.get("attributes.gen_ai.usage.cache_read.input_tokens"))
-    if cached is None:
-        cached = _int(metadata.get("gen_ai.usage.cache_read.input_tokens"))
-    if cached is None:
-        cached = _int(metadata.get("tokens.cached"))
+        for key in (
+            "tokens.input_cached",
+            "tokens.cached_input",
+            "tokens.cache_read",
+            "attributes.gen_ai.usage.cache_read.input_tokens",
+            "gen_ai.usage.cache_read.input_tokens",
+            "attributes.gen_ai.usage.input_cached_tokens",
+            "tokens.cached",
+        ):
+            cached = _int(metadata.get(key))
+            if cached is not None:
+                break
+    if prompt is None:
+        prompt = _int(metadata.get("tokens.input"))
     if prompt is None:
         prompt = _int(metadata.get("attributes.gen_ai.usage.input_tokens")) or _int(
             metadata.get("gen_ai.usage.input_tokens")
         )
     if completion is None:
+        completion = _int(metadata.get("tokens.output"))
+    if completion is None:
         completion = _int(metadata.get("attributes.gen_ai.usage.output_tokens")) or _int(
             metadata.get("gen_ai.usage.output_tokens")
         )
+    if total is None:
+        total = _int(metadata.get("tokens.total"))
     if total is None:
         total = _int(metadata.get("attributes.gen_ai.usage.total_tokens")) or _int(
             metadata.get("gen_ai.usage.total_tokens")

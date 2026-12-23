@@ -76,6 +76,23 @@ def _as_text(value: Any) -> str | None:
     return text or None
 
 
+def is_server_service(value: Any) -> bool:
+    """True for RAN server scopes: ``a2a-t-server`` or ``ran-energy-saving-agent*``."""
+    text = (_as_text(value) or "").lower()
+    return "a2a-t-server" in text or "ran-energy-saving-agent" in text
+
+
+def _row_is_server(row: dict[str, Any]) -> bool:
+    return any(
+        is_server_service(_meta(row, key))
+        for key in (
+            "scope.name",
+            "resourceAttributes.service.name",
+            "otel.resource.service.name",
+        )
+    )
+
+
 def _as_int(value: Any) -> int | None:
     if isinstance(value, bool):
         return None
@@ -249,19 +266,19 @@ def _row_side(row: dict[str, Any]) -> str:
 
     Client SDK rows carry ``metadata.side``. The remote service's ``SendMessage``
     span often has no ``side``/``runId`` but its scope/service name is
-    ``a2a-t-server``; that is exactly the RAN-side token consumption that must not
-    be silently dropped from the token totals.
+    ``a2a-t-server`` or ``ran-energy-saving-agent*``; that is exactly the RAN-side
+    token consumption that must not be silently dropped from the token totals.
     """
     side = _as_text(_meta(row, "side"))
     if side:
         return side.lower()
+    if _row_is_server(row):
+        return "server"
     scope = (
         _as_text(_meta(row, "scope.name"))
         or _as_text(_meta(row, "resourceAttributes.service.name"))
         or ""
     ).lower()
-    if "server" in scope:
-        return "server"
     if scope:
         return "client" if "ran-energy-saving" in scope else "unknown"
     return "unknown"
@@ -316,11 +333,17 @@ def _cached_tokens(row: dict[str, Any], details: dict[str, Any]) -> int:
         cached = _as_int(details.get("input_cached_tokens"))
     if cached is None:
         meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
-        cached = _as_int(meta.get("attributes.gen_ai.usage.cache_read.input_tokens"))
-        if cached is None:
-            cached = _as_int(meta.get("attributes.gen_ai.usage.input_cached_tokens"))
-        if cached is None:
-            cached = _as_int(meta.get("tokens.cached"))
+        for key in (
+            "tokens.input_cached",
+            "tokens.cached_input",
+            "tokens.cache_read",
+            "attributes.gen_ai.usage.cache_read.input_tokens",
+            "attributes.gen_ai.usage.input_cached_tokens",
+            "tokens.cached",
+        ):
+            cached = _as_int(meta.get(key))
+            if cached is not None:
+                break
     return cached or 0
 
 
@@ -799,10 +822,7 @@ def _s_timings(rows: list[dict[str, Any]], trace_id: str | None) -> dict[str, An
         s1_ms = _ms_between_dt(anchor, start(sent)) if sent is not None else None
 
     def server_scope(row: dict[str, Any]) -> bool:
-        scope = (_as_text(_meta(row, "scope.name")) or "") + (
-            _as_text(_meta(row, "resourceAttributes.service.name")) or ""
-        )
-        return "a2a-t-server" in scope.lower()
+        return _row_is_server(row)
 
     server_sends = [
         row
@@ -934,10 +954,7 @@ def _server_send_blocks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Server ``SendMessage`` durations with their A2A response state."""
     blocks: list[tuple[datetime, int, str]] = []
     for row in rows:
-        scope = (_as_text(_meta(row, "scope.name")) or "") + (
-            _as_text(_meta(row, "resourceAttributes.service.name")) or ""
-        )
-        if "a2a-t-server" not in scope.lower():
+        if not _row_is_server(row):
             continue
         if str(row.get("name") or "") != "SendMessage":
             continue
@@ -963,13 +980,10 @@ def _server_send_blocks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _server_send_durations(rows: list[dict[str, Any]]) -> list[int]:
-    """Durations of the a2a-t-server ``SendMessage`` spans, in start order."""
+    """Durations of the server ``SendMessage`` spans, in start order."""
     durations: list[tuple[datetime, int]] = []
     for row in rows:
-        scope = (_as_text(_meta(row, "scope.name")) or "") + (
-            _as_text(_meta(row, "resourceAttributes.service.name")) or ""
-        )
-        if "a2a-t-server" not in scope.lower():
+        if not _row_is_server(row):
             continue
         if str(row.get("name") or "") != "SendMessage":
             continue
@@ -1234,7 +1248,7 @@ def build_metrics(
         warnings.append("negotiation rounds reported by run metadata but no round detail found")
     if any(entry.get("clock") == "server" for entry in negotiation["roundsDetail"]):
         warnings.append(
-            "negotiationStartedAt filled from a2a-t-server spans (server clock)"
+            "negotiationStartedAt filled from server spans (server clock)"
         )
     if negotiation["rounds"] and negotiation["latencyMs"] is None:
         warnings.append("negotiation rounds found but latency could not be computed")
@@ -1323,8 +1337,8 @@ def build_metrics(
             "negotiation.rounds": "max(distinct rounds from propose/negotiation_started/decision, run metadata rounds)",
             "tokens.siblingDedupe": "identical usage repeated on sibling generations under the same parent is counted once",
             "negotiation.notifiedAt": "decision_requested startTime when present (full level), else the client propose startTime (same instant the operator is notified)",
-            "negotiation.negotiationStartedAt": "client negotiation_started span, else the a2a-t-server SendMessage/SendMessage-negotiation start (server clock, not used for latency)",
-            "negotiation.serverDurationMs": "metadata attributes.gen_ai.agent.a2at.negotiation.total_duration_ms from a2a-t-server spans",
+            "negotiation.negotiationStartedAt": "client negotiation_started span, else the server SendMessage/SendMessage-negotiation start (a2a-t-server / ran-energy-saving-agent*, server clock, not used for latency)",
+            "negotiation.serverDurationMs": "metadata attributes.gen_ai.agent.a2at.negotiation.total_duration_ms from server spans (a2a-t-server / ran-energy-saving-agent*)",
             "negotiation.latencyMs": "sum(S3 + S4 + S8 + S7) over complete rounds; S4/S7 count leaf client activity (container spans excluded, decision-agent LLM excluded); pure A2A sums server SendMessage durations",
             "negotiation.decisionAgentMs": "sum of client LLM call · client_decision_agent span durations; separate from negotiation.latencyMs; decisionAgentSpans keeps every span and roundsDetail keeps per-round sums",
             "clientInterception": "every task_validation row whose name/verdict marks it blocked (Issue #14); blockedRuns counts distinct runIds, corrected = a correction_applied span exists",

@@ -254,5 +254,11 @@ backend; the column layout and fail-open behavior do not depend on the backend.
   `console/tester/langfuse_export/metrics.build_metrics` computes the A2A token/negotiation
   metrics. Metadata is merged from `extra.metadata` and top-level `metadata`; parent/trace ids
   fall back to `parent_run_id`/`parent_run_ids`/`dotted_order`.
+- Server spans are recognized when `scope.name`, `resourceAttributes.service.name` or
+  `otel.resource.service.name` contains `a2a-t-server` or `ran-energy-saving-agent*` (Issue #17);
+  server `SendMessage*` rows map to `AGENT` and `side=server`. Prompt input is resolved once
+  (Issue #16); when a nested `SendMessage-pushNotification` / `SendMessage-negotiation` generation
+  reports usage under a `SendMessage` parent, the generation is counted and the parent estimate
+  skipped (child-first, matching the real LLM call).
 - A settled cache is served only when its `cacheVersion` and `backend` match; switching backends
   refetches instead of serving the other backend's metrics.

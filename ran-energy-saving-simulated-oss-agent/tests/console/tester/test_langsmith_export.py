@@ -622,6 +622,123 @@ def test_run_row_maps_server_sendmessage_to_agent() -> None:
     assert row["usageDetails"] == {"input": 1000, "input_cached": 0, "output": 200, "total": 1200}
 
 
+def test_run_row_maps_a_wildcard_agent_service_sendmessage_to_server_agent() -> None:
+    row = _run_row(
+        _run(
+            name="SendMessage-negotiation",
+            run_type="chain",
+            prompt_tokens=1000,
+            completion_tokens=200,
+            total_tokens=1200,
+            cached=None,
+            metadata={
+                "side": None,
+                "otel.resource.service.name": "ran-energy-saving-agent-prod",
+            },
+        ),
+        TRACE,
+    )
+
+    assert row["type"] == "AGENT"
+    assert row["metadata"]["side"] == "server"
+    assert row["metadata"]["resourceAttributes.service.name"] == "ran-energy-saving-agent-prod"
+
+
+def test_run_row_reads_tokens_from_the_metadata_tokens_payload() -> None:
+    run = _run(
+        name="LLM call · task_t_slot_extraction",
+        run_type="llm",
+        prompt_tokens=None,
+        completion_tokens=None,
+        total_tokens=None,
+        cached=None,
+        metadata={
+            "side": "client",
+            "stage": "task_t_slot_extraction",
+            "tokens": '{"input": 900, "input_cached": 100, "output": 50, "total": 950}',
+        },
+    )
+
+    row = _run_row(run, TRACE)
+
+    assert row["usageDetails"] == {"input": 800, "input_cached": 100, "output": 50, "total": 950}
+    assert row["metadata"]["attributes.gen_ai.usage.input_tokens"] == "900"
+    assert row["metadata"]["attributes.gen_ai.usage.output_tokens"] == "50"
+
+
+def test_export_metrics_handles_a_pure_trace_with_a_wildcard_agent_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def server_run(run_id: str, start: str, end: str, input_tokens: int) -> dict[str, Any]:
+        return _run(
+            run_id=run_id,
+            name="SendMessage",
+            run_type="chain",
+            start=start,
+            end=end,
+            prompt_tokens=None,
+            completion_tokens=None,
+            total_tokens=None,
+            cached=None,
+            metadata={
+                "kind": None,
+                "stage": None,
+                "side": None,
+                "runId": None,
+                "scope.name": "ran-energy-saving-agent-prod",
+                "resourceAttributes.service.name": "ran-energy-saving-agent-prod",
+                "otel.resource.service.name": "ran-energy-saving-agent-prod",
+                "attributes.gen_ai.usage.input_tokens": str(input_tokens),
+                "attributes.gen_ai.usage.output_tokens": "10",
+                "attributes.gen_ai.agent.a2a.response": {
+                    "status": {"state": "TASK_STATE_WORKING"}
+                },
+            },
+        )
+
+    root = _run(
+        run_id="root",
+        name="night · pure",
+        run_type="chain",
+        prompt_tokens=None,
+        completion_tokens=None,
+        total_tokens=None,
+        cached=None,
+        metadata={
+            "kind": None,
+            "stage": None,
+            "protocol": "pure",
+            "negotiated": "true",
+            "rounds": "1",
+            "runId": "run-1",
+        },
+    )
+    runs = [
+        root,
+        server_run("send_1", "2026-12-22T10:00:03.000Z", "2026-12-22T10:00:05.000Z", 1000),
+        server_run("send_2", "2026-12-22T10:00:06.000Z", "2026-12-22T10:00:09.000Z", 2000),
+    ]
+    monkeypatch.setattr(LangSmithClient, "fetch_trace_runs", lambda self, trace_id: runs)
+
+    metrics = export_metrics(_config(), TRACE, run_id="run-1")["metrics"]
+
+    assert metrics["protocol"] == "pure"
+    assert metrics["tokens"]["bySide"]["server"] == {
+        "input": 3000,
+        "cachedInput": 0,
+        "output": 20,
+        "total": 3020,
+    }
+    assert metrics["tokens"]["bySide"]["client"] == {
+        "input": 0,
+        "cachedInput": 0,
+        "output": 0,
+        "total": 0,
+    }
+    assert metrics["negotiation"]["latencyMs"] == 5000
+    assert metrics["negotiation"]["latencySource"] == "pure:sum(SendMessage durations)"
+
+
 def test_run_row_resolves_the_direct_parent_from_ancestors() -> None:
     row = _run_row(_run(parent_ids=["root", "phase", "parent"]), TRACE)
     assert row["parentObservationId"] == "parent"

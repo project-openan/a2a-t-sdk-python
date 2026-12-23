@@ -243,5 +243,11 @@ tester 报表只保留一种导出：`GET /api/tester/batches/<batch_id>/export.
   `console/tester/langfuse_export/metrics.build_metrics` 计算 A2A token/协商指标。metadata
   合并 `extra.metadata` 与顶层 `metadata`；父节点/trace id 支持
   `parent_run_id`/`parent_run_ids`/`dotted_order` 回退。
+- 服务端 span 的识别范围是 `scope.name` / `resourceAttributes.service.name` /
+  `otel.resource.service.name` 中包含 `a2a-t-server` 或 `ran-energy-saving-agent*`（Issue #17）；
+  服务端 `SendMessage*` 行映射为 `AGENT` 且 `side=server`。prompt input 只解析一次
+  （Issue #16）；当 `SendMessage` 父级下的 `SendMessage-pushNotification` /
+  `SendMessage-negotiation` 子 generation 有真实用量时计子级、跳过父级估算值（与真实 LLM
+  调用一致）。
 - 已结算缓存只有在 `cacheVersion` 和 `backend` 都匹配时才会命中；切换后端会重新抓取，不会
   误用另一后端的指标。
