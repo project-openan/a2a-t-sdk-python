@@ -86,7 +86,7 @@ flowchart TD
 
 1. Python 3.12+ is required.
 2. `pip install a2a-t-sdk` alone is enough for prompt generation/validation and does not install `a2a-sdk`. For full multi-agent protocol interaction, run `pip install "a2a-t-sdk[a2a]"`, which installs the official `a2a-sdk` (declared range `>=1.1.0,<2`, minimum 1.1.0) in the same command — no separate `pip install a2a-sdk` needed.
-3. The SDK is stateless: negotiation session state travels with the A2A-T metadata (`negotiationContext`) of each message and is not stored inside the SDK.
+3. The SDK is stateless: negotiation session state travels with the A2A-T metadata (`negotiationContext`) of each message and is not stored inside the SDK. Read the context of an incoming message with `NegotiationContext.from_metadata(metadata)`: numbers inside `metadata` travel in a protobuf `Struct` and may arrive as integral floats such as `1.0`, which the reader accepts and returns as `int`, while it rejects fractional numbers, strings and booleans.
 4. The legacy state-machine negotiation demo (`start_negotiation` / `receive_negotiation` / `continue_negotiation` and the `negotiation/{types,store,runtime,handling}` packages): the state-machine negotiation APIs were deprecated since v1.1.0, emitted a `DeprecationWarning` when called, and were removed in v1.2.0.
 5. The A2A-T SDK does not provide an agent HTTP service framework, a registry-center client, or authentication and key management capabilities; these must be integrated by the business system.
 
