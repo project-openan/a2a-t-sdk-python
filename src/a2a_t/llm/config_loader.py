@@ -177,7 +177,24 @@ class LLMConfigLoader:
 
     @classmethod
     def load(cls, env_path: Path | None = None, *, default_path: Path | None = None) -> LLMClientConfig:
-        """Load LLM settings, with .env keys taking precedence over OS environment variables."""
+        """Load LLM settings, with .env keys taking precedence over OS environment variables.
+
+        ``A2AT_LLM_PROVIDER``, ``A2AT_LLM_MODEL`` and ``A2AT_LLM_API_KEY`` are required and must be
+        non-empty after merging the file with the environment; a key defined empty in the file
+        (``KEY=``) does not fall back to the environment. Every other ``A2AT_LLM_*`` key is optional.
+
+        Args:
+            env_path: explicitly supplied ``.env`` file, or ``None`` to use the default path.
+            default_path: optional default path override used when ``env_path`` is ``None``; a
+                missing default file is tolerated and leaves the environment as the only source.
+
+        Returns:
+            the validated LLM client configuration.
+
+        Raises:
+            LLMConfigError: when an explicitly supplied ``env_path`` does not exist, when a required
+                key is missing or empty, or when a value is invalid.
+        """
         try:
             resolved = load_config_values(env_path, default_path=default_path or default_env_path())
         except ConfigFileNotFoundError as exc:

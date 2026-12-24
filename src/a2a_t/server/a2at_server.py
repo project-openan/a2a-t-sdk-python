@@ -133,17 +133,24 @@ class A2ATServer:
         facade stays side-effect free for the compliance-only flows.
 
         Args:
-            env_path: optional path of the ``.env`` file carrying SDK configuration; ``None`` uses
-                ``package_data/.env`` when present and otherwise uses OS environment variables only.
-                ``A2AT_LLM_PROVIDER``, ``A2AT_LLM_MODEL`` and ``A2AT_LLM_API_KEY`` are required;
-                other keys keep their existing defaults.
+            env_path: optional path of the ``.env`` file carrying SDK configuration; ``None`` reads
+                ``package_data/.env`` at the root of a source checkout when that file exists (an
+                installed package does not ship it) and otherwise uses OS environment variables only.
+                ``A2AT_LLM_PROVIDER``, ``A2AT_LLM_MODEL`` and ``A2AT_LLM_API_KEY`` are required and
+                must be non-empty; each comes from the file or, when the file does not define the
+                key, from the same-named environment variable. A key defined empty in the file
+                (``KEY=``) does not fall back to the environment. Every other key is optional and
+                keeps its default, so an empty file works only when the three required keys are set
+                in the environment.
             logger: optional logger injected into the LLM client and the prompt compliance
                 orchestrator; ``None`` uses each component's module-level logger.
 
         Raises:
             ConfigFileNotFoundError: when an explicitly supplied ``env_path`` does not exist.
             ConfigError: when a configuration value is invalid.
-            LLMConfigError: when required LLM configuration is missing or invalid.
+            LLMConfigError: when ``A2AT_LLM_PROVIDER``, ``A2AT_LLM_MODEL`` or ``A2AT_LLM_API_KEY``
+                is missing or empty after the file and the environment are merged, or when an LLM
+                value is invalid.
         """
         default_path = _default_env_path() if env_path is None else None
         self._config = A2ATConfig.load(env_path, default_path=default_path)
