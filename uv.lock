@@ -31,6 +31,7 @@ name = "a2a-t-sdk"
 version = "1.2.3"
 source = { editable = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "jsonschema" },
     { name = "openai" },
     { name = "python-dotenv" },
@@ -76,6 +77,7 @@ integration = [
 [package.metadata]
 requires-dist = [
     { name = "a2a-sdk", marker = "extra == 'a2a'", specifier = ">=1.1.0,<2" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "jsonschema", specifier = ">=4.23.0" },
     { name = "openai" },
     { name = "opentelemetry-api", marker = "extra == 'observability'", specifier = ">=1.33.0" },
