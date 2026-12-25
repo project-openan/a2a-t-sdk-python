@@ -21,6 +21,10 @@ A2A keeps ``Message.metadata`` in a protobuf ``Struct``, whose only number type 
 integers ``round`` and ``maxRounds`` arrive as ``1.0`` and ``5.0``. ``NegotiationContext`` accepts
 integral numbers and stores them as ``int``; :meth:`NegotiationContext.from_metadata` is the one
 reader for incoming metadata and rejects fractional numbers, strings and booleans.
+
+The ``performative`` travels as its upper-case name. :meth:`NegotiationContext.from_wire` parses it
+into the :class:`NegotiationPerformative` member, and the constructor accepts nothing else, so a
+plain string such as ``"PROPOSE"`` fails when the context is built, not later when its metadata is.
 """
 
 from __future__ import annotations
@@ -42,6 +46,9 @@ SESSION_ID = "7562d7d4-10a5-49e6-ab53-8c7a06acf9b8"
 
 NOT_INTEGERS = [1.5, "1", True, False, None, math.nan, math.inf, [1], {"value": 1}]
 NOT_INTEGER_IDS = ["1.5", "str", "true", "false", "none", "nan", "inf", "list", "dict"]
+
+NOT_PERFORMATIVES = ["PROPOSE", "propose", "bogus", "", 1]
+NOT_PERFORMATIVE_IDS = ["wire-name", "lower", "unknown", "empty", "int"]
 
 
 def _wire(**overrides: object) -> dict[str, object]:
@@ -86,6 +93,24 @@ def test_id_that_is_not_a_non_blank_string_is_rejected(value: object) -> None:
         NegotiationContext(value, 1, 5, NegotiationPerformative.PROPOSE)  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("value", NOT_PERFORMATIVES, ids=NOT_PERFORMATIVE_IDS)
+def test_performative_that_is_not_a_negotiation_performative_is_rejected(value: object) -> None:
+    with pytest.raises(ValueError, match="performative must be a NegotiationPerformative"):
+        NegotiationContext(SESSION_ID, 1, 5, value)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("value", NOT_PERFORMATIVES, ids=NOT_PERFORMATIVE_IDS)
+def test_of_and_with_performative_reject_a_performative_that_is_not_a_negotiation_performative(
+    value: object,
+) -> None:
+    context = NegotiationContext(SESSION_ID, 1, 5, NegotiationPerformative.PROPOSE)
+
+    with pytest.raises(ValueError, match="performative must be a NegotiationPerformative"):
+        NegotiationContext.of(SESSION_ID, 1, value)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="performative must be a NegotiationPerformative"):
+        context.with_performative(value)  # type: ignore[arg-type]
+
+
 # --- from_metadata / from_wire ----------------------------------------------------------------
 
 
@@ -123,6 +148,13 @@ def test_from_wire_rejects_a_missing_required_field(field: str) -> None:
 def test_from_metadata_rejects_a_round_that_is_not_an_integer(value: object) -> None:
     with pytest.raises(ValueError, match="round must be an integer"):
         NegotiationContext.from_metadata({NEGOTIATION_CONTEXT_METADATA_KEY: _wire(round=value)})
+
+
+@pytest.mark.parametrize("performative", list(NegotiationPerformative), ids=lambda p: p.value)
+def test_from_wire_parses_the_performative_name_into_the_enum_member(performative: NegotiationPerformative) -> None:
+    context = NegotiationContext.from_wire(_wire(performative=performative.value))
+
+    assert context.performative is performative
 
 
 @pytest.mark.parametrize("value", ["propose", "OFFER", "", None, 1], ids=["lower", "unknown", "empty", "none", "int"])

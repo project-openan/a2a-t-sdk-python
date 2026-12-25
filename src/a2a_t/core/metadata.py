@@ -134,7 +134,9 @@ class NegotiationContext:
     The ``performative`` carries the communicative intent of the message the context travels with.
     On an incoming message it is the performative of that message; the generation pipeline stamps
     the performative of the operation it performs on the output context, mirroring the nested
-    ``negotiationContext`` structure of the A2A-T Negotiation-T specification.
+    ``negotiationContext`` structure of the A2A-T Negotiation-T specification. It must be a
+    :class:`NegotiationPerformative` member: the wire name (``"PROPOSE"``) is rejected here and
+    parsed by :meth:`from_wire`.
 
     ``round`` and ``max_rounds`` are integers. The A2A transport keeps ``Message.metadata`` in a
     protobuf ``Struct``, whose only number type is a double, so a context sent as ``round: 1``
@@ -166,7 +168,9 @@ class NegotiationContext:
         Raises:
             ValueError: when the id is not a non-blank string, ``round`` or ``max_rounds`` is not
                 an integral number (fractional numbers, strings and booleans included), the round
-                is below 1, ``max_rounds`` is below 1, or the performative is ``None``.
+                is below 1, ``max_rounds`` is below 1, or the performative is not a
+                :class:`NegotiationPerformative` (``None`` and strings such as ``"PROPOSE"``
+                included).
         """
         if not isinstance(self.id, str) or not self.id.strip():
             raise ValueError("Negotiation context id must not be blank.")
@@ -179,6 +183,10 @@ class NegotiationContext:
             raise ValueError(f"Negotiation context maxRounds must be a positive integer but was {self.max_rounds}.")
         if self.performative is None:
             raise ValueError("Negotiation context performative must not be null.")
+        if not isinstance(self.performative, NegotiationPerformative):
+            raise ValueError(
+                f"Negotiation context performative must be a NegotiationPerformative but was {self.performative!r}."
+            )
 
     @classmethod
     def from_metadata(cls, metadata: Mapping[str, object]) -> NegotiationContext | None:
@@ -279,7 +287,8 @@ class NegotiationContext:
             context.
 
         Raises:
-            ValueError: when the performative is ``None``.
+            ValueError: when the performative is not a :class:`NegotiationPerformative`
+                (``None`` included).
         """
         return NegotiationContext(self.id, self.round, self.max_rounds, performative)
 
