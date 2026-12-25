@@ -28,6 +28,7 @@ from a2a_t.core.errors.catalog import ErrorCatalog
 from a2a_t.core.errors.exceptions import A2ATError
 from a2a_t.core.errors.messages import render as render_error_message
 from a2a_t.core.prompt_resource_key import PromptResourceKey
+from a2a_t.llm.errors import LLMConfigError, LLMError, is_response_contract_violation
 from a2a_t.prompt.common.models import PromptReference
 
 from .errors import PromptAnalysisError
@@ -35,6 +36,7 @@ from .models import ScenarioResolutionFailure, ScenarioResolutionResult
 
 PREPARATION_STAGE = "preparation"
 PROMPT_PARSE_STAGE = "prompt_parse"
+_STEP_SCENARIO_RECOGNITION = "scenario recognition"
 
 #: Default reason rendered into ``scenario.not_matched`` when the recognizer reports none.
 DEFAULT_SCENARIO_REASON = "Scenario recognition failed."
@@ -88,6 +90,9 @@ class ScenarioResolutionOrchestrator:
             )
         except PromptAnalysisError as error:
             return self._scenario_failure(str(error))
+        except LLMError as error:
+            # Java parity: an LLM failure is not a "no scenario matched" answer.
+            return self._llm_failure(error)
         except Exception as error:
             return self._scenario_failure(str(error))
 
@@ -135,6 +140,35 @@ class ScenarioResolutionOrchestrator:
             entry=ErrorCatalog.SCENARIO_NOT_MATCHED,
             facts={"reason": reason},
         )
+
+    def _llm_failure(self, error: LLMError) -> ScenarioResolutionResult:
+        """Map an LLM failure of scenario recognition like the slot-extraction step does.
+
+        Configuration failures give ``llm.not_configured``, response-contract violations
+        ``llm.response_invalid`` (step ``scenario recognition``) and everything else
+        ``llm.invocation_failed`` with the provider and the underlying message.
+        """
+        if isinstance(error, LLMConfigError):
+            return self._failure(stage=PROMPT_PARSE_STAGE, entry=ErrorCatalog.LLM_NOT_CONFIGURED, facts={})
+        if is_response_contract_violation(error):
+            return self._failure(
+                stage=PROMPT_PARSE_STAGE,
+                entry=ErrorCatalog.LLM_RESPONSE_INVALID,
+                facts={"step": _STEP_SCENARIO_RECOGNITION},
+            )
+        return self._failure(
+            stage=PROMPT_PARSE_STAGE,
+            entry=ErrorCatalog.LLM_INVOCATION_FAILED,
+            facts={"provider": self._provider_fact(), "reason": str(error)},
+        )
+
+    def _provider_fact(self) -> str:
+        """Return the provider label of the recognizer's LLM client for ``llm.invocation_failed``."""
+        llm_client = getattr(self._scenario_recognizer, "_llm_client", None)
+        provider = getattr(llm_client, "provider", None)
+        if isinstance(provider, str) and provider.strip():
+            return provider
+        return type(self._scenario_recognizer).__name__
 
     def _failure(self, *, stage: str, entry: ErrorCatalog, facts: Mapping[str, object]) -> ScenarioResolutionResult:
         return ScenarioResolutionResult(
