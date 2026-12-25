@@ -247,3 +247,36 @@ def test_resolve_returns_prompt_parse_failure_when_recognizer_raises_runtime_err
     assert result.failure.stage == "prompt_parse"
     assert result.failure.code == ErrorCatalog.SCENARIO_NOT_MATCHED.value
     assert result.failure.message == "The input does not match any known scenario: llm transport down"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        ("config", ErrorCatalog.LLM_NOT_CONFIGURED),
+        ("timeout", ErrorCatalog.LLM_INVOCATION_FAILED),
+        ("auth", ErrorCatalog.LLM_INVOCATION_FAILED),
+        ("invalid-json", ErrorCatalog.LLM_RESPONSE_INVALID),
+    ],
+)
+def test_resolve_reports_llm_failures_with_llm_codes_not_scenario_not_matched(error: str, code: ErrorCatalog) -> None:
+    """An LLM failure is not a "no scenario matched" answer (Java client parity)."""
+    from a2a_t.llm.errors import LLMConfigError, LLMRuntimeError
+
+    raised = {
+        "config": LLMConfigError("A2AT_LLM_API_KEY is required"),
+        "timeout": LLMRuntimeError("openai request timed out"),
+        "auth": LLMRuntimeError("openai request failed: 401 invalid api key"),
+        "invalid-json": LLMRuntimeError("openai returned invalid JSON content"),
+    }[error]
+    orchestrator = _build_orchestrator(access=FakeResourceAccess(), recognition_result=raised, language="en-US")
+
+    result = orchestrator.resolve("Please analyze site A energy usage.")
+
+    assert result.success is False
+    assert result.failure is not None
+    assert result.failure.code == code.value
+    assert result.failure.stage == "prompt_parse"
+    if code is ErrorCatalog.LLM_INVOCATION_FAILED:
+        assert str(raised) in result.failure.message
+    if code is ErrorCatalog.LLM_RESPONSE_INVALID:
+        assert "scenario recognition" in result.failure.message
