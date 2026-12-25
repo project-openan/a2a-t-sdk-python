@@ -58,9 +58,12 @@ class OpenAIClient(LLMClient):
             raise LLMConfigError(f"{self._config.provider} client requires a non-empty base_url")
         client_options: dict[str, Any] = {
             "api_key": self._config.api_key,
-            "timeout": self._config.timeout_seconds,
             "base_url": self._config.base_url,
         }
+        # Blank A2AT_LLM_TIMEOUT_SECONDS means the provider default: the openai SDK treats an
+        # explicit timeout=None as "no timeout at all", so only pass a configured value.
+        if self._config.timeout_seconds is not None:
+            client_options["timeout"] = self._config.timeout_seconds
         if not self._config.ssl_verify:
             self._logger.warning(
                 "TLS certificate chain and hostname verification are disabled for the %s LLM client"
@@ -305,22 +308,18 @@ class OpenAIClient(LLMClient):
         depth = 0
         in_string = False
         escaped = False
-        for i in range(start, len(text)):
+        i = start
+        while i < len(text):
             ch = text[i]
             if escaped:
                 escaped = False
-                continue
-            if ch == "\\":
+            elif ch == "\\":
                 escaped = True
-                continue
-            if ch == '"':
+            elif ch == '"':
                 in_string = not in_string
-                continue
-            if in_string:
-                continue
-            if ch == "{":
+            elif not in_string and ch == "{":
                 depth += 1
-            elif ch == "}":
+            elif not in_string and ch == "}" and depth > 0:
                 depth -= 1
                 if depth == 0:
                     candidate = text[start:i + 1]
@@ -328,12 +327,16 @@ class OpenAIClient(LLMClient):
                         json.loads(candidate)
                         return candidate
                     except json.JSONDecodeError:
-                        # Keep scanning for a later valid object.
+                        # Keep scanning for a later valid object, from the next "{" after
+                        # this balanced block, with fresh string/escape state.
                         start = text.find("{", i + 1)
                         if start == -1:
                             return None
-                        depth = 0
-                        i = start - 1  # loop will increment to start
+                        in_string = False
+                        escaped = False
+                        i = start
+                        continue
+            i += 1
         return None
 
     def _extract_message_text(self, response: Any) -> str:

@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -100,14 +101,26 @@ def coerce_max_tokens(value: str | None) -> int | None:
     return parsed
 
 
-def coerce_optional_float(value: str | None, key: str) -> float | None:
-    """Parse an optional float environment value."""
-    if value is None or value == "":
+def coerce_optional_float(
+    value: str | None, key: str, *, minimum: float | None = None, exclusive_minimum: bool = False
+) -> float | None:
+    """Parse an optional float environment value.
+
+    Blank means "not set" (``None``: the provider default applies). A set value must be a finite
+    number; with ``minimum`` it must also be at least (or, with ``exclusive_minimum``, above) it.
+    """
+    if value is None or not value.strip():
         return None
     try:
-        return float(value)
+        parsed = float(value)
     except ValueError as exc:
         raise LLMConfigError(f"{key} must be a float") from exc
+    if not math.isfinite(parsed):
+        raise LLMConfigError(f"{key} must be a finite number")
+    if minimum is not None and (parsed <= minimum if exclusive_minimum else parsed < minimum):
+        bound = "greater than" if exclusive_minimum else "at least"
+        raise LLMConfigError(f"{key} must be {bound} {minimum:g}")
+    return parsed
 
 
 def coerce_boolean(value: str | None, key: str, *, default: bool) -> bool:
@@ -221,10 +234,14 @@ class LLMConfigLoader:
             base_url=str(values.get("A2AT_LLM_BASE_URL", "")).strip() or None,
             history_window=history_window,
             max_tokens=coerce_max_tokens(values.get("A2AT_LLM_MAX_TOKENS")),
-            temperature=coerce_optional_float(values.get("A2AT_LLM_TEMPERATURE"), "A2AT_LLM_TEMPERATURE"),
+            temperature=coerce_optional_float(
+                values.get("A2AT_LLM_TEMPERATURE"), "A2AT_LLM_TEMPERATURE", minimum=0
+            ),
             timeout_seconds=coerce_optional_float(
                 values.get("A2AT_LLM_TIMEOUT_SECONDS"),
                 "A2AT_LLM_TIMEOUT_SECONDS",
+                minimum=0,
+                exclusive_minimum=True,
             ),
             session_max_total=session_max_total,
             session_max_per_provider=session_max_per_provider,
