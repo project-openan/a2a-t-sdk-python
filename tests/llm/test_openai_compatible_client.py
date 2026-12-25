@@ -89,6 +89,40 @@ class OpenAIClientTest(unittest.TestCase):
         openai_cls.assert_not_called()
 
     @patch("a2a_t.llm.providers.openai.OpenAI")
+    def test_blank_timeout_leaves_the_sdk_default_in_place(self, openai_cls: Mock) -> None:
+        """openai treats an explicit timeout=None as "never time out"; blank must mean the default."""
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        OpenAIClient(build_config(base_url="https://custom.example/v1"))._get_client()
+
+        self.assertNotIn("timeout", openai_cls.call_args.kwargs)
+
+    @patch("a2a_t.llm.providers.openai.OpenAI")
+    def test_configured_timeout_is_passed_to_the_sdk(self, openai_cls: Mock) -> None:
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        config = replace(build_config(base_url="https://custom.example/v1"), timeout_seconds=12.5)
+        OpenAIClient(config)._get_client()
+
+        self.assertEqual(openai_cls.call_args.kwargs["timeout"], 12.5)
+
+    def test_json_salvage_finds_a_valid_object_after_an_invalid_one(self) -> None:
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        extract = OpenAIClient(build_config(base_url="https://custom.example/v1"))._extract_json_object
+        cases = {
+            '{bad} } {"k": 1}': '{"k": 1}',
+            '{bad} 12" pipe {"k": 1}': '{"k": 1}',
+            'note {not json} then {"a": {"b": "}"}} end': '{"a": {"b": "}"}}',
+            '```json\n{"k": 1}\n```': '{"k": 1}',
+            "no object here": None,
+            "{bad} {also bad}": None,
+        }
+        for content, expected in cases.items():
+            with self.subTest(content=content):
+                self.assertEqual(extract(content), expected)
+
+    @patch("a2a_t.llm.providers.openai.OpenAI")
     def test_structured_uses_json_schema_and_passes_messages_through(self, openai_cls: Mock) -> None:
         sdk_client = Mock()
         sdk_client.chat.completions.create.return_value = SimpleNamespace(
@@ -122,7 +156,6 @@ class OpenAIClientTest(unittest.TestCase):
         openai_cls.assert_called_once_with(
             api_key="sk-test",
             base_url="https://custom.example/v1",
-            timeout=None,
         )
         payload = sdk_client.chat.completions.create.call_args.kwargs
         self.assertEqual(payload["model"], "gpt-4o-mini")
