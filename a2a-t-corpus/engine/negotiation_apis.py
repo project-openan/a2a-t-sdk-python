@@ -327,13 +327,8 @@ def _context_from_args(raw: dict[str, Any]) -> NegotiationContext:
 
 
 def _context_from_map(raw: dict[str, Any]) -> NegotiationContext:
-    """Rebuild one negotiation context from its JSON object."""
-    return NegotiationContext(
-        id=raw["id"],
-        round=raw["round"],
-        max_rounds=raw.get("maxRounds", NegotiationContext.DEFAULT_MAX_ROUNDS),
-        performative=NegotiationPerformative.try_parse(raw["performative"]),
-    )
+    """Rebuild one negotiation context from its JSON object (the SDK's wire reader)."""
+    return NegotiationContext.from_wire(raw)
 
 
 def _negotiation_type_of(template_uri: TemplateUri) -> NegotiationType:

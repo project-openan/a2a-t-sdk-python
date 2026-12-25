@@ -30,6 +30,7 @@ concern of the negotiation layer, not of this module.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Final
@@ -133,7 +134,15 @@ class NegotiationContext:
     The ``performative`` carries the communicative intent of the message the context travels with.
     On an incoming message it is the performative of that message; the generation pipeline stamps
     the performative of the operation it performs on the output context, mirroring the nested
-    ``negotiationContext`` structure of the A2A-T Negotiation-T specification.
+    ``negotiationContext`` structure of the A2A-T Negotiation-T specification. It must be a
+    :class:`NegotiationPerformative` member: the wire name (``"PROPOSE"``) is rejected here and
+    parsed by :meth:`from_wire`.
+
+    ``round`` and ``max_rounds`` are integers. The A2A transport keeps ``Message.metadata`` in a
+    protobuf ``Struct``, whose only number type is a double, so a context sent as ``round: 1``
+    arrives as ``round: 1.0``. The constructor therefore accepts integral numbers (``1`` and
+    ``1.0``) and stores them as ``int``; fractional numbers, strings and booleans are rejected.
+    Read an incoming context with :meth:`from_metadata` rather than converting the fields by hand.
 
     Attributes:
         id: unique identifier of the negotiation session, expected to be a UUID.
@@ -153,18 +162,93 @@ class NegotiationContext:
     def __post_init__(self) -> None:
         """Validate the context fields.
 
+        Integral numbers given for ``round`` and ``max_rounds`` (``1.0`` as read back from a
+        protobuf ``Struct``) are stored as ``int``.
+
         Raises:
-            ValueError: when the id is blank, the round is below 1, ``max_rounds`` is below 1, or
-                the performative is ``None``.
+            ValueError: when the id is not a non-blank string, ``round`` or ``max_rounds`` is not
+                an integral number (fractional numbers, strings and booleans included), the round
+                is below 1, ``max_rounds`` is below 1, or the performative is not a
+                :class:`NegotiationPerformative` (``None`` and strings such as ``"PROPOSE"``
+                included).
         """
-        if self.id is None or not self.id.strip():
+        if not isinstance(self.id, str) or not self.id.strip():
             raise ValueError("Negotiation context id must not be blank.")
+        # Frozen dataclass: normalise the integral fields in place (1.0 -> 1).
+        object.__setattr__(self, "round", _wire_int("round", self.round))
+        object.__setattr__(self, "max_rounds", _wire_int("maxRounds", self.max_rounds))
         if self.round < 1:
             raise ValueError(f"Negotiation context round must be a positive integer but was {self.round}.")
         if self.max_rounds < 1:
             raise ValueError(f"Negotiation context maxRounds must be a positive integer but was {self.max_rounds}.")
         if self.performative is None:
             raise ValueError("Negotiation context performative must not be null.")
+        if not isinstance(self.performative, NegotiationPerformative):
+            raise ValueError(
+                f"Negotiation context performative must be a NegotiationPerformative but was {self.performative!r}."
+            )
+
+    @classmethod
+    def from_metadata(cls, metadata: Mapping[str, object]) -> NegotiationContext | None:
+        """Read the negotiation context carried in the metadata of an incoming message.
+
+        This is the reader every receiver should use, so that all components treat the wire
+        values the same way: it accepts ``round`` and ``maxRounds`` as ``1`` or ``1.0`` (the
+        transport delivers the integers of :meth:`MetadataContent.build_metadata_content` as
+        integral doubles) and rejects fractional numbers, strings and booleans.
+
+        Args:
+            metadata: metadata map of the incoming message, as a plain mapping (for example
+                ``MessageToDict(message)["metadata"]`` or ``dict(message.metadata)``).
+
+        Returns:
+            the parsed context, or ``None`` when the metadata carries no ``negotiationContext``
+            entry (a non-negotiation message).
+
+        Raises:
+            ValueError: when a ``negotiationContext`` entry is present but malformed; see
+                :meth:`from_wire`.
+        """
+        raw = metadata.get(NEGOTIATION_CONTEXT_METADATA_KEY)
+        if raw is None:
+            return None
+        return cls.from_wire(raw)
+
+    @classmethod
+    def from_wire(cls, raw: object) -> NegotiationContext:
+        """Build a context from the nested ``negotiationContext`` map of the wire format.
+
+        The map holds ``id`` (non-blank string), ``round`` (integral number, at least 1),
+        ``maxRounds`` (integral number, at least 1; :attr:`DEFAULT_MAX_ROUNDS` when absent) and
+        ``performative`` (exact upper-case name of a :class:`NegotiationPerformative`).
+
+        Args:
+            raw: the value of the ``negotiationContext`` metadata entry.
+
+        Returns:
+            the parsed context, with ``round`` and ``max_rounds`` as ``int``.
+
+        Raises:
+            ValueError: when ``raw`` is not a map, a required field is missing, or a field does
+                not pass the checks above.
+        """
+        if not isinstance(raw, Mapping):
+            raise ValueError(f"Negotiation context must be a map but was {type(raw).__name__}.")
+        for field in ("id", "round", "performative"):
+            if field not in raw:
+                raise ValueError(f"Negotiation context is missing the {field!r} field.")
+        performative_value = raw["performative"]
+        performative = (
+            NegotiationPerformative.try_parse(performative_value) if isinstance(performative_value, str) else None
+        )
+        if performative is None:
+            raise ValueError(f"Negotiation context performative is not a known value: {performative_value!r}.")
+        return cls(
+            id=raw["id"],  # types are checked in __post_init__
+            round=raw["round"],
+            max_rounds=raw.get("maxRounds", cls.DEFAULT_MAX_ROUNDS),
+            performative=performative,
+        )
 
     @classmethod
     def of(cls, id: str, round: int, performative: NegotiationPerformative) -> NegotiationContext:
@@ -203,7 +287,8 @@ class NegotiationContext:
             context.
 
         Raises:
-            ValueError: when the performative is ``None``.
+            ValueError: when the performative is not a :class:`NegotiationPerformative`
+                (``None`` included).
         """
         return NegotiationContext(self.id, self.round, self.max_rounds, performative)
 
@@ -217,6 +302,24 @@ class NegotiationContext:
             ``True`` when the current round is greater than ``max_rounds``.
         """
         return self.round > self.max_rounds
+
+
+def _wire_int(field: str, value: object) -> int:
+    """Return ``value`` as an ``int`` when it is an integral number (``1`` or ``1.0``).
+
+    Protobuf ``Struct`` values have a single number type (double), so integers sent in A2A
+    metadata come back as integral floats. Booleans (an ``int`` subclass in Python), fractional
+    numbers, NaN, infinities and non-numbers are rejected.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"Negotiation context {field} must be an integer but was {value!r}.")
+    try:
+        integral = int(value)
+    except (OverflowError, ValueError):
+        raise ValueError(f"Negotiation context {field} must be an integer but was {value!r}.") from None
+    if integral != value:
+        raise ValueError(f"Negotiation context {field} must be an integer but was {value!r}.")
+    return integral
 
 
 @dataclass(frozen=True, slots=True)

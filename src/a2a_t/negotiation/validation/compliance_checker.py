@@ -71,6 +71,8 @@ __all__ = [
 _LOGGER = logging.getLogger(__name__)
 
 #: Shape every negotiation context id must have: 8-4-4-4-12 hexadecimal groups (Java ``UUID_PATTERN``).
+#: Apply it with ``fullmatch`` (Java ``Matcher.matches()``): with ``match``, the ``$`` also matches
+#: before a final newline, so an id with a trailing ``\n`` would pass.
 _UUID_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -189,8 +191,8 @@ class DefaultNegotiationComplianceChecker:
         return _log_result(NegotiationRuleCheckResult(not errors, tuple(errors)))
 
     def _collect_id_errors(self, id: str, errors: list[SlotValidationError]) -> None:
-        """Append the context-id rule error when the id does not match the UUID shape."""
-        if not _UUID_PATTERN.match(id):
+        """Append the context-id rule error when the whole id does not match the UUID shape."""
+        if not _UUID_PATTERN.fullmatch(id):
             facts = {"actual": id}
             errors.append(
                 SlotValidationError(
