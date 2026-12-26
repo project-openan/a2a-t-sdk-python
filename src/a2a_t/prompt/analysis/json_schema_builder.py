@@ -37,18 +37,27 @@ class AnalysisJsonSchemaBuilder:
         }
 
     def build_slot_extraction_schema(self, *, slot_schema: SlotSchema) -> dict[str, object]:
-        """Return the schema expected from slot extraction for a given slot schema."""
-        slot_names = [slot.name for slot in slot_schema.slots]
-        slot_properties = {slot.name: {"type": ["string", "null"]} for slot in slot_schema.slots}
+        """Return the schema expected from slot extraction for a given slot schema.
+
+        Derived slots are excluded from the schema so the model never spends output tokens on
+        values the SDK fills deterministically. ``slot_errors`` is optional and individual slot
+        keys are not required: the prompt asks the model to omit null-valued slots, and the
+        parser normalizes missing keys to null. Error items carry the flat ``slot_label`` /
+        ``actual`` fields while the legacy ``facts`` / ``message`` fields stay permitted for old
+        prompts and fixtures.
+        """
+        llm_slots = [slot for slot in slot_schema.slots if slot.derived is None]
+        slot_names = [slot.name for slot in llm_slots]
+        slot_properties = {slot.name: {"type": ["string", "null"]} for slot in llm_slots}
         return {
             "type": "object",
             "additionalProperties": False,
-            "required": ["slots", "slot_errors"],
+            "required": ["slots"],
             "properties": {
                 "slots": {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": slot_names,
+                    "required": [],
                     "properties": slot_properties,
                 },
                 "slot_errors": {
@@ -66,6 +75,8 @@ class AnalysisJsonSchemaBuilder:
                                 "missing_input",
                                 "invalid_value",
                             ]},
+                            "slot_label": {"type": "string"},
+                            "actual": {"type": "string"},
                             "facts": {"type": "object", "additionalProperties": {"type": "string"}},
                             "message": {"type": "string"},
                         },

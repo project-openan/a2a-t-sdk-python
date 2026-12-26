@@ -1728,6 +1728,7 @@ The SDK provides `env.example` as a sample configuration file. Copy it to `packa
 | `A2AT_LLM_TIMEOUT_SECONDS`            | LLM request timeout (seconds), sample value `60`; the provider default is used when empty    |
 | `A2AT_LLM_HISTORY_WINDOW`             | Number of conversation history messages to keep, default `10`                            |
 | `A2AT_LLM_REASONING_EFFORT`           | Reasoning effort; values `none`/`minimal`/`low`/`medium`/`high`/`xhigh`; not set when empty |
+| `A2AT_LLM_SLOT_EXTRACTION_REASONING_EFFORT` | Per-call reasoning effort override for the slot-extraction LLM call only; values `none`/`minimal`/`low`/`medium`/`high`/`xhigh`; when unset or empty the call keeps `A2AT_LLM_REASONING_EFFORT` (or the provider default) and no per-call value is sent; invalid values log a warning and are ignored |
 | `A2AT_LLM_SSL_VERIFY`                 | Whether to verify the TLS certificate chain and hostname of the LLM endpoint; setting `false` disables both; prefer importing a trusted CA, use only short-term in controlled environments, default `true` |
 | `A2AT_LLM_SESSION_MAX_TOTAL`          | Maximum total number of tracked sessions, default `300`                                 |
 | `A2AT_LLM_SESSION_MAX_PER_PROVIDER`   | Maximum number of tracked sessions per provider, default `100`                           |

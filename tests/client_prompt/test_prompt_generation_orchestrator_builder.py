@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 from a2a_t.common.prompt_resources import PromptResourceAccess
-from a2a_t.config.models import A2ATConfig, PromptRuntimeConfig
+from a2a_t.config.models import A2ATConfig, LlmRuntimeConfig, PromptRuntimeConfig
 
 
 class FakeRuntimeComponentsBuilder:
@@ -59,6 +59,12 @@ class FakeScenarioResolver:
 class FakeSlotExtractor:
     def __init__(self, *, llm_client: object) -> None:
         self.llm_client = llm_client
+
+
+class RecordingSlotExtractor:
+    def __init__(self, *, llm_client: object, reasoning_effort: str | None = None) -> None:
+        self.llm_client = llm_client
+        self.reasoning_effort = reasoning_effort
 
 
 class FakeOrchestrator:
@@ -137,3 +143,28 @@ def test_builder_passes_an_injected_resource_access_through() -> None:
 
     assert len(runtime_builder.calls) == 1
     assert runtime_builder.calls[0][1] is access
+
+
+def test_builder_passes_slot_extraction_reasoning_effort_only_when_configured() -> None:
+    from a2a_t.client.prompt_generation.prompt_generation_orchestrator_builder import (
+        PromptGenerationOrchestratorBuilder,
+    )
+
+    components = type("Components", (), {"resource_access": object()})()
+    runtime_builder = FakeRuntimeComponentsBuilder(components)
+    llm_client = object()
+    config = A2ATConfig(
+        prompt=PromptRuntimeConfig(local_root_dir="./default-root"),
+        llm=LlmRuntimeConfig(slot_extraction_reasoning_effort="none"),
+    )
+    builder = PromptGenerationOrchestratorBuilder(
+        runtime_components_builder=runtime_builder,
+        scenario_recognizer_cls=FakeScenarioRecognizer,
+        scenario_resolver_cls=FakeScenarioResolver,
+        slot_extractor_cls=RecordingSlotExtractor,
+        orchestrator_cls=FakeOrchestrator,
+    )
+
+    orchestrator = builder.build(config=config, llm_client=llm_client)
+
+    assert orchestrator.kwargs["slot_extractor"].reasoning_effort == "none"

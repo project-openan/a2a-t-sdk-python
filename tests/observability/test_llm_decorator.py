@@ -139,6 +139,64 @@ def test_structured_sets_llm_usage_stash() -> None:
         clear_llm_usage()
 
 
+def test_structured_works_with_legacy_inner_client_without_reasoning_effort() -> None:
+    class LegacyInner:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def structured(
+            self,
+            *,
+            messages: list[dict[str, str]],
+            json_schema: dict[str, Any],
+            temperature: float | None = None,
+            max_tokens: int | None = None,
+        ) -> LLMResponse:
+            self.calls += 1
+            return _response()
+
+    inner = LegacyInner()
+    decorator = A2ATLLMClientDecorator(inner)
+
+    try:
+        response = decorator.structured(messages=[], json_schema={})
+    finally:
+        clear_llm_usage()
+
+    assert inner.calls == 1
+    assert response.content == "{}"
+
+
+def test_structured_forwards_reasoning_effort_only_when_set() -> None:
+    class RecordingInner:
+        def __init__(self) -> None:
+            self.kwargs_calls: list[dict[str, Any]] = []
+
+        def structured(
+            self,
+            *,
+            messages: list[dict[str, str]],
+            json_schema: dict[str, Any],
+            temperature: float | None = None,
+            max_tokens: int | None = None,
+            **kwargs: Any,
+        ) -> LLMResponse:
+            self.kwargs_calls.append(kwargs)
+            return _response()
+
+    inner = RecordingInner()
+    decorator = A2ATLLMClientDecorator(inner)
+
+    try:
+        decorator.structured(messages=[], json_schema={}, reasoning_effort="none")
+        decorator.structured(messages=[], json_schema={})
+    finally:
+        clear_llm_usage()
+
+    assert inner.kwargs_calls[0] == {"reasoning_effort": "none"}
+    assert inner.kwargs_calls[1] == {}
+
+
 def test_structured_records_token_metric(metric_reader: InMemoryMetricReader) -> None:
     decorator = A2ATLLMClientDecorator(FakeLlmClient(_response()))
 

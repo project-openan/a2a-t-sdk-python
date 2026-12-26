@@ -38,7 +38,12 @@ SRC_ROOT = PROJECT_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from a2a_t.common.prompt_resources.models import SlotRange, SlotSchema, slot_schema_from_json_schema
+from a2a_t.common.prompt_resources.models import (
+    DerivedSlot,
+    SlotRange,
+    SlotSchema,
+    slot_schema_from_json_schema,
+)
 from a2a_t.core.standard_templates import SUBSCRIBE_INCIDENT_URI
 
 
@@ -125,6 +130,55 @@ def test_projection_defaults_every_field_when_the_property_schema_is_empty() -> 
     assert slot_schema.slots[0].allowed_values is None
     assert slot_schema.slots[0].range is None
     assert slot_schema.slots[0].pattern is None
+    assert slot_schema.slots[0].derived is None
+
+
+def test_projection_parses_x_a2at_derived_fixed_value_and_mapping() -> None:
+    data = {
+        "type": "object",
+        "properties": {
+            "fixed": {"type": "string", "x-a2at-derived": {"value": "constant text"}},
+            "mapped": {
+                "type": "string",
+                "x-a2at-derived": {"by": "operation_type", "values": {"Create": "long", "Modify": 2}},
+            },
+        },
+        "required": [],
+    }
+
+    slot_schema = slot_schema_from_json_schema(data, scenario_code="scenario")
+
+    assert slot_schema.slots[0].derived == DerivedSlot(value="constant text")
+    assert slot_schema.slots[1].derived == DerivedSlot(
+        by="operation_type",
+        values={"Create": "long", "Modify": "2"},
+    )
+
+
+@pytest.mark.parametrize(
+    "raw_derived",
+    [
+        None,
+        "value",
+        {},
+        {"value": ""},
+        {"value": "   "},
+        {"by": "operation_type"},
+        {"by": "operation_type", "values": {}},
+        {"by": "operation_type", "values": ["Create"]},
+        {"by": "", "values": {"Create": "long"}},
+        {"value": 123},
+    ],
+)
+def test_projection_ignores_invalid_x_a2at_derived(raw_derived: object) -> None:
+    property_schema: dict[str, object] = {"type": "string"}
+    if raw_derived is not None:
+        property_schema["x-a2at-derived"] = raw_derived
+    data = {"type": "object", "properties": {"slot": property_schema}, "required": []}
+
+    slot_schema = slot_schema_from_json_schema(data, scenario_code="scenario")
+
+    assert slot_schema.slots[0].derived is None
 
 
 def test_projection_yields_no_slots_without_a_properties_object() -> None:

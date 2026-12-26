@@ -75,7 +75,10 @@ class PromptGenerationOrchestratorBuilder:
             resource_access=components.resource_access,
             scenario_recognizer=scenario_recognizer,
         )
-        slot_extractor = self._slot_extractor_cls(llm_client=llm_client)
+        extractor_kwargs: dict[str, Any] = {"llm_client": llm_client}
+        if config.llm.slot_extraction_reasoning_effort is not None:
+            extractor_kwargs["reasoning_effort"] = config.llm.slot_extraction_reasoning_effort
+        slot_extractor = self._slot_extractor_cls(**extractor_kwargs)
 
         return self._orchestrator_cls(  # type: ignore[no-any-return]
             config=config.prompt,

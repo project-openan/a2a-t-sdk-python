@@ -93,6 +93,21 @@ class SlotRange:
     max: float | int | None
 
 
+@dataclass(frozen=True, slots=True)
+class DerivedSlot:
+    """Describe a slot value derived deterministically instead of by the LLM.
+
+    Attributes:
+        value: fixed slot value, independent of the other extracted slots.
+        by: name of the source slot whose extracted value selects one of ``values``.
+        values: mapping from source slot value to derived slot value.
+    """
+
+    value: str | None = None
+    by: str | None = None
+    values: dict[str, str] | None = None
+
+
 @dataclass(slots=True)
 class SlotDefinition:
     """Describe one slot expected by a scenario template.
@@ -108,6 +123,7 @@ class SlotDefinition:
         allowed_values: closed set of acceptable values; ``None`` when the slot is open.
         range: numeric range constraint; ``None`` when the slot carries none.
         pattern: regular expression the value must match; ``None`` when unconstrained.
+        derived: deterministic derivation metadata; ``None`` when the LLM extracts the slot.
     """
 
     name: str
@@ -119,6 +135,7 @@ class SlotDefinition:
     allowed_values: list[object] | None
     range: SlotRange | None
     pattern: str | None
+    derived: DerivedSlot | None = None
 
 
 @dataclass(slots=True)
@@ -207,4 +224,27 @@ def _slot_definition_from_property(
         allowed_values=allowed_values,
         range=slot_range,
         pattern=str(property_schema["pattern"]) if property_schema.get("pattern") is not None else None,
+        derived=_derived_slot_from_property(property_schema.get("x-a2at-derived")),
     )
+
+
+def _derived_slot_from_property(raw_derived: object) -> DerivedSlot | None:
+    """Parse the optional ``x-a2at-derived`` extension of a slot property.
+
+    A non-empty ``value`` declares a fixed slot value. Otherwise a non-empty ``by`` source slot
+    name plus a non-empty mapping ``values`` declares a deterministic value mapping. Anything
+    else is ignored so slot resources without usable derivation metadata keep LLM extraction.
+    """
+    if not isinstance(raw_derived, Mapping):
+        return None
+
+    fixed_value = raw_derived.get("value")
+    if isinstance(fixed_value, str) and fixed_value.strip():
+        return DerivedSlot(value=fixed_value)
+
+    source = raw_derived.get("by")
+    raw_values = raw_derived.get("values")
+    if not isinstance(source, str) or not source.strip() or not isinstance(raw_values, Mapping) or not raw_values:
+        return None
+    values = {str(key): str(value) for key, value in raw_values.items()}
+    return DerivedSlot(by=source, values=values)
