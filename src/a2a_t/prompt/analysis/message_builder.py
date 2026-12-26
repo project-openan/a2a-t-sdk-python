@@ -90,6 +90,7 @@ class AnalysisMessageBuilder:
                 f"  value_constraint: {slot.value_constraint}"
             )
             for slot in slot_schema.slots
+            if slot.derived is None
         ]
         sections = [
             f"[user_prompt]\n{user_prompt}",

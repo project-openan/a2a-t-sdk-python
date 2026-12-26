@@ -20,7 +20,7 @@
 from __future__ import annotations
 
 from a2a_t.common.prompt_resources import PromptResourceAccess
-from a2a_t.config.models import A2ATConfig, PromptRuntimeConfig
+from a2a_t.config.models import A2ATConfig, LlmRuntimeConfig, PromptRuntimeConfig
 
 
 class FakeRuntimeComponentsBuilder:
@@ -59,6 +59,12 @@ class FakeScenarioResolver:
 class FakeSlotExtractor:
     def __init__(self, *, llm_client: object) -> None:
         self.llm_client = llm_client
+
+
+class RecordingSlotExtractor:
+    def __init__(self, *, llm_client: object, reasoning_effort: str | None = None) -> None:
+        self.llm_client = llm_client
+        self.reasoning_effort = reasoning_effort
 
 
 class FakeOrchestrator:
@@ -189,3 +195,29 @@ def test_builder_injects_logger_into_orchestrator() -> None:
     )
 
     assert orchestrator.kwargs["logger"] is logger
+
+
+def test_builder_passes_slot_extraction_reasoning_effort_only_when_configured() -> None:
+    from a2a_t.server.prompt_compliance.prompt_compliance_orchestrator_builder import (
+        PromptComplianceOrchestratorBuilder,
+    )
+
+    components = _components()
+    runtime_builder = FakeRuntimeComponentsBuilder(components)
+    llm_client = object()
+    builder = PromptComplianceOrchestratorBuilder(
+        runtime_components_builder=runtime_builder,
+        scenario_recognizer_cls=FakeScenarioRecognizer,
+        scenario_resolver_cls=FakeScenarioResolver,
+        slot_extractor_cls=RecordingSlotExtractor,
+        semantic_validator_cls=FakeSemanticValidator,
+        orchestrator_cls=FakeOrchestrator,
+    )
+    config = A2ATConfig(
+        prompt=PromptRuntimeConfig(local_root_dir="./default-root"),
+        llm=LlmRuntimeConfig(slot_extraction_reasoning_effort="none"),
+    )
+
+    orchestrator = builder.build(config=config, llm_client=llm_client)
+
+    assert orchestrator.kwargs["extractor"].reasoning_effort == "none"

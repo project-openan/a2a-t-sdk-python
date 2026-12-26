@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 #: Configuration key carrying the LLM retry attempt limit (Java ``A2ATConfigKeys.Llm.MAX_ATTEMPTS``).
 LLM_MAX_ATTEMPTS_KEY: Final[str] = "A2AT_LLM_MAX_ATTEMPTS"
 
+#: Configuration key overriding the reasoning effort of the slot-extraction LLM call only.
+LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY: Final[str] = "A2AT_LLM_SLOT_EXTRACTION_REASONING_EFFORT"
+
 #: Default prompt resource source type since the 1.1.0 release flip (D10 step 2, Java
 #: ``PromptRuntimeConfig.DEFAULT_SOURCE_TYPE`` = ``classpath``): out-of-the-box reads resolve to the
 #: installed package resources. Users restoring the pre-1.1.0 behavior set
@@ -119,9 +122,12 @@ class LlmRuntimeConfig:
     Attributes:
         max_attempts: maximum number of attempts of one retryable LLM step, always within
             ``[LLM_MAX_ATTEMPTS_LOWER_BOUND, LLM_MAX_ATTEMPTS_UPPER_BOUND]``.
+        slot_extraction_reasoning_effort: optional per-call reasoning effort for the
+            slot-extraction LLM call only; ``None`` keeps the client-level setting.
     """
 
     max_attempts: int = DEFAULT_LLM_MAX_ATTEMPTS
+    slot_extraction_reasoning_effort: str | None = None
 
     def __post_init__(self) -> None:
         """Clamp the attempt limit into the allowed bounds, mirroring the Java parser warnings."""
@@ -158,21 +164,28 @@ class LlmRuntimeConfig:
         Returns:
             the resolved LLM runtime config.
         """
-        raw_value = (values or {}).get(LLM_MAX_ATTEMPTS_KEY)
-        if raw_value is None or not raw_value.strip():
-            return cls(DEFAULT_LLM_MAX_ATTEMPTS)
-        trimmed = raw_value.strip()
-        try:
-            return cls(int(trimmed))
-        except ValueError:
-            logger.warning(
-                "LLM max attempts value is not a valid integer, falling back to default. key=%s raw_value=%s "
-                "default_value=%s",
-                LLM_MAX_ATTEMPTS_KEY,
-                trimmed,
-                DEFAULT_LLM_MAX_ATTEMPTS,
-            )
-            return cls(DEFAULT_LLM_MAX_ATTEMPTS)
+        mapping = values or {}
+        raw_value = mapping.get(LLM_MAX_ATTEMPTS_KEY)
+        max_attempts = DEFAULT_LLM_MAX_ATTEMPTS
+        if raw_value is not None and raw_value.strip():
+            trimmed = raw_value.strip()
+            try:
+                max_attempts = int(trimmed)
+            except ValueError:
+                logger.warning(
+                    "LLM max attempts value is not a valid integer, falling back to default. key=%s raw_value=%s "
+                    "default_value=%s",
+                    LLM_MAX_ATTEMPTS_KEY,
+                    trimmed,
+                    DEFAULT_LLM_MAX_ATTEMPTS,
+                )
+                max_attempts = DEFAULT_LLM_MAX_ATTEMPTS
+        return cls(
+            max_attempts=max_attempts,
+            slot_extraction_reasoning_effort=_parse_slot_extraction_reasoning_effort(
+                mapping.get(LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY)
+            ),
+        )
 
     @classmethod
     def from_env(cls) -> "LlmRuntimeConfig":
@@ -182,6 +195,29 @@ class LlmRuntimeConfig:
             the resolved LLM runtime config.
         """
         return cls.from_mapping(os.environ)
+
+
+def _parse_slot_extraction_reasoning_effort(raw_value: str | None) -> str | None:
+    """Parse the optional per-call slot-extraction reasoning effort.
+
+    Missing or blank values stay unset. A non-blank value is trimmed and lower-cased and must be
+    one of the accepted reasoning efforts; invalid values log a warning and resolve to ``None``
+    (tolerant config-loading style, unlike the strict provider-level ``A2AT_LLM_REASONING_EFFORT``).
+    """
+    if raw_value is None or not raw_value.strip():
+        return None
+    from a2a_t.llm.config_loader import coerce_reasoning_effort
+    from a2a_t.llm.errors import LLMConfigError
+
+    try:
+        return coerce_reasoning_effort(raw_value)
+    except LLMConfigError:
+        logger.warning(
+            "Invalid slot extraction reasoning effort, ignoring it. key=%s raw_value=%s",
+            LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY,
+            raw_value.strip(),
+        )
+        return None
 
 
 @dataclass

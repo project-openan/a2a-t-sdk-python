@@ -92,3 +92,21 @@ def test_default_package_resources_include_the_negotiation_prompts(analysis_acti
 
     assert system_prompt.strip(), analysis_action
     assert user_prompt.strip(), analysis_action
+
+
+@pytest.mark.parametrize("language", ["zh-CN", "en-US"], ids=lambda language: language)
+def test_slot_extraction_prompts_teach_the_named_compact_contract(language: str) -> None:
+    system_prompt = ACCESS.load_prompt("slot_extraction", language, "system.md")
+    user_prompt = ACCESS.load_prompt("slot_extraction", language, "user.md")
+
+    for text in (system_prompt, user_prompt):
+        assert '"slots"' in text
+        assert "slot_errors" in text
+        assert "slot_label" in text
+        assert "actual" in text
+        assert "[" + '"np"' not in text
+        assert "[" + '"cv"' not in text
+        assert "[" + '"iu"' not in text
+    for code in ("slot.not_provided", "slot.constraint_violated", "slot.intent_unclear"):
+        assert code in system_prompt
+    assert "null" in system_prompt
