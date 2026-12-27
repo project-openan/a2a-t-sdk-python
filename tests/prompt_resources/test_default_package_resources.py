@@ -110,3 +110,6 @@ def test_slot_extraction_prompts_teach_the_named_compact_contract(language: str)
     for code in ("slot.not_provided", "slot.constraint_violated", "slot.intent_unclear"):
         assert code in system_prompt
     assert "null" in system_prompt
+    assert '"slot_errors":[]' in user_prompt
+    assert "slot_errors" in system_prompt
+    assert "[]" in system_prompt

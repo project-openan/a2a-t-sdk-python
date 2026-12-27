@@ -405,7 +405,7 @@ class SlotExtractorTest(unittest.TestCase):
         result = _extract(extractor, slot_schema=slot_schema)
 
         schema = llm_client.calls[0]["json_schema"]
-        self.assertEqual(schema["required"], ["slots"])
+        self.assertEqual(schema["required"], ["slots", "slot_errors"])
         slots_schema = schema["properties"]["slots"]
         self.assertEqual(slots_schema["required"], [])
         self.assertEqual(sorted(slots_schema["properties"]), ["additional_notes", "site"])

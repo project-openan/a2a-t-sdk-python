@@ -40,11 +40,12 @@ class AnalysisJsonSchemaBuilder:
         """Return the schema expected from slot extraction for a given slot schema.
 
         Derived slots are excluded from the schema so the model never spends output tokens on
-        values the SDK fills deterministically. ``slot_errors`` is optional and individual slot
-        keys are not required: the prompt asks the model to omit null-valued slots, and the
-        parser normalizes missing keys to null. Error items carry the flat ``slot_label`` /
-        ``actual`` fields while the legacy ``facts`` / ``message`` fields stay permitted for old
-        prompts and fixtures.
+        values the SDK fills deterministically. Individual slot keys are not required: the prompt
+        asks the model to omit null-valued slots, and the parser normalizes missing keys to null.
+        ``slot_errors`` is required so the model always emits an explicit error check (``[]`` when
+        no error is triggered); the parser still accepts a missing key for legacy prompts and
+        fixtures. Error items carry the flat ``slot_label`` / ``actual`` fields while the legacy
+        ``facts`` / ``message`` fields stay permitted for old prompts and fixtures.
         """
         llm_slots = [slot for slot in slot_schema.slots if slot.derived is None]
         slot_names = [slot.name for slot in llm_slots]
@@ -52,7 +53,7 @@ class AnalysisJsonSchemaBuilder:
         return {
             "type": "object",
             "additionalProperties": False,
-            "required": ["slots"],
+            "required": ["slots", "slot_errors"],
             "properties": {
                 "slots": {
                     "type": "object",

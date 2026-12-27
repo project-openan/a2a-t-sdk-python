@@ -15,11 +15,11 @@ If explicit information for the same slot is scattered across multiple places, m
 - Format-anomalous content (invalid dates, meaningless characters, and the like) is extracted as-is with no error entry; the validation stage decides
 
 ## Example Output
-Return compact JSON. Omit null-valued slot keys and omit `slot_errors` when there are no errors.
+Return compact JSON. Omit null-valued slot keys. Always include `slot_errors` (an empty array `[]` when there are no errors).
 
 ### Example 1: no errors
 ```json
-{"slots":{"incident_name":"[\"eth-los\"]","incident_level":"[\"critical\",\"major\"]"}}
+{"slots":{"incident_name":"[\"eth-los\"]","incident_level":"[\"critical\",\"major\"]"},"slot_errors":[]}
 ```
 
 ### Example 2: required slot not extracted
