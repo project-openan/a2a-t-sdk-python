@@ -28,7 +28,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 
-from a2a_t.common.prompt_resources.models import DerivedSlot, SlotDefinition, SlotSchema
+from a2a_t.common.prompt_resources.models import SlotDefinition, SlotSchema
 from a2a_t.llm.models import LLMResponse
 from a2a_t.prompt.common.models import PromptReference
 from a2a_t.prompt.validation.models import SlotValidationError
@@ -87,7 +87,6 @@ def _slot(
     name: str,
     *,
     required: bool = False,
-    derived: DerivedSlot | None = None,
 ) -> SlotDefinition:
     return SlotDefinition(
         name=name,
@@ -99,7 +98,6 @@ def _slot(
         allowed_values=None,
         range=None,
         pattern=None,
-        derived=derived,
     )
 
 
@@ -386,19 +384,16 @@ class SlotExtractorTest(unittest.TestCase):
     # Named contract: schema shape, optional slot_errors, flat error objects
     # ------------------------------------------------------------------
 
-    def test_schema_uses_named_slots_optional_errors_flat_fields_and_hides_derived_slots(self) -> None:
+    def test_schema_uses_named_slots_required_errors_and_flat_fields(self) -> None:
         from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
 
-        llm_client = FakeLLMClient(
-            '{"slots":{"site":"Site A","additional_notes":null,"derived_summary":"kept"}}'
-        )
+        llm_client = FakeLLMClient('{"slots":{"site":"Site A","additional_notes":null},"slot_errors":[]}')
         extractor = SlotExtractor(llm_client=llm_client)
         slot_schema = SlotSchema(
             scenario_code="ran-energy-saving",
             slots=[
                 _slot("site", required=True),
                 _slot("additional_notes"),
-                _slot("derived_summary", derived=DerivedSlot(value="fixed summary")),
             ],
         )
 
@@ -417,9 +412,9 @@ class SlotExtractorTest(unittest.TestCase):
         self.assertIn("message", error_props)
         self.assertEqual(schema["properties"]["slot_errors"]["items"]["required"], ["slot_name", "code"])
         user_content = llm_client.calls[0]["messages"][1]["content"]
-        self.assertNotIn("derived_summary", user_content)
-        # A legacy prompt may still return a derived slot value; the non-empty value is kept.
-        self.assertEqual(result.slots["derived_summary"], "kept")
+        self.assertIn("name: additional_notes", user_content)
+        self.assertIn("name: site", user_content)
+        self.assertEqual(result.slots, {"site": "Site A", "additional_notes": None})
 
     def test_slot_errors_key_may_be_omitted_or_null(self) -> None:
         from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
@@ -503,25 +498,6 @@ class SlotExtractorTest(unittest.TestCase):
                 slot_schema=slot_schema,
             )
 
-    def test_slot_error_may_reference_a_derived_slot_name(self) -> None:
-        from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
-
-        slot_schema = SlotSchema(
-            scenario_code="ran-energy-saving",
-            slots=[_slot("derived_summary", derived=DerivedSlot(value="fixed"))],
-        )
-        content = (
-            '{"slots":{},"slot_errors":[{"slot_name":"derived_summary",'
-            '"code":"slot.not_provided","slot_label":"Summary"}]}'
-        )
-
-        result = _extract(
-            SlotExtractor(llm_client=FakeLLMClient(content)),
-            slot_schema=slot_schema,
-        )
-
-        self.assertEqual(result.slot_errors[0].slot_name, "derived_summary")
-
     # ------------------------------------------------------------------
     # Per-call reasoning effort opt-in
     # ------------------------------------------------------------------
@@ -565,102 +541,6 @@ class SlotExtractorTest(unittest.TestCase):
         )
 
         self.assertNotIn("reasoning_effort", llm_client.kwargs_calls[0])
-
-    # ------------------------------------------------------------------
-    # x-a2at-derived deterministic filling
-    # ------------------------------------------------------------------
-
-    def test_derived_fixed_value_is_filled_when_llm_returns_null(self) -> None:
-        from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
-
-        slot_schema = SlotSchema(
-            scenario_code="ran-energy-saving",
-            slots=[
-                _slot("site", required=True),
-                _slot("expected_output", derived=DerivedSlot(value="fixed report")),
-            ],
-        )
-        result = _extract(
-            SlotExtractor(llm_client=FakeLLMClient('{"slots":{"site":"Site A"}}')),
-            slot_schema=slot_schema,
-        )
-
-        self.assertEqual(result.slots["expected_output"], "fixed report")
-
-    def test_derived_mapping_matches_exact_trim_and_casefold(self) -> None:
-        from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
-
-        slot_schema = SlotSchema(
-            scenario_code="ran-energy-saving",
-            slots=[
-                _slot("operation_type"),
-                _slot(
-                    "task_description",
-                    derived=DerivedSlot(by="operation_type", values={"Create": "long", "Modify": "short"}),
-                ),
-            ],
-        )
-        expected = {
-            "Create": "long",
-            "  Modify ": "short",
-            "create": "long",
-            "MODIFY": "short",
-        }
-        for source, derived_value in expected.items():
-            content = f'{{"slots":{{"operation_type":"{source}","task_description":null}}}}'
-            result = _extract(
-                SlotExtractor(llm_client=FakeLLMClient(content)),
-                slot_schema=slot_schema,
-            )
-            self.assertEqual(result.slots["task_description"], derived_value, source)
-
-        unmatched = '{"slots":{"operation_type":"Delete","task_description":null}}'
-        result = _extract(
-            SlotExtractor(llm_client=FakeLLMClient(unmatched)),
-            slot_schema=slot_schema,
-        )
-        self.assertIsNone(result.slots["task_description"])
-
-    def test_derived_source_missing_keeps_none_and_existing_value_is_preserved(self) -> None:
-        from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
-
-        slot_schema = SlotSchema(
-            scenario_code="ran-energy-saving",
-            slots=[
-                _slot("operation_type"),
-                _slot("task_description", derived=DerivedSlot(by="operation_type", values={"Create": "long"})),
-            ],
-        )
-        missing = '{"slots":{"operation_type":null,"task_description":null}}'
-        result = _extract(
-            SlotExtractor(llm_client=FakeLLMClient(missing)),
-            slot_schema=slot_schema,
-        )
-        self.assertIsNone(result.slots["task_description"])
-
-        present = '{"slots":{"operation_type":"Create","task_description":"legacy value"}}'
-        result = _extract(
-            SlotExtractor(llm_client=FakeLLMClient(present)),
-            slot_schema=slot_schema,
-        )
-        self.assertEqual(result.slots["task_description"], "legacy value")
-
-    def test_derived_slots_resolve_chains_regardless_of_schema_order(self) -> None:
-        from a2a_t.prompt.analysis.slot_extractor import SlotExtractor
-
-        slot_schema = SlotSchema(
-            scenario_code="ran-energy-saving",
-            slots=[
-                _slot("second", derived=DerivedSlot(by="first", values={"X": "Y"})),
-                _slot("first", derived=DerivedSlot(value="X")),
-            ],
-        )
-        result = _extract(
-            SlotExtractor(llm_client=FakeLLMClient('{"slots":{}}')),
-            slot_schema=slot_schema,
-        )
-
-        self.assertEqual(result.slots, {"second": "Y", "first": "X"})
 
 
 if __name__ == "__main__":

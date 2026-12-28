@@ -39,17 +39,15 @@ class AnalysisJsonSchemaBuilder:
     def build_slot_extraction_schema(self, *, slot_schema: SlotSchema) -> dict[str, object]:
         """Return the schema expected from slot extraction for a given slot schema.
 
-        Derived slots are excluded from the schema so the model never spends output tokens on
-        values the SDK fills deterministically. Individual slot keys are not required: the prompt
-        asks the model to omit null-valued slots, and the parser normalizes missing keys to null.
-        ``slot_errors`` is required so the model always emits an explicit error check (``[]`` when
-        no error is triggered); the parser still accepts a missing key for legacy prompts and
-        fixtures. Error items carry the flat ``slot_label`` / ``actual`` fields while the legacy
-        ``facts`` / ``message`` fields stay permitted for old prompts and fixtures.
+        Individual slot keys are not required: the prompt asks the model to omit null-valued
+        slots, and the parser normalizes missing keys to null. ``slot_errors`` is required so the
+        model always emits an explicit error check (``[]`` when no error is triggered); the parser
+        still accepts a missing key for legacy prompts and fixtures. Error items carry the flat
+        ``slot_label`` / ``actual`` fields while the legacy ``facts`` / ``message`` fields stay
+        permitted for old prompts and fixtures.
         """
-        llm_slots = [slot for slot in slot_schema.slots if slot.derived is None]
-        slot_names = [slot.name for slot in llm_slots]
-        slot_properties = {slot.name: {"type": ["string", "null"]} for slot in llm_slots}
+        slot_names = [slot.name for slot in slot_schema.slots]
+        slot_properties = {slot.name: {"type": ["string", "null"]} for slot in slot_schema.slots}
         return {
             "type": "object",
             "additionalProperties": False,

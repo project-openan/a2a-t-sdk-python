@@ -17,14 +17,7 @@
       "examples": [
         "Based on [Task Object](#task-object) and [Task Context](#task-context), execute the energy-saving task to achieve the goal defined in [Task Target](#task-target), and return the wireless network energy saving result in the format defined in [Expected Output](#expected-output)."
       ],
-      "x-a2at-value-constraint": "When the type is [Create]: Based on [Task Object](#task-object) and [Task Context](#task-context), execute the energy-saving task to achieve the goal defined in [Task Target](#task-target), and return the wireless network energy saving result in the format defined in [Expected Output](#expected-output). When the type is [Modify]: Based on [Task Object](#task-object) and [Task Context](#task-context), execute the energy-saving task to achieve the goal defined in [Task Target](#task-target). The value must always be non-null. Output the fixed text verbatim; there is no need to replace [Task Object](#task-object), [Task Context](#task-context), [Task Target](#task-target) or [Expected Output](#expected-output) with actual slot values — these are in-document anchor links, not placeholders.",
-      "x-a2at-derived": {
-        "by": "operation_type",
-        "values": {
-          "Create": "Based on [Task Object](#task-object) and [Task Context](#task-context), execute the energy-saving task to achieve the goal defined in [Task Target](#task-target), and return the wireless network energy saving result in the format defined in [Expected Output](#expected-output).",
-          "Modify": "Based on [Task Object](#task-object) and [Task Context](#task-context), execute the energy-saving task to achieve the goal defined in [Task Target](#task-target)."
-        }
-      }
+      "x-a2at-value-constraint": "When the type is [Create]: Based on [Task Object](#task-object) and [Task Context](#task-context), execute the energy-saving task to achieve the goal defined in [Task Target](#task-target), and return the wireless network energy saving result in the format defined in [Expected Output](#expected-output). When the type is [Modify]: Based on [Task Object](#task-object) and [Task Context](#task-context), execute the energy-saving task to achieve the goal defined in [Task Target](#task-target). The value must always be non-null. Output the fixed text verbatim; there is no need to replace [Task Object](#task-object), [Task Context](#task-context), [Task Target](#task-target) or [Expected Output](#expected-output) with actual slot values — these are in-document anchor links, not placeholders."
     },
     "task_object": {
       "type": "string",
@@ -56,10 +49,7 @@
       "examples": [
         ""
       ],
-      "x-a2at-value-constraint": "Basic information about the intent execution result: area, intent goal achievement status. Detailed information about the intent execution result: energy saving gain achievement status (current energy saving gain goal, actual energy saving gain percentage, target adjustment suggestions), rate goal achievement status (current rate goal, actual rate, target adjustment suggestions).",
-      "x-a2at-derived": {
-        "value": "- Basic information about the intent execution result, including:\n  - Area\n  - Intent goal achievement status\n- Detailed information about the intent execution result, including:\n  - Energy saving gain achievement status, current energy saving gain goal, actual energy saving gain percentage, target adjustment suggestions\n  - Rate goal achievement status, current rate goal, actual rate, target adjustment suggestions"
-      }
+      "x-a2at-value-constraint": "Basic information about the intent execution result: area, intent goal achievement status. Detailed information about the intent execution result: energy saving gain achievement status (current energy saving gain goal, actual energy saving gain percentage, target adjustment suggestions), rate goal achievement status (current rate goal, actual rate, target adjustment suggestions)."
     }
   },
   "required": [

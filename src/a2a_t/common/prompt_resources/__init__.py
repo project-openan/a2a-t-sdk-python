@@ -29,7 +29,6 @@ from .catalog import PromptTemplateCatalog, TemplateQueryService, extract_descri
 from .models import (
     SOURCE_LOCAL,
     SOURCE_PACKAGED,
-    DerivedSlot,
     PromptMessages,
     PromptTemplate,
     ScenarioDefinition,
@@ -61,7 +60,6 @@ __all__ = [
     "ScenarioDefinition",
     "SOURCE_LOCAL",
     "SOURCE_PACKAGED",
-    "DerivedSlot",
     "SlotDefinition",
     "SlotRange",
     "SlotSchema",

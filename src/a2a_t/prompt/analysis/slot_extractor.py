@@ -26,7 +26,6 @@ from a2a_t.common.prompt_resources.models import SlotSchema
 from a2a_t.prompt.common.models import PromptReference
 from a2a_t.prompt.validation.models import SlotValidationError
 
-from .derived_slots import resolve_derived_slots
 from .errors import SlotExtractionError
 from .json_schema_builder import AnalysisJsonSchemaBuilder
 from .message_builder import AnalysisMessageBuilder
@@ -79,20 +78,14 @@ class SlotExtractor:
     ) -> SlotExtractionResult:
         """Run slot extraction and normalize the structured LLM response.
 
-        Slots carrying ``x-a2at-derived`` metadata are hidden from the LLM prompt and JSON schema
-        and filled deterministically after parsing. The optional ``data_schema`` describes the
-        meaning of each structured input field and is appended to the extraction user message
-        (Java ``extractSlots(input, code, language, dataSchema)`` — the schema-guided variant of
-        the metadata-content generation APIs).
+        The optional ``data_schema`` describes the meaning of each structured input field and is
+        appended to the extraction user message (Java ``extractSlots(input, code, language,
+        dataSchema)`` — the schema-guided variant of the metadata-content generation APIs).
         """
-        llm_slot_schema = SlotSchema(
-            scenario_code=slot_schema.scenario_code,
-            slots=[slot for slot in slot_schema.slots if slot.derived is None],
-        )
         messages = self._message_builder.build_slot_extraction_messages(
             normalized_input=normalized_input,
             reference=reference,
-            slot_schema=llm_slot_schema,
+            slot_schema=slot_schema,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             template_text=template_text,
@@ -101,7 +94,7 @@ class SlotExtractor:
         call_kwargs: dict[str, Any] = {
             "messages": messages,
             "json_schema": self._json_schema_builder.build_slot_extraction_schema(
-                slot_schema=llm_slot_schema
+                slot_schema=slot_schema
             ),
         }
         # Only pass the per-call override when configured: custom LLMClient implementations
@@ -136,8 +129,8 @@ class SlotExtractor:
         for definition in slot_schema.slots:
             slot_name = definition.name
             if slot_name not in slots:
-                # Derived slots are hidden from the LLM schema unless a legacy prompt still asks
-                # for them; LLM slots may be omitted when null (null-key omission contract).
+                # Slots may be omitted when null (null-key omission contract); normalize to null
+                # so downstream validation reports required-slot errors consistently.
                 normalized_slots[slot_name] = None
                 continue
             slot_value = slots[slot_name]
@@ -157,8 +150,7 @@ class SlotExtractor:
             )
             for item in raw_slot_errors
         ]
-        resolved_slots = resolve_derived_slots(normalized_slots=normalized_slots, slot_schema=slot_schema)
-        return SlotExtractionResult(slots=resolved_slots, slot_errors=slot_errors)
+        return SlotExtractionResult(slots=normalized_slots, slot_errors=slot_errors)
 
     def _build_slot_error(
         self,
