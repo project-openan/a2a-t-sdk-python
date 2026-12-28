@@ -281,9 +281,8 @@ class OpenAIClient(LLMClient):
         ``response_format: json_object``:
         1. Markdown code fences: `````json\\n{...}\\n````` or `````\\n{...}\\n`````.
         2. Leading/trailing prose around the JSON object.
-        3. Nested braces inside string values (tracked via a depth counter that
-           respects string/escape state so braces inside strings do not close the
-           object prematurely).
+        3. Nested braces inside string values, invalid ``{...}`` blocks before the real
+           object and an unclosed ``{`` in the prose before it.
         """
         text = content.strip()
         # Strip markdown code fences.
@@ -300,43 +299,21 @@ class OpenAIClient(LLMClient):
             return text
         except json.JSONDecodeError:
             pass
-        # Slow path: scan for the outermost { ... } using a depth counter that
-        # respects string/escape state.
+        # Slow path: decode from each "{" in turn and return the first complete JSON object.
+        # raw_decode handles strings, escapes and nesting, so braces inside string values,
+        # invalid blocks before the real object and an unclosed "{" in leading prose
+        # ("Thinking {draft... {"k": 1}") are all skipped.
+        decoder = json.JSONDecoder()
         start = text.find("{")
-        if start == -1:
-            return None
-        depth = 0
-        in_string = False
-        escaped = False
-        i = start
-        while i < len(text):
-            ch = text[i]
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = not in_string
-            elif not in_string and ch == "{":
-                depth += 1
-            elif not in_string and ch == "}" and depth > 0:
-                depth -= 1
-                if depth == 0:
-                    candidate = text[start:i + 1]
-                    try:
-                        json.loads(candidate)
-                        return candidate
-                    except json.JSONDecodeError:
-                        # Keep scanning for a later valid object, from the next "{" after
-                        # this balanced block, with fresh string/escape state.
-                        start = text.find("{", i + 1)
-                        if start == -1:
-                            return None
-                        in_string = False
-                        escaped = False
-                        i = start
-                        continue
-            i += 1
+        while start != -1:
+            try:
+                value, end = decoder.raw_decode(text, start)
+            except json.JSONDecodeError:
+                pass
+            else:
+                if isinstance(value, dict):
+                    return text[start:end]
+            start = text.find("{", start + 1)
         return None
 
     def _extract_message_text(self, response: Any) -> str:

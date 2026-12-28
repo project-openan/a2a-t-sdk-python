@@ -117,6 +117,9 @@ class OpenAIClientTest(unittest.TestCase):
             '```json\n{"k": 1}\n```': '{"k": 1}',
             "no object here": None,
             "{bad} {also bad}": None,
+            'Thinking {draft without a closing brace {"k": 1}': '{"k": 1}',
+            '{"outer": bad, "inner": {"k": 1}}': '{"k": 1}',
+            'prefix [1, 2] {"k": [1, 2]} suffix': '{"k": [1, 2]}',
         }
         for content, expected in cases.items():
             with self.subTest(content=content):
