@@ -27,4 +27,4 @@ Return compact JSON. Omit null-valued slot keys. Always include `slot_errors` (a
 {"slots":{"incident_name":"[\"eth-los\"]","incident_level":"[\"critical\",\"major\"]"},"slot_errors":[{"slot_name":"extra_incident_subscription_condition","code":"slot.not_provided","slot_label":"Subscribe Condition"}]}
 ```
 
-Process the input now and return your extraction result.
+Process the input now and return your extraction result as a single-line compact JSON object with no newlines or indentation and no spaces around JSON punctuation; never include legacy `facts` or `message` fields.

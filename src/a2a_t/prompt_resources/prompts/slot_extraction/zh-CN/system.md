@@ -10,6 +10,15 @@
 - `slot_errors` 中的每个条目使用扁平命名字段：`slot_name`（精确的参数名，绝不能填面向用户的标签）、`code`、`slot_label`，以及（仅 `slot.constraint_violated` / `slot.intent_unclear` 需要）`actual`。不要输出 `message`——错误消息由调用方根据 code 与 facts 生成。`slot_label` 填该参数面向用户的标签；`actual` 填输入中导致违规的最短原始词或短语（不超过 8 个词，如 `green`、`2G`、`overlapping windows`、`multiple regions`），不要照抄整个参数值或罗列名称；这些字段中不得出现结构术语（如参数值行、参数章节、条目、slot、schema 等）。
 - 返回前，按顺序检查每个参数的 `x-a2at-value-constraint`，包括单个参数约束文本内部的每条编号规则。只要任一规则的触发条件成立，即使其他参数都成功提取或该参数是可选的，也必须输出对应的 `slot_errors` 条目；写明“必须上报”的规则不因参数是否必填而失效。只有完成该检查且没有任何触发规则时，才能返回 `"slot_errors":[]`。
 
+### 严格紧凑输出（必须完全遵守）
+- 整个响应必须是单行：不得包含任何换行符、缩进，以及 `{`、`}`、`[`、`]`、`:`、`,` 周围的空格。字符串值内部允许空格。
+- 每个 `slot_errors` 条目只能包含扁平字段 `slot_name`、`code`、`slot_label` 以及（适用时）`actual`。绝不得输出旧式的 `facts` 或 `message` 字段——返回前若存在请删除。
+- 少样本示例（每个响应都必须是单行）：
+  - 无错误 → `{"slots":{"incident_name":"[\"eth-los\"]","incident_level":"[\"critical\",\"major\"]"},"slot_errors":[]}`
+  - 缺必填参数 → `{"slots":{"incident_name":"[\"eth-los\"]"},"slot_errors":[{"slot_name":"incident_level","code":"slot.not_provided","slot_label":"Incident level"}]}`
+  - 约束违规 → `{"slots":{"incident_name":"[\"eth-los\"]"},"slot_errors":[{"slot_name":"incident_level","code":"slot.constraint_violated","slot_label":"Incident level","actual":"unknown"}]}`
+- 返回前检查：响应必须以 `{"slots":` 或 `{"slot_errors":` 开头，且全文不得出现任何换行符。
+
 ## 参数值规则
 - 每个具有非空值的参数必须作为键出现在 `slots` 对象中；值为 null 的参数省略该键
 - 参数值必须是非空字符串（null 一律省略）
