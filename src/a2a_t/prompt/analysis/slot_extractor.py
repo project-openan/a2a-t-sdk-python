@@ -33,10 +33,11 @@ from .models import SlotExtractionResult
 
 _LOGGER = logging.getLogger(__name__)
 
-#: Slot-extraction error codes accepted from the model response. The prompt contract teaches the
-#: catalog triple (``slot.not_provided`` / ``slot.constraint_violated`` / ``slot.intent_unclear``
-#: with flat fields and no message, Java parity); the legacy pair is kept for backward
-#: compatibility and mapped at the orchestrator boundary.
+#: Slot-extraction error codes accepted from the model response. The prompt contract and JSON
+#: schema teach only the catalog triple (``slot.not_provided`` / ``slot.constraint_violated`` /
+#: ``slot.intent_unclear`` with flat fields and no message, Java parity); the legacy pair is
+#: still tolerated by the parser for old prompts and fixtures and mapped at the orchestrator
+#: boundary.
 SUPPORTED_SLOT_ERROR_CODES: frozenset[str] = frozenset(
     {
         "slot.not_provided",

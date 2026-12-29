@@ -203,8 +203,6 @@ class SlotExtractorTest(unittest.TestCase):
                 "slot.not_provided",
                 "slot.constraint_violated",
                 "slot.intent_unclear",
-                "missing_input",
-                "invalid_value",
             ],
         )
         self.assertEqual(
@@ -406,10 +404,7 @@ class SlotExtractorTest(unittest.TestCase):
         self.assertEqual(sorted(slots_schema["properties"]), ["additional_notes", "site"])
         error_props = schema["properties"]["slot_errors"]["items"]["properties"]
         self.assertEqual(error_props["slot_name"]["enum"], ["site", "additional_notes"])
-        self.assertIn("slot_label", error_props)
-        self.assertIn("actual", error_props)
-        self.assertIn("facts", error_props)
-        self.assertIn("message", error_props)
+        self.assertEqual(sorted(error_props), ["actual", "code", "slot_label", "slot_name"])
         self.assertEqual(schema["properties"]["slot_errors"]["items"]["required"], ["slot_name", "code"])
         user_content = llm_client.calls[0]["messages"][1]["content"]
         self.assertIn("name: additional_notes", user_content)

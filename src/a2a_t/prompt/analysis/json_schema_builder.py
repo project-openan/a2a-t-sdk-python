@@ -42,9 +42,10 @@ class AnalysisJsonSchemaBuilder:
         Individual slot keys are not required: the prompt asks the model to omit null-valued
         slots, and the parser normalizes missing keys to null. ``slot_errors`` is required so the
         model always emits an explicit error check (``[]`` when no error is triggered); the parser
-        still accepts a missing key for legacy prompts and fixtures. Error items carry the flat
-        ``slot_label`` / ``actual`` fields while the legacy ``facts`` / ``message`` fields stay
-        permitted for old prompts and fixtures.
+        still accepts a missing key for legacy prompts and fixtures. Error items carry only the
+        flat ``slot_label`` / ``actual`` fields and catalog error codes; the parser still tolerates
+        legacy ``facts`` / ``message`` fields and legacy error codes from old prompts and fixtures,
+        but the schema does not permit them so the model has no legal way to emit them.
         """
         slot_names = [slot.name for slot in slot_schema.slots]
         slot_properties = {slot.name: {"type": ["string", "null"]} for slot in slot_schema.slots}
@@ -71,13 +72,9 @@ class AnalysisJsonSchemaBuilder:
                                 "slot.not_provided",
                                 "slot.constraint_violated",
                                 "slot.intent_unclear",
-                                "missing_input",
-                                "invalid_value",
                             ]},
                             "slot_label": {"type": "string"},
                             "actual": {"type": "string"},
-                            "facts": {"type": "object", "additionalProperties": {"type": "string"}},
-                            "message": {"type": "string"},
                         },
                     },
                 },
