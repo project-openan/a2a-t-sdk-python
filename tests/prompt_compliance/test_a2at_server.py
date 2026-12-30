@@ -33,6 +33,7 @@ if str(SRC_ROOT) not in sys.path:
 
 from a2a_t.config.errors import ConfigFileNotFoundError
 from a2a_t.core.errors.catalog import ErrorCatalog
+from a2a_t.llm.errors import LLMConfigError
 from a2a_t.llm.models import LLMClientConfig
 from a2a_t.server.prompt_compliance.models import PromptComplianceFailure, PromptComplianceResult
 from tests.support import TEST_ENV_PATH, ManagedTempDirTestCase
@@ -233,6 +234,39 @@ class A2ATServerPromptResourceTimingTest(ManagedTempDirTestCase):
         with patch.dict(os.environ, environment, clear=True):
             with self.assertRaises(ConfigFileNotFoundError):
                 A2ATServer(env_path=self.root / "missing-explicit.env")
+
+    def test_constructor_with_an_empty_file_requires_the_llm_keys(self) -> None:
+        from a2a_t.server.a2at_server import A2ATServer
+
+        empty_path = self.root / "empty.env"
+        empty_path.write_text("", encoding="utf-8")
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(LLMConfigError, "A2AT_LLM_PROVIDER and A2AT_LLM_MODEL"):
+                A2ATServer(env_path=empty_path)
+        with patch.dict(os.environ, {"A2AT_LLM_PROVIDER": "openai", "A2AT_LLM_MODEL": "env-model"}, clear=True):
+            with self.assertRaisesRegex(LLMConfigError, "A2AT_LLM_API_KEY"):
+                A2ATServer(env_path=empty_path)
+
+        environment = {
+            "A2AT_LLM_PROVIDER": "openai",
+            "A2AT_LLM_MODEL": "env-model",
+            "A2AT_LLM_API_KEY": "sk-env",
+        }
+        with (
+            patch.dict(os.environ, environment, clear=True),
+            patch("a2a_t.server.a2at_server.LLMClientFactory.create", return_value=object()) as create_llm_client,
+            patch(
+                "a2a_t.server.a2at_server.PromptComplianceOrchestratorBuilder",
+                return_value=FakePromptComplianceBuilder(
+                    FakePromptComplianceOrchestrator(PromptComplianceResult(success=True))
+                ),
+            ),
+        ):
+            A2ATServer(env_path=empty_path)
+
+        llm_config = create_llm_client.call_args.args[1]
+        self.assertEqual(llm_config.model, "env-model")
+        self.assertEqual(llm_config.api_key, "sk-env")
 
     def test_check_task_prompt_still_fails_at_call_time_when_packaged_prompts_are_missing(self) -> None:
         from a2a_t.common.prompt_resources.packaged_access import PackagedResourceReader

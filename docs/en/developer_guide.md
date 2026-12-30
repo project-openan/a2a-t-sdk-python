@@ -316,7 +316,7 @@ pip install "a2a-t-sdk[a2a,observability]"
 
 #### Step2 Configure the LLM
 
-The SDK supports both `.env` files and OS environment variables. For file-based configuration, copy the repository root `env.example` to `package_data/.env` (the SDK's default read location) and configure the following:
+The SDK supports both `.env` files and OS environment variables. For file-based configuration, copy the repository root `env.example` to `package_data/.env` (the SDK's default read location) and configure the following. The default path is resolved from the SDK source tree, not from the working directory, so it only applies to a source checkout: an installed package (`pip install a2a-t-sdk`) does not ship `package_data/.env`. With an installed package, pass your file through `env_path` or set environment variables instead.
 
 ```properties
 A2AT_LANGUAGE=en-US

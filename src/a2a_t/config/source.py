@@ -27,7 +27,13 @@ from a2a_t.config.errors import ConfigFileNotFoundError
 
 
 def default_env_path() -> Path:
-    """Return the default ``.env`` path used by SDK configuration loaders."""
+    """Return the default ``.env`` path used by SDK configuration loaders.
+
+    The path is ``package_data/.env`` at the root of a source checkout, resolved from this module's
+    location rather than the working directory. An installed package does not ship that file, so
+    after ``pip install`` the path normally does not exist and the loaders fall back to OS
+    environment variables.
+    """
     return Path(__file__).resolve().parents[3] / "package_data" / ".env"
 
 
