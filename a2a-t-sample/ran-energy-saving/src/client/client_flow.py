@@ -86,19 +86,8 @@ def _parse_negotiation_context(metadata: dict[str, object]) -> NegotiationContex
     ``maxRounds`` / ``performative``); ``None`` when the metadata carries no parseable session
     (a context failing the ``NegotiationContext`` validation degrades like a missing one).
     """
-    raw = metadata.get(NEGOTIATION_CONTEXT_METADATA_KEY)
-    if not isinstance(raw, dict):
-        return None
-    performative = NegotiationPerformative.try_parse(str(raw.get("performative", "") or ""))
-    if performative is None:
-        return None
     try:
-        return NegotiationContext(
-            id=str(raw.get("id", "")),
-            round=int(raw.get("round", 1)),
-            max_rounds=int(raw.get("maxRounds", NegotiationContext.DEFAULT_MAX_ROUNDS)),
-            performative=performative,
-        )
+        return NegotiationContext.from_metadata(metadata)
     except ValueError:
         return None
 

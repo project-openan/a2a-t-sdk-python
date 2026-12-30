@@ -78,6 +78,20 @@ def test_uppercase_hex_uuid_is_accepted() -> None:
     assert result.errors == ()
 
 
+@pytest.mark.parametrize(
+    "id",
+    [SESSION_ID + "\n", "\n" + SESSION_ID, SESSION_ID + "\r\n", SESSION_ID + " ", SESSION_ID + "0"],
+    ids=["trailing-newline", "leading-newline", "trailing-crlf", "trailing-space", "extra-hex-digit"],
+)
+def test_the_whole_id_must_be_the_uuid(id: str) -> None:
+    """A regex ``$`` also matches before a final newline, so the id is matched with ``fullmatch``."""
+    result = DefaultNegotiationComplianceChecker().check(context(id=id))
+
+    assert result.passed is False
+    assert [error.slot_name for error in result.errors] == ["id"]
+    assert result.errors[0].facts == {"actual": id}
+
+
 def test_both_rules_failing_reports_id_before_round() -> None:
     result = DefaultNegotiationComplianceChecker().check(context(id="short", round=6, max_rounds=5))
 
