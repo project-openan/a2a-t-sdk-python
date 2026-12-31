@@ -280,3 +280,36 @@ def test_resolve_reports_llm_failures_with_llm_codes_not_scenario_not_matched(er
         assert str(raised) in result.failure.message
     if code is ErrorCatalog.LLM_RESPONSE_INVALID:
         assert "scenario recognition" in result.failure.message
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        ("not json", ErrorCatalog.LLM_RESPONSE_INVALID),
+        ('["ran-energy-saving"]', ErrorCatalog.LLM_RESPONSE_INVALID),
+        ('{"matched": "yes"}', ErrorCatalog.SCENARIO_NOT_MATCHED),
+    ],
+)
+def test_resolve_reports_a_reply_that_is_not_a_json_object_as_invalid_response(
+    content: str, code: ErrorCatalog
+) -> None:
+    """Custom LLM clients can return any text; only a JSON object can say that no scenario matched."""
+    from a2a_t.llm.models import LLMResponse
+    from a2a_t.prompt.analysis.scenario_recognizer import ScenarioRecognizer
+    from a2a_t.prompt.analysis.scenario_resolution_orchestrator import ScenarioResolutionOrchestrator
+
+    class TextLLMClient:
+        def structured(self, **kwargs: object) -> LLMResponse:
+            return LLMResponse(content=content, model="test", usage={}, metadata={})
+
+    orchestrator = ScenarioResolutionOrchestrator(
+        config=PromptRuntimeConfig(language="en-US"),
+        resource_access=FakeResourceAccess(),
+        scenario_recognizer=ScenarioRecognizer(llm_client=TextLLMClient()),
+    )
+
+    result = orchestrator.resolve("Please analyze site A energy usage.")
+
+    assert result.failure is not None
+    assert result.failure.code == code.value
+    assert result.failure.stage == "prompt_parse"

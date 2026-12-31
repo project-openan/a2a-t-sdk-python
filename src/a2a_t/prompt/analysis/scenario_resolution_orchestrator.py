@@ -89,6 +89,9 @@ class ScenarioResolutionOrchestrator:
                 user_prompt=scenario_prompts.user_prompt,
             )
         except PromptAnalysisError as error:
+            if is_response_contract_violation(error):
+                # The reply is not a JSON object, so it says nothing about the scenario.
+                return self._llm_failure(error)
             return self._scenario_failure(str(error))
         except LLMError as error:
             # Java parity: an LLM failure is not a "no scenario matched" answer.
@@ -141,7 +144,7 @@ class ScenarioResolutionOrchestrator:
             facts={"reason": reason},
         )
 
-    def _llm_failure(self, error: LLMError) -> ScenarioResolutionResult:
+    def _llm_failure(self, error: LLMError | PromptAnalysisError) -> ScenarioResolutionResult:
         """Map an LLM failure of scenario recognition like the slot-extraction step does.
 
         Configuration failures give ``llm.not_configured``, response-contract violations
