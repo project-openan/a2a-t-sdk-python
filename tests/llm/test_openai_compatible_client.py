@@ -118,12 +118,30 @@ class OpenAIClientTest(unittest.TestCase):
             "no object here": None,
             "{bad} {also bad}": None,
             'Thinking {draft without a closing brace {"k": 1}': '{"k": 1}',
-            '{"outer": bad, "inner": {"k": 1}}': '{"k": 1}',
+            '{"draft": bad, "inner": {"k": 0}} then {"k": 1}': '{"k": 1}',
             'prefix [1, 2] {"k": [1, 2]} suffix': '{"k": [1, 2]}',
         }
         for content, expected in cases.items():
             with self.subTest(content=content):
                 self.assertEqual(extract(content), expected)
+
+    def test_json_salvage_does_not_return_a_part_of_a_broken_object(self) -> None:
+        """A cut-off or malformed answer must be an error, not one of the objects nested in it."""
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        extract = OpenAIClient(build_config(base_url="https://custom.example/v1"))._extract_json_object
+        cases = [
+            '{"matched": true, "slots": {"b": 1}',
+            '{"items": [{"b": 1}, {"c"',
+            '{"slots": {"b": 1}, "reason": "cut off he',
+            '```json\n{"matched": true, "slots": {"b": 1},',
+            'Here is the result: {"matched": true, "slots": {"b": 1}',
+            '{"outer": bad, "inner": {"k": 1}}',
+            "{'matched': True, 'slots': {\"b\": 1}}",
+        ]
+        for content in cases:
+            with self.subTest(content=content):
+                self.assertIsNone(extract(content))
 
     @patch("a2a_t.llm.providers.openai.OpenAI")
     def test_structured_uses_json_schema_and_passes_messages_through(self, openai_cls: Mock) -> None:
@@ -292,6 +310,23 @@ class OpenAIClientTest(unittest.TestCase):
         client = OpenAIClient(build_config(base_url="https://api.example.test/v1"))
 
         with self.assertRaises(LLMRuntimeError):
+            client.structured(messages=[{"role": "user", "content": "extract"}], json_schema={"type": "object"})
+
+    @patch("a2a_t.llm.providers.openai.OpenAI")
+    def test_structured_rejects_a_cut_off_response(self, openai_cls: Mock) -> None:
+        sdk_client = Mock()
+        sdk_client.chat.completions.create.return_value = SimpleNamespace(
+            model="gpt-4o-mini",
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"matched": true, "slots": {"b": 1}'))],
+            usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+        )
+        openai_cls.return_value = sdk_client
+
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        client = OpenAIClient(build_config(base_url="https://api.example.test/v1"))
+
+        with self.assertRaisesRegex(LLMRuntimeError, "returned invalid json"):
             client.structured(messages=[{"role": "user", "content": "extract"}], json_schema={"type": "object"})
 
     @patch("a2a_t.llm.providers.openai.OpenAI")

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -33,6 +34,11 @@ from a2a_t.llm.models import LLMClientConfig, LLMResponse
 from a2a_t.llm.provider import LLMClient
 
 STRUCTURED_OUTPUT_SCHEMA_NAME = "structured_output"
+
+# A "{" followed by a quoted key starts an object, any other "{" is taken for prose.
+_OBJECT_START = re.compile(r"""\{\s*["']""")
+# The closing quote is optional: a string that was cut off runs to the end of the text.
+_STRING_OR_BRACE = re.compile(r'"(?:\\.|[^"\\])*"?|[{}]', re.DOTALL)
 
 
 class OpenAIClient(LLMClient):
@@ -283,6 +289,9 @@ class OpenAIClient(LLMClient):
         2. Leading/trailing prose around the JSON object.
         3. Nested braces inside string values, invalid ``{...}`` blocks before the real
            object and an unclosed ``{`` in the prose before it.
+
+        An object that is malformed or cut off gives ``None``, never one of the objects nested
+        in it: ``{"matched": true, "slots": {"b": 1}`` is not the answer ``{"b": 1}``.
         """
         text = content.strip()
         # Strip markdown code fences.
@@ -300,20 +309,24 @@ class OpenAIClient(LLMClient):
         except json.JSONDecodeError:
             pass
         # Slow path: decode from each "{" in turn and return the first complete JSON object.
-        # raw_decode handles strings, escapes and nesting, so braces inside string values,
-        # invalid blocks before the real object and an unclosed "{" in leading prose
-        # ("Thinking {draft... {"k": 1}") are all skipped.
+        # raw_decode handles strings, escapes and nesting.
         decoder = json.JSONDecoder()
         start = text.find("{")
         while start != -1:
             try:
-                value, end = decoder.raw_decode(text, start)
+                _, end = decoder.raw_decode(text, start)
+                return text[start:end]
             except json.JSONDecodeError:
                 pass
+            if _OBJECT_START.match(text, start):
+                # A broken object, not a brace in the prose: skip it as a whole, so that an
+                # object nested in it is not taken for the answer.
+                end = _find_object_end(text, start)
+                if end == -1:
+                    return None
+                start = text.find("{", end)
             else:
-                if isinstance(value, dict):
-                    return text[start:end]
-            start = text.find("{", start + 1)
+                start = text.find("{", start + 1)
         return None
 
     def _extract_message_text(self, response: Any) -> str:
@@ -338,6 +351,19 @@ class OpenAIClient(LLMClient):
         if content is None:
             raise LLMRuntimeError(f"{self._config.provider} response did not include message content")
         return str(content)
+
+
+def _find_object_end(text: str, start: int) -> int:
+    """Return the index after the ``}`` that closes the ``{`` at ``start``, or -1 if it is never closed."""
+    depth = 0
+    for token in _STRING_OR_BRACE.finditer(text, start):
+        if token.group() == "{":
+            depth += 1
+        elif token.group() == "}":
+            depth -= 1
+            if depth == 0:
+                return token.end()
+    return -1
 
 
 def _cached_tokens(usage: Any) -> int | None:
