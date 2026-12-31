@@ -129,6 +129,7 @@ def _build_orchestrator(
     *,
     slot_extractor: Any,
     resource_access: FakePromptResourceAccess | None = None,
+    logger: Any | None = None,
 ) -> PromptGenerationOrchestrator:
     return PromptGenerationOrchestrator(
         config=PromptRuntimeConfig(language="en-US", source_type="packaged"),
@@ -141,6 +142,7 @@ def _build_orchestrator(
         ),
         scenario_resolver=object(),
         slot_extractor=slot_extractor,
+        logger=logger,
     )
 
 
@@ -209,6 +211,32 @@ def test_from_text_passes_no_data_schema_by_default() -> None:
     orchestrator.generate_task_prompt_from_text("Analyze Site A energy usage.", _TEMPLATE_URI)
 
     assert extractor.last_kwargs["data_schema"] is None
+
+
+def test_from_text_logs_extracted_slots_and_slot_errors_before_mapping() -> None:
+    class RecordingLogger:
+        def __init__(self) -> None:
+            self.info_calls: list[str] = []
+            self.debug_calls: list[str] = []
+
+        def info(self, message: str, *args: object) -> None:
+            self.info_calls.append(message % args if args else message)
+
+        def debug(self, message: str, *args: object) -> None:
+            self.debug_calls.append(message % args if args else message)
+
+    logger = RecordingLogger()
+    extractor = RecordingSlotExtractor(_success_extraction())
+    orchestrator = _build_orchestrator(slot_extractor=extractor, logger=logger)
+
+    orchestrator.generate_task_prompt_from_text("Analyze Site A energy usage.", _TEMPLATE_URI)
+
+    assert any(
+        "prompt_generation_slots_extracted" in message
+        and "'site': 'Site A'" in message
+        and "slot_errors=[]" in message
+        for message in logger.info_calls
+    )
 
 
 def test_generation_resources_are_loaded_through_the_access_layer() -> None:

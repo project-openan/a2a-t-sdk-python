@@ -224,6 +224,21 @@ def test_config_loader_keeps_the_reasoning_effort_unset_by_default(tmp_path: Pat
 
 
 # --------------------------------------------------------------------------------------
+# Legacy slot-extraction reasoning effort config was removed
+# --------------------------------------------------------------------------------------
+
+
+def test_slot_extraction_reasoning_effort_config_is_removed() -> None:
+    from a2a_t.config import models as config_models
+
+    config = LlmRuntimeConfig.from_mapping({"A2AT_LLM_SLOT_EXTRACTION_REASONING_EFFORT": "none"})
+
+    assert config == LlmRuntimeConfig(max_attempts=DEFAULT_LLM_MAX_ATTEMPTS)
+    assert not hasattr(config, "slot_extraction_reasoning_effort")
+    assert not hasattr(config_models, "LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY")
+
+
+# --------------------------------------------------------------------------------------
 # OpenAI provider: reasoning-effort forwarding and the empty-response guard
 # --------------------------------------------------------------------------------------
 
@@ -252,6 +267,58 @@ def test_reasoning_effort_is_omitted_when_unset(openai_cls: Mock) -> None:
 
     payload = sdk_client.chat.completions.create.call_args.kwargs
     assert "reasoning_effort" not in payload
+
+
+@pytest.mark.parametrize(
+    ("config_effort", "call_effort", "expected_effort"),
+    [
+        ("high", "none", "none"),
+        (None, "none", "none"),
+        ("high", None, "high"),
+        (None, None, None),
+        ("low", "HIGH", "high"),
+    ],
+    ids=["per-call-wins", "only-per-call", "only-config", "neither", "per-call-normalized"],
+)
+@patch("a2a_t.llm.providers.openai.OpenAI")
+def test_per_call_reasoning_effort_overrides_config(
+    openai_cls: Mock,
+    config_effort: str | None,
+    call_effort: str | None,
+    expected_effort: str | None,
+) -> None:
+    sdk_client = Mock()
+    sdk_client.chat.completions.create.return_value = scripted_response('{"device_type":"router"}')
+    openai_cls.return_value = sdk_client
+    client = OpenAIClient(build_client_config(reasoning_effort=config_effort))
+    kwargs: dict[str, Any] = {
+        "messages": [{"role": "user", "content": "extract"}],
+        "json_schema": {"type": "object"},
+    }
+    if call_effort is not None:
+        kwargs["reasoning_effort"] = call_effort
+
+    client.structured(**kwargs)
+
+    payload = sdk_client.chat.completions.create.call_args.kwargs
+    if expected_effort is None:
+        assert "reasoning_effort" not in payload
+    else:
+        assert payload["reasoning_effort"] == expected_effort
+
+
+@patch("a2a_t.llm.providers.openai.OpenAI")
+def test_invalid_per_call_reasoning_effort_is_rejected(openai_cls: Mock) -> None:
+    sdk_client = Mock()
+    openai_cls.return_value = sdk_client
+    client = OpenAIClient(build_client_config(reasoning_effort="high"))
+
+    with pytest.raises(LLMConfigError, match="Invalid reasoningEffort value"):
+        client.structured(
+            messages=[{"role": "user", "content": "extract"}],
+            json_schema={"type": "object"},
+            reasoning_effort="ultra",
+        )
 
 
 @pytest.mark.parametrize("blank_content", ["", "   ", "\t\n"])

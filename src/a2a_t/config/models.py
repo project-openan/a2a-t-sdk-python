@@ -158,21 +158,23 @@ class LlmRuntimeConfig:
         Returns:
             the resolved LLM runtime config.
         """
-        raw_value = (values or {}).get(LLM_MAX_ATTEMPTS_KEY)
-        if raw_value is None or not raw_value.strip():
-            return cls(DEFAULT_LLM_MAX_ATTEMPTS)
-        trimmed = raw_value.strip()
-        try:
-            return cls(int(trimmed))
-        except ValueError:
-            logger.warning(
-                "LLM max attempts value is not a valid integer, falling back to default. key=%s raw_value=%s "
-                "default_value=%s",
-                LLM_MAX_ATTEMPTS_KEY,
-                trimmed,
-                DEFAULT_LLM_MAX_ATTEMPTS,
-            )
-            return cls(DEFAULT_LLM_MAX_ATTEMPTS)
+        mapping = values or {}
+        raw_value = mapping.get(LLM_MAX_ATTEMPTS_KEY)
+        max_attempts = DEFAULT_LLM_MAX_ATTEMPTS
+        if raw_value is not None and raw_value.strip():
+            trimmed = raw_value.strip()
+            try:
+                max_attempts = int(trimmed)
+            except ValueError:
+                logger.warning(
+                    "LLM max attempts value is not a valid integer, falling back to default. key=%s raw_value=%s "
+                    "default_value=%s",
+                    LLM_MAX_ATTEMPTS_KEY,
+                    trimmed,
+                    DEFAULT_LLM_MAX_ATTEMPTS,
+                )
+                max_attempts = DEFAULT_LLM_MAX_ATTEMPTS
+        return cls(max_attempts=max_attempts)
 
     @classmethod
     def from_env(cls) -> "LlmRuntimeConfig":

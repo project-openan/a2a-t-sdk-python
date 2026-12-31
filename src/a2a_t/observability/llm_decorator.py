@@ -97,13 +97,19 @@ class A2ATLLMClientDecorator:
         json_schema: dict[str, Any],
         temperature: float | None = None,
         max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> Any:
-        response = self._inner.structured(
-            messages=messages,
-            json_schema=json_schema,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+        call_kwargs: dict[str, Any] = {
+            "messages": messages,
+            "json_schema": json_schema,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        # Only forward the optional kwarg when explicitly set: older custom inner clients
+        # without a reasoning_effort parameter must keep working on the default path.
+        if reasoning_effort is not None:
+            call_kwargs["reasoning_effort"] = reasoning_effort
+        response = self._inner.structured(**call_kwargs)
         self._report_usage(response)
         return response
 

@@ -33,10 +33,11 @@ from .models import SlotExtractionResult
 
 _LOGGER = logging.getLogger(__name__)
 
-#: Slot-extraction error codes accepted from the model response. The prompt contract teaches the
-#: catalog pair (``slot.not_provided`` / ``slot.constraint_violated`` with ``facts`` and no
-#: message, Java parity); the legacy pair is kept for backward compatibility and mapped at the
-#: orchestrator boundary.
+#: Slot-extraction error codes accepted from the model response. The prompt contract and JSON
+#: schema teach only the catalog triple (``slot.not_provided`` / ``slot.constraint_violated`` /
+#: ``slot.intent_unclear`` with flat fields and no message, Java parity); the legacy pair is
+#: still tolerated by the parser for old prompts and fixtures and mapped at the orchestrator
+#: boundary.
 SUPPORTED_SLOT_ERROR_CODES: frozenset[str] = frozenset(
     {
         "slot.not_provided",
@@ -57,10 +58,12 @@ class SlotExtractor:
         llm_client: Any,
         message_builder: AnalysisMessageBuilder | None = None,
         json_schema_builder: AnalysisJsonSchemaBuilder | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
         self._llm_client = llm_client
         self._message_builder = message_builder or AnalysisMessageBuilder()
         self._json_schema_builder = json_schema_builder or AnalysisJsonSchemaBuilder()
+        self._reasoning_effort = reasoning_effort
         self.last_raw_response_content: str | None = None
 
     def extract(
@@ -89,10 +92,17 @@ class SlotExtractor:
             template_text=template_text,
             data_schema=data_schema,
         )
-        response = self._llm_client.structured(
-            messages=messages,
-            json_schema=self._json_schema_builder.build_slot_extraction_schema(slot_schema=slot_schema),
-        )
+        call_kwargs: dict[str, Any] = {
+            "messages": messages,
+            "json_schema": self._json_schema_builder.build_slot_extraction_schema(
+                slot_schema=slot_schema
+            ),
+        }
+        # Only pass the per-call override when configured: custom LLMClient implementations
+        # written against the original protocol must keep working on the default path.
+        if self._reasoning_effort is not None:
+            call_kwargs["reasoning_effort"] = self._reasoning_effort
+        response = self._llm_client.structured(**call_kwargs)
         self.last_raw_response_content = response.content
         return self._parse_response(response.content, slot_schema=slot_schema)
 
@@ -107,7 +117,9 @@ class SlotExtractor:
             raise SlotExtractionError("Slot extraction must return a JSON object.", raw_content=content)
 
         slots = payload.get("slots")
-        raw_slot_errors = payload.get("slot_errors")
+        raw_slot_errors = payload.get("slot_errors", [])
+        if raw_slot_errors is None:
+            raw_slot_errors = []
         if not isinstance(slots, dict):
             raise SlotExtractionError("Slot extraction field 'slots' must be an object.", raw_content=content)
         if not isinstance(raw_slot_errors, list):
@@ -115,15 +127,11 @@ class SlotExtractor:
 
         expected_slot_names = {slot.name for slot in slot_schema.slots}
         normalized_slots: dict[str, str | None] = {}
-        for slot_name in expected_slot_names:
+        for definition in slot_schema.slots:
+            slot_name = definition.name
             if slot_name not in slots:
-                # Tolerate a model omitting an unprovided slot key: treat it as null so the
-                # downstream required-slot validation reports ``slot.not_provided`` instead of
-                # failing the whole extraction here.
-                _LOGGER.warning(
-                    "Slot extraction response omitted slot key '%s'; normalized to null.",
-                    slot_name,
-                )
+                # Slots may be omitted when null (null-key omission contract); normalize to null
+                # so downstream validation reports required-slot errors consistently.
                 normalized_slots[slot_name] = None
                 continue
             slot_value = slots[slot_name]
@@ -154,9 +162,9 @@ class SlotExtractor:
     ) -> SlotValidationError:
         """Normalize and validate one slot_error entry from the model response.
 
-        Accepts both vocabularies: the catalog pair taught by the extraction prompt
-        (``slot.not_provided`` / ``slot.constraint_violated`` with ``facts`` and no message, Java
-        parity) and the legacy pair (``missing_input`` / ``invalid_value`` with ``message``).
+        Accepts the flat catalog fields taught by the extraction prompt (``slot_name``, ``code``,
+        ``slot_label``, ``actual``) and the legacy nested ``facts`` + ``message`` shape. Flat
+        string fields other than the structural keys are folded into ``facts``.
         """
         if not isinstance(raw_error, dict):
             raise SlotExtractionError("Slot extraction slot_errors items must be objects.", raw_content=raw_content)
@@ -179,6 +187,18 @@ class SlotExtractor:
                 "Slot extraction slot_errors facts must map strings to strings.",
                 raw_content=raw_content,
             )
+        normalized_facts: dict[str, str] = {}
+        if isinstance(facts, dict):
+            normalized_facts.update({str(key): str(value) for key, value in facts.items()})
+        for key, value in raw_error.items():
+            if key in {"slot_name", "code", "facts", "message"}:
+                continue
+            if not isinstance(key, str) or not isinstance(value, str):
+                raise SlotExtractionError(
+                    "Slot extraction slot_error fields must be strings.",
+                    raw_content=raw_content,
+                )
+            normalized_facts[key] = value
         if message is not None and (not isinstance(message, str) or not message.strip()):
             raise SlotExtractionError("Slot extraction returned empty slot_error message.", raw_content=raw_content)
 
@@ -186,5 +206,5 @@ class SlotExtractor:
             slot_name=slot_name,
             code=str(code),
             message=message or "",
-            facts={key: value for key, value in facts.items()} if isinstance(facts, dict) else None,
+            facts=normalized_facts or None,
         )

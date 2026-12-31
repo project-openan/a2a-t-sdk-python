@@ -37,7 +37,16 @@ class AnalysisJsonSchemaBuilder:
         }
 
     def build_slot_extraction_schema(self, *, slot_schema: SlotSchema) -> dict[str, object]:
-        """Return the schema expected from slot extraction for a given slot schema."""
+        """Return the schema expected from slot extraction for a given slot schema.
+
+        Individual slot keys are not required: the prompt asks the model to omit null-valued
+        slots, and the parser normalizes missing keys to null. ``slot_errors`` is required so the
+        model always emits an explicit error check (``[]`` when no error is triggered); the parser
+        still accepts a missing key for legacy prompts and fixtures. Error items carry only the
+        flat ``slot_label`` / ``actual`` fields and catalog error codes; the parser still tolerates
+        legacy ``facts`` / ``message`` fields and legacy error codes from old prompts and fixtures,
+        but the schema does not permit them so the model has no legal way to emit them.
+        """
         slot_names = [slot.name for slot in slot_schema.slots]
         slot_properties = {slot.name: {"type": ["string", "null"]} for slot in slot_schema.slots}
         return {
@@ -48,7 +57,7 @@ class AnalysisJsonSchemaBuilder:
                 "slots": {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": slot_names,
+                    "required": [],
                     "properties": slot_properties,
                 },
                 "slot_errors": {
@@ -63,11 +72,9 @@ class AnalysisJsonSchemaBuilder:
                                 "slot.not_provided",
                                 "slot.constraint_violated",
                                 "slot.intent_unclear",
-                                "missing_input",
-                                "invalid_value",
                             ]},
-                            "facts": {"type": "object", "additionalProperties": {"type": "string"}},
-                            "message": {"type": "string"},
+                            "slot_label": {"type": "string"},
+                            "actual": {"type": "string"},
                         },
                     },
                 },

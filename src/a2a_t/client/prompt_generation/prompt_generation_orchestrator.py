@@ -457,6 +457,15 @@ class PromptGenerationOrchestrator:
             language=language,
             data_schema=data_schema,
         )
+        self._log_info(
+            "prompt_generation_slots_extracted slots=%s slot_errors=%s",
+            extraction_result.slots,
+            extraction_result.slot_errors,
+        )
+        self._log_debug_if_available(
+            "prompt_generation_slot_raw_output slot_raw_output=%s",
+            self._slot_extractor,
+        )
         extraction_errors = self._map_slot_errors(extraction_result.slot_errors, language)
         if extraction_errors:
             raise self._slot_errors_exception(extraction_errors)
