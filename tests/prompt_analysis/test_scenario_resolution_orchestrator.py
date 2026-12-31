@@ -247,3 +247,86 @@ def test_resolve_returns_prompt_parse_failure_when_recognizer_raises_runtime_err
     assert result.failure.stage == "prompt_parse"
     assert result.failure.code == ErrorCatalog.SCENARIO_NOT_MATCHED.value
     assert result.failure.message == "The input does not match any known scenario: llm transport down"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        ("config", ErrorCatalog.LLM_NOT_CONFIGURED),
+        ("timeout", ErrorCatalog.LLM_INVOCATION_FAILED),
+        ("auth", ErrorCatalog.LLM_INVOCATION_FAILED),
+        ("invalid-json", ErrorCatalog.LLM_RESPONSE_INVALID),
+    ],
+)
+def test_resolve_reports_llm_failures_with_llm_codes_not_scenario_not_matched(error: str, code: ErrorCatalog) -> None:
+    """An LLM failure is not a "no scenario matched" answer (Java client parity)."""
+    from a2a_t.llm.errors import LLMConfigError, LLMRuntimeError
+
+    raised = {
+        "config": LLMConfigError("A2AT_LLM_API_KEY is required"),
+        "timeout": LLMRuntimeError("openai request timed out"),
+        "auth": LLMRuntimeError("openai request failed: 401 invalid api key"),
+        "invalid-json": LLMRuntimeError("openai returned invalid JSON content"),
+    }[error]
+    orchestrator = _build_orchestrator(access=FakeResourceAccess(), recognition_result=raised, language="en-US")
+
+    result = orchestrator.resolve("Please analyze site A energy usage.")
+
+    assert result.success is False
+    assert result.failure is not None
+    assert result.failure.code == code.value
+    assert result.failure.stage == "prompt_parse"
+    if code is ErrorCatalog.LLM_INVOCATION_FAILED:
+        assert str(raised) in result.failure.message
+    if code is ErrorCatalog.LLM_RESPONSE_INVALID:
+        assert "scenario recognition" in result.failure.message
+
+
+def _resolve_reply(content: str) -> Any:
+    """Resolve with the real recognizer and an LLM client that returns the given text."""
+    from a2a_t.llm.models import LLMResponse
+    from a2a_t.prompt.analysis.scenario_recognizer import ScenarioRecognizer
+    from a2a_t.prompt.analysis.scenario_resolution_orchestrator import ScenarioResolutionOrchestrator
+
+    class TextLLMClient:
+        def structured(self, **kwargs: object) -> LLMResponse:
+            return LLMResponse(content=content, model="test", usage={}, metadata={})
+
+    orchestrator = ScenarioResolutionOrchestrator(
+        config=PromptRuntimeConfig(language="en-US"),
+        resource_access=FakeResourceAccess(),
+        scenario_recognizer=ScenarioRecognizer(llm_client=TextLLMClient()),
+    )
+    return orchestrator.resolve("Please analyze site A energy usage.")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("not-json", id="invalid JSON"),
+        pytest.param('["ran-energy-saving"]', id="not an object"),
+        pytest.param("{}", id="no fields"),
+        pytest.param('{"matched": "yes"}', id="matched is not a boolean"),
+        pytest.param('{"matched": true, "error_message": null}', id="scenario_code missing"),
+        pytest.param('{"matched": true, "scenario_code": 1}', id="scenario_code is not a string"),
+        pytest.param('{"matched": false, "scenario_code": null}', id="error_message missing"),
+        pytest.param('{"matched": false, "error_message": ["none"]}', id="error_message is not a string"),
+    ],
+)
+def test_resolve_reports_an_invalid_reply_as_llm_response_invalid(content: str) -> None:
+    result = _resolve_reply(content)
+
+    assert result.success is False
+    assert result.failure is not None
+    assert result.failure.code == ErrorCatalog.LLM_RESPONSE_INVALID.value
+    assert result.failure.stage == "prompt_parse"
+    assert "scenario recognition" in result.failure.message
+
+
+def test_resolve_keeps_not_matched_for_a_valid_no_match_reply() -> None:
+    result = _resolve_reply('{"matched": false, "scenario_code": null, "error_message": "No energy scenario."}')
+
+    assert result.failure is not None
+    assert result.failure.code == ErrorCatalog.SCENARIO_NOT_MATCHED.value
+    assert result.failure.stage == "prompt_parse"
+    assert "No energy scenario." in result.failure.message
