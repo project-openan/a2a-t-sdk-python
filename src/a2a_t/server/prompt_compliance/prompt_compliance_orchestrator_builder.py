@@ -82,10 +82,7 @@ class PromptComplianceOrchestratorBuilder:
             resource_access=components.resource_access,
             scenario_recognizer=scenario_recognizer,
         )
-        extractor_kwargs: dict[str, Any] = {"llm_client": llm_client}
-        if config.llm.slot_extraction_reasoning_effort is not None:
-            extractor_kwargs["reasoning_effort"] = config.llm.slot_extraction_reasoning_effort
-        extractor = self._slot_extractor_cls(**extractor_kwargs)
+        extractor = self._slot_extractor_cls(llm_client=llm_client)
         semantic_validator = self._semantic_validator_cls(
             llm_client=llm_client,
             resource_access=components.resource_access,

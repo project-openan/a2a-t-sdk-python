@@ -38,7 +38,6 @@ import pytest
 from a2a_t.config.models import (
     DEFAULT_LLM_MAX_ATTEMPTS,
     LLM_MAX_ATTEMPTS_KEY,
-    LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY,
     LlmRuntimeConfig,
 )
 from a2a_t.llm.config_loader import LLMConfigLoader, coerce_reasoning_effort
@@ -225,50 +224,18 @@ def test_config_loader_keeps_the_reasoning_effort_unset_by_default(tmp_path: Pat
 
 
 # --------------------------------------------------------------------------------------
-# A2AT_LLM_SLOT_EXTRACTION_REASONING_EFFORT: per-call slot extraction override
+# Legacy slot-extraction reasoning effort config was removed
 # --------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("raw_value", "expected_effort"),
-    [
-        (None, None),
-        ("", None),
-        ("   ", None),
-        ("none", "none"),
-        ("minimal", "minimal"),
-        ("LOW", "low"),
-        ("  Medium ", "medium"),
-        ("high", "high"),
-        ("xhigh", "xhigh"),
-    ],
-)
-def test_slot_extraction_reasoning_effort_parsing(raw_value: str | None, expected_effort: str | None) -> None:
-    mapping = {} if raw_value is None else {LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY: raw_value}
+def test_slot_extraction_reasoning_effort_config_is_removed() -> None:
+    from a2a_t.config import models as config_models
 
-    assert LlmRuntimeConfig.from_mapping(mapping).slot_extraction_reasoning_effort == expected_effort
+    config = LlmRuntimeConfig.from_mapping({"A2AT_LLM_SLOT_EXTRACTION_REASONING_EFFORT": "none"})
 
-
-def test_slot_extraction_reasoning_effort_invalid_value_warns_and_is_ignored(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level("WARNING", logger="a2a_t.config.models"):
-        config = LlmRuntimeConfig.from_mapping({LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY: "ultra"})
-
-    assert config.slot_extraction_reasoning_effort is None
-    assert any("Invalid slot extraction reasoning effort" in record.message for record in caplog.records)
-
-
-def test_unified_config_plumbs_the_slot_extraction_reasoning_effort(tmp_path: Path) -> None:
-    from a2a_t.config.models import A2ATConfig
-
-    env_path = tmp_path / ".env"
-    env_path.write_text(f"{LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY}=none\n", encoding="utf-8")
-    assert A2ATConfig.load(env_path).llm.slot_extraction_reasoning_effort == "none"
-
-    default_env_path = tmp_path / "default.env"
-    default_env_path.write_text("A2AT_LANGUAGE=zh-CN\n", encoding="utf-8")
-    assert A2ATConfig.load(default_env_path).llm.slot_extraction_reasoning_effort is None
+    assert config == LlmRuntimeConfig(max_attempts=DEFAULT_LLM_MAX_ATTEMPTS)
+    assert not hasattr(config, "slot_extraction_reasoning_effort")
+    assert not hasattr(config_models, "LLM_SLOT_EXTRACTION_REASONING_EFFORT_KEY")
 
 
 # --------------------------------------------------------------------------------------
