@@ -1724,8 +1724,8 @@ The SDK provides `env.example` as a sample configuration file. Copy it to `packa
 | `A2AT_LLM_API_KEY`                    | **Required and non-empty**; LLM API key                          |
 | `A2AT_LLM_BASE_URL`                   | LLM service endpoint (OpenAI-compatible)                            |
 | `A2AT_LLM_MAX_TOKENS`                 | Maximum number of generated tokens for structured completion calls; default `16384` (leaves room for a reasoning model's thinking plus the JSON object); `none`/`null` disables the cap and leaves the provider parameter unset; zero, negative and non-integer values are configuration errors |
-| `A2AT_LLM_TEMPERATURE`                | Sampling temperature, sample value `0`; the provider default is used when empty                   |
-| `A2AT_LLM_TIMEOUT_SECONDS`            | LLM request timeout (seconds), sample value `60`; the provider default is used when empty    |
+| `A2AT_LLM_TEMPERATURE`                | Sampling temperature, sample value `0`; the provider default is used when empty; a set value must be a finite number of 0 or more |
+| `A2AT_LLM_TIMEOUT_SECONDS`            | LLM request timeout (seconds), sample value `60`; the provider default is used when empty; a set value must be a finite number greater than 0 |
 | `A2AT_LLM_HISTORY_WINDOW`             | Number of conversation history messages to keep, default `10`                            |
 | `A2AT_LLM_REASONING_EFFORT`           | Reasoning effort; values `none`/`minimal`/`low`/`medium`/`high`/`xhigh`; not set when empty |
 | `A2AT_LLM_SSL_VERIFY`                 | Whether to verify the TLS certificate chain and hostname of the LLM endpoint; setting `false` disables both; prefer importing a trusted CA, use only short-term in controlled environments, default `true` |

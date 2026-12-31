@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 import unittest
@@ -89,6 +90,93 @@ class OpenAIClientTest(unittest.TestCase):
         openai_cls.assert_not_called()
 
     @patch("a2a_t.llm.providers.openai.OpenAI")
+    def test_blank_timeout_leaves_the_sdk_default_in_place(self, openai_cls: Mock) -> None:
+        """openai treats an explicit timeout=None as "never time out"; blank must mean the default."""
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        OpenAIClient(build_config(base_url="https://custom.example/v1"))._get_client()
+
+        self.assertNotIn("timeout", openai_cls.call_args.kwargs)
+
+    @patch("a2a_t.llm.providers.openai.OpenAI")
+    def test_configured_timeout_is_passed_to_the_sdk(self, openai_cls: Mock) -> None:
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        config = replace(build_config(base_url="https://custom.example/v1"), timeout_seconds=12.5)
+        OpenAIClient(config)._get_client()
+
+        self.assertEqual(openai_cls.call_args.kwargs["timeout"], 12.5)
+
+    def test_json_salvage_finds_a_valid_object_after_an_invalid_one(self) -> None:
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        extract = OpenAIClient(build_config(base_url="https://custom.example/v1"))._extract_json_object
+        cases = {
+            '{bad} } {"k": 1}': '{"k": 1}',
+            '{bad} 12" pipe {"k": 1}': '{"k": 1}',
+            'note {not json} then {"a": {"b": "}"}} end': '{"a": {"b": "}"}}',
+            '```json\n{"k": 1}\n```': '{"k": 1}',
+            "no object here": None,
+            "{bad} {also bad}": None,
+            'Thinking {draft without a closing brace {"k": 1}': '{"k": 1}',
+            '{"draft": bad, "inner": {"k": 0}} then {"k": 1}': '{"k": 1}',
+            'prefix [1, 2] {"k": [1, 2]} suffix': '{"k": [1, 2]}',
+        }
+        for content, expected in cases.items():
+            with self.subTest(content=content):
+                self.assertEqual(extract(content), expected)
+
+    def test_json_salvage_does_not_return_a_part_of_a_broken_object(self) -> None:
+        """A cut-off or malformed answer must be an error, not one of the objects nested in it."""
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        extract = OpenAIClient(build_config(base_url="https://custom.example/v1"))._extract_json_object
+        cases = [
+            '{"matched": true, "slots": {"b": 1}',
+            '{"items": [{"b": 1}, {"c"',
+            '{"slots": {"b": 1}, "reason": "cut off he',
+            '```json\n{"matched": true, "slots": {"b": 1},',
+            'Here is the result: {"matched": true, "slots": {"b": 1}',
+            '{"outer": bad, "inner": {"k": 1}}',
+            "{'matched': True, 'slots': {\"b\": 1}}",
+        ]
+        for content in cases:
+            with self.subTest(content=content):
+                self.assertIsNone(extract(content))
+
+    def test_json_salvage_decodes_malformed_input_only_once(self) -> None:
+        """Deep nesting or many braces must neither raise RecursionError nor be decoded again and again."""
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        extract = OpenAIClient(build_config(base_url="https://custom.example/v1"))._extract_json_object
+        # Input and the number of objects in it that are worth decoding.
+        cases = {
+            "unclosed nested objects": ("Thinking " + '{"a":' * 4000 + "1", 0),
+            "unclosed nested objects without prose": ('{"a":' * 100_000 + "1", 0),
+            "closed nested objects": ("Thinking " + '{"a":' * 100_000 + "1" + "}" * 100_000, 1),
+            "nested arrays": ('{"a":' + "[" * 100_000 + "]" * 100_000 + "}", 1),
+            "opening braces": ("{" * 100_000, 0),
+            "opening braces with spaces": ("{ " * 100_000, 0),
+            "malformed objects": ('{"a": {"b": x}} ' * 50, 50),
+        }
+        raw_decode = json.JSONDecoder.raw_decode
+        for name, (content, objects) in cases.items():
+            with (
+                self.subTest(name),
+                patch.object(json.JSONDecoder, "raw_decode", autospec=True, side_effect=raw_decode) as decode,
+            ):
+                self.assertIsNone(extract(content))
+                # One more for the first attempt on the whole text.
+                self.assertEqual(decode.call_count, objects + 1)
+
+    def test_json_salvage_finds_the_object_after_many_opening_braces(self) -> None:
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        extract = OpenAIClient(build_config(base_url="https://custom.example/v1"))._extract_json_object
+
+        self.assertEqual(extract("{" * 100_000 + ' {"k": 1}'), '{"k": 1}')
+
+    @patch("a2a_t.llm.providers.openai.OpenAI")
     def test_structured_uses_json_schema_and_passes_messages_through(self, openai_cls: Mock) -> None:
         sdk_client = Mock()
         sdk_client.chat.completions.create.return_value = SimpleNamespace(
@@ -122,7 +210,6 @@ class OpenAIClientTest(unittest.TestCase):
         openai_cls.assert_called_once_with(
             api_key="sk-test",
             base_url="https://custom.example/v1",
-            timeout=None,
         )
         payload = sdk_client.chat.completions.create.call_args.kwargs
         self.assertEqual(payload["model"], "gpt-4o-mini")
@@ -257,6 +344,24 @@ class OpenAIClientTest(unittest.TestCase):
 
         with self.assertRaises(LLMRuntimeError):
             client.structured(messages=[{"role": "user", "content": "extract"}], json_schema={"type": "object"})
+
+    @patch("a2a_t.llm.providers.openai.OpenAI")
+    def test_structured_rejects_a_cut_off_or_too_deep_response(self, openai_cls: Mock) -> None:
+        from a2a_t.llm.providers.openai import OpenAIClient
+
+        client = OpenAIClient(build_config(base_url="https://api.example.test/v1"))
+        cases = {
+            "cut off": '{"matched": true, "slots": {"b": 1}',
+            "too deep": '{"a":' * 100_000 + "1" + "}" * 100_000,
+        }
+        for name, content in cases.items():
+            openai_cls.return_value.chat.completions.create.return_value = SimpleNamespace(
+                model="gpt-4o-mini",
+                choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
+                usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
+            )
+            with self.subTest(name), self.assertRaisesRegex(LLMRuntimeError, "returned invalid json"):
+                client.structured(messages=[{"role": "user", "content": "extract"}], json_schema={"type": "object"})
 
     @patch("a2a_t.llm.providers.openai.OpenAI")
     def test_total_tokens_falls_back_to_prompt_plus_completion_when_absent(self, openai_cls: Mock) -> None:

@@ -324,6 +324,42 @@ class LLMConfigLoaderTest(ManagedTempDirTestCase):
                 with self.assertRaisesRegex(LLMConfigError, "A2AT_LLM_TIMEOUT_RETRIES"):
                     LLMConfigLoader.load(env_path)
 
+    def test_load_rejects_unusable_timeout_and_temperature_values(self) -> None:
+        from a2a_t.llm.config_loader import LLMConfigLoader
+
+        cases = [
+            ("A2AT_LLM_TIMEOUT_SECONDS", raw) for raw in ["0", "-5", "nan", "inf", "-inf"]
+        ] + [("A2AT_LLM_TEMPERATURE", raw) for raw in ["-3", "nan", "inf"]]
+        for key, raw_value in cases:
+            with self.subTest(key=key, raw_value=raw_value):
+                env_path = self._write_env(
+                    "\n".join(
+                        [
+                            "A2AT_LLM_PROVIDER=openai",
+                            "A2AT_LLM_MODEL=gpt-4o-mini",
+                            "A2AT_LLM_API_KEY=sk-test",
+                            f"{key}={raw_value}",
+                        ]
+                    )
+                    + "\n"
+                )
+
+                with self.assertRaisesRegex(LLMConfigError, key):
+                    LLMConfigLoader.load(env_path)
+
+    def test_load_accepts_boundary_timeout_and_temperature_values(self) -> None:
+        from a2a_t.llm.config_loader import LLMConfigLoader
+
+        env_path = self._write_env(
+            "A2AT_LLM_PROVIDER=openai\nA2AT_LLM_MODEL=gpt-4o-mini\nA2AT_LLM_API_KEY=sk-test\n"
+            "A2AT_LLM_TIMEOUT_SECONDS=0.5\nA2AT_LLM_TEMPERATURE=0\n"
+        )
+
+        config = LLMConfigLoader.load(env_path)
+
+        self.assertEqual(config.timeout_seconds, 0.5)
+        self.assertEqual(config.temperature, 0.0)
+
     def test_load_parses_the_response_format(self) -> None:
         from a2a_t.llm.config_loader import LLMConfigLoader
 
