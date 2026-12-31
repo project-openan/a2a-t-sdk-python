@@ -31,7 +31,7 @@ from a2a_t.core.prompt_resource_key import PromptResourceKey
 from a2a_t.llm.errors import LLMConfigError, LLMError, is_response_contract_violation
 from a2a_t.prompt.common.models import PromptReference
 
-from .errors import PromptAnalysisError
+from .errors import ScenarioRecognitionError
 from .models import ScenarioResolutionFailure, ScenarioResolutionResult
 
 PREPARATION_STAGE = "preparation"
@@ -88,11 +88,9 @@ class ScenarioResolutionOrchestrator:
                 system_prompt=scenario_prompts.system_prompt,
                 user_prompt=scenario_prompts.user_prompt,
             )
-        except PromptAnalysisError as error:
-            if is_response_contract_violation(error):
-                # The reply is not a JSON object, so it says nothing about the scenario.
-                return self._llm_failure(error)
-            return self._scenario_failure(str(error))
+        except ScenarioRecognitionError:
+            # The reply is not valid, so it does not say that no scenario matched.
+            return self._response_invalid_failure()
         except LLMError as error:
             # Java parity: an LLM failure is not a "no scenario matched" answer.
             return self._llm_failure(error)
@@ -144,7 +142,7 @@ class ScenarioResolutionOrchestrator:
             facts={"reason": reason},
         )
 
-    def _llm_failure(self, error: LLMError | PromptAnalysisError) -> ScenarioResolutionResult:
+    def _llm_failure(self, error: LLMError) -> ScenarioResolutionResult:
         """Map an LLM failure of scenario recognition like the slot-extraction step does.
 
         Configuration failures give ``llm.not_configured``, response-contract violations
@@ -154,15 +152,19 @@ class ScenarioResolutionOrchestrator:
         if isinstance(error, LLMConfigError):
             return self._failure(stage=PROMPT_PARSE_STAGE, entry=ErrorCatalog.LLM_NOT_CONFIGURED, facts={})
         if is_response_contract_violation(error):
-            return self._failure(
-                stage=PROMPT_PARSE_STAGE,
-                entry=ErrorCatalog.LLM_RESPONSE_INVALID,
-                facts={"step": _STEP_SCENARIO_RECOGNITION},
-            )
+            return self._response_invalid_failure()
         return self._failure(
             stage=PROMPT_PARSE_STAGE,
             entry=ErrorCatalog.LLM_INVOCATION_FAILED,
             facts={"provider": self._provider_fact(), "reason": str(error)},
+        )
+
+    def _response_invalid_failure(self) -> ScenarioResolutionResult:
+        """Build the ``llm.response_invalid`` failure of the scenario-recognition step."""
+        return self._failure(
+            stage=PROMPT_PARSE_STAGE,
+            entry=ErrorCatalog.LLM_RESPONSE_INVALID,
+            facts={"step": _STEP_SCENARIO_RECOGNITION},
         )
 
     def _provider_fact(self) -> str:

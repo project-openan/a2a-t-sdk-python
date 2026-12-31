@@ -282,18 +282,8 @@ def test_resolve_reports_llm_failures_with_llm_codes_not_scenario_not_matched(er
         assert "scenario recognition" in result.failure.message
 
 
-@pytest.mark.parametrize(
-    ("content", "code"),
-    [
-        ("not json", ErrorCatalog.LLM_RESPONSE_INVALID),
-        ('["ran-energy-saving"]', ErrorCatalog.LLM_RESPONSE_INVALID),
-        ('{"matched": "yes"}', ErrorCatalog.SCENARIO_NOT_MATCHED),
-    ],
-)
-def test_resolve_reports_a_reply_that_is_not_a_json_object_as_invalid_response(
-    content: str, code: ErrorCatalog
-) -> None:
-    """Custom LLM clients can return any text; only a JSON object can say that no scenario matched."""
+def _resolve_reply(content: str) -> Any:
+    """Resolve with the real recognizer and an LLM client that returns the given text."""
     from a2a_t.llm.models import LLMResponse
     from a2a_t.prompt.analysis.scenario_recognizer import ScenarioRecognizer
     from a2a_t.prompt.analysis.scenario_resolution_orchestrator import ScenarioResolutionOrchestrator
@@ -307,9 +297,36 @@ def test_resolve_reports_a_reply_that_is_not_a_json_object_as_invalid_response(
         resource_access=FakeResourceAccess(),
         scenario_recognizer=ScenarioRecognizer(llm_client=TextLLMClient()),
     )
+    return orchestrator.resolve("Please analyze site A energy usage.")
 
-    result = orchestrator.resolve("Please analyze site A energy usage.")
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("not-json", id="invalid JSON"),
+        pytest.param('["ran-energy-saving"]', id="not an object"),
+        pytest.param("{}", id="no fields"),
+        pytest.param('{"matched": "yes"}', id="matched is not a boolean"),
+        pytest.param('{"matched": true, "error_message": null}', id="scenario_code missing"),
+        pytest.param('{"matched": true, "scenario_code": 1}', id="scenario_code is not a string"),
+        pytest.param('{"matched": false, "scenario_code": null}', id="error_message missing"),
+        pytest.param('{"matched": false, "error_message": ["none"]}', id="error_message is not a string"),
+    ],
+)
+def test_resolve_reports_an_invalid_reply_as_llm_response_invalid(content: str) -> None:
+    result = _resolve_reply(content)
+
+    assert result.success is False
+    assert result.failure is not None
+    assert result.failure.code == ErrorCatalog.LLM_RESPONSE_INVALID.value
+    assert result.failure.stage == "prompt_parse"
+    assert "scenario recognition" in result.failure.message
+
+
+def test_resolve_keeps_not_matched_for_a_valid_no_match_reply() -> None:
+    result = _resolve_reply('{"matched": false, "scenario_code": null, "error_message": "No energy scenario."}')
 
     assert result.failure is not None
-    assert result.failure.code == code.value
+    assert result.failure.code == ErrorCatalog.SCENARIO_NOT_MATCHED.value
     assert result.failure.stage == "prompt_parse"
+    assert "No energy scenario." in result.failure.message
