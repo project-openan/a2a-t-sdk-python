@@ -35,8 +35,8 @@ from a2a_t.llm.provider import LLMClient
 
 STRUCTURED_OUTPUT_SCHEMA_NAME = "structured_output"
 
-# A "{" followed by a quoted key starts an object, any other "{" is taken for prose.
-_OBJECT_START = re.compile(r"""\{\s*["']""")
+# A "{" followed by a quoted key or a "}" starts an object, any other "{" is taken for prose.
+_OBJECT_START = re.compile(r"""\{\s*["'}]""")
 # The closing quote is optional: a string that was cut off runs to the end of the text.
 _STRING_OR_BRACE = re.compile(r'"(?:\\.|[^"\\])*"?|[{}]', re.DOTALL)
 
@@ -290,8 +290,8 @@ class OpenAIClient(LLMClient):
         3. Nested braces inside string values, invalid ``{...}`` blocks before the real
            object and an unclosed ``{`` in the prose before it.
 
-        An object that is malformed or cut off gives ``None``, never one of the objects nested
-        in it: ``{"matched": true, "slots": {"b": 1}`` is not the answer ``{"b": 1}``.
+        A malformed object is skipped as a whole and a cut-off one gives ``None``. An object nested
+        in them is not the answer: ``{"matched": true, "slots": {"b": 1}`` never gives ``{"b": 1}``.
         """
         text = content.strip()
         # Strip markdown code fences.
@@ -303,30 +303,21 @@ class OpenAIClient(LLMClient):
                 text = text[:-3]
             text = text.strip()
         # Fast path: the whole thing is already valid JSON.
-        try:
-            json.loads(text)
+        if _is_json(text):
             return text
-        except json.JSONDecodeError:
-            pass
-        # Slow path: decode from each "{" in turn and return the first complete JSON object.
-        # raw_decode handles strings, escapes and nesting.
-        decoder = json.JSONDecoder()
-        start = text.find("{")
-        while start != -1:
-            try:
-                _, end = decoder.raw_decode(text, start)
-                return text[start:end]
-            except json.JSONDecodeError:
-                pass
-            if _OBJECT_START.match(text, start):
-                # A broken object, not a brace in the prose: skip it as a whole, so that an
-                # object nested in it is not taken for the answer.
-                end = _find_object_end(text, start)
-                if end == -1:
-                    return None
-                start = text.find("{", end)
-            else:
-                start = text.find("{", start + 1)
+        # Slow path: go through the text once and return the first complete JSON object. The end
+        # of an object is found by counting braces, so it is decoded at most once and never
+        # again from one of the objects nested in it.
+        match = _OBJECT_START.search(text)
+        while match:
+            end = _find_object_end(text, match.start())
+            if end == -1:
+                # The reply was cut off.
+                return None
+            candidate = text[match.start():end]
+            if _is_json(candidate):
+                return candidate
+            match = _OBJECT_START.search(text, end)
         return None
 
     def _extract_message_text(self, response: Any) -> str:
@@ -351,6 +342,15 @@ class OpenAIClient(LLMClient):
         if content is None:
             raise LLMRuntimeError(f"{self._config.provider} response did not include message content")
         return str(content)
+
+
+def _is_json(text: str) -> bool:
+    """Report whether the text is valid JSON; JSON nested too deeply for the decoder is not."""
+    try:
+        json.loads(text)
+    except (ValueError, RecursionError):
+        return False
+    return True
 
 
 def _find_object_end(text: str, start: int) -> int:
